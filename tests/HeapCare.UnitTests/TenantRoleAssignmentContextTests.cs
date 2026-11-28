@@ -59,10 +59,8 @@ public sealed class TenantRoleAssignmentContextTests
             new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId) },
             patient.Scopes);
 
-        Assert.DoesNotContain(
-            context.Assignments.SelectMany(value => value.Permissions)
-                .Where(value => value == "patient.read" && value != "patient.read"),
-            value => value == "patient.read");
+        Assert.DoesNotContain("patient.read", facility.Permissions);
+        Assert.Contains("patient.read", patient.Permissions);
         Assert.Equal(tenantId, context.TenantId);
         Assert.Equal(membershipId, context.MembershipId);
         Assert.True(context.IsInitialized);
