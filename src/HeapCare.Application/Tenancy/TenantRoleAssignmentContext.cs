@@ -19,6 +19,13 @@ public interface ITenantRoleAssignmentContext
     /// </summary>
     bool HasAnyAssignmentPermission(string permissionCode);
 
+    /// <summary>
+    /// Returns only scopes owned by assignments that grant every requested
+    /// permission. This is intended for permission-specific list-query filters;
+    /// it must not be cached or reused for a different operation.
+    /// </summary>
+    IReadOnlyList<OrganizationScope> GetAuthorizedScopes(params string[] permissionCodes);
+
     bool CanAccessTenant(string permissionCode);
     bool CanAccessHospital(string permissionCode, Guid hospitalId);
     bool CanManageHospital(string permissionCode, Guid hospitalId);
@@ -45,6 +52,34 @@ public sealed class TenantRoleAssignmentContext : ITenantRoleAssignmentContext
         IsInitialized &&
         !string.IsNullOrWhiteSpace(permissionCode) &&
         _assignments.Any(assignment => HasPermission(assignment, permissionCode));
+
+    /// <summary>
+    /// Builds an operation-specific scope projection. An assignment contributes
+    /// scopes only when that same assignment grants every requested permission.
+    /// Scope rows are not joined across assignments to satisfy a permission.
+    /// </summary>
+    public IReadOnlyList<OrganizationScope> GetAuthorizedScopes(params string[] permissionCodes)
+    {
+        ArgumentNullException.ThrowIfNull(permissionCodes);
+        if (!IsInitialized ||
+            permissionCodes.Length == 0 ||
+            permissionCodes.Any(string.IsNullOrWhiteSpace))
+            return Array.Empty<OrganizationScope>();
+
+        var required = permissionCodes
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        return Array.AsReadOnly(_assignments
+            .Where(assignment => required.All(permission =>
+                HasPermission(assignment, permission)))
+            .SelectMany(assignment => assignment.Scopes)
+            .Distinct()
+            .OrderBy(scope => scope.ScopeType, StringComparer.Ordinal)
+            .ThenBy(scope => scope.HospitalId)
+            .ThenBy(scope => scope.DepartmentId)
+            .ToArray());
+    }
 
     /// <summary>
     /// Checks a permission only against a Tenant-scoped assignment. Tenant
