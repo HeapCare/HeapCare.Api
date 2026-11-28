@@ -116,43 +116,43 @@ public partial class AddMembershipRoleAssignments : Migration
             });
 
         migrationBuilder.CreateIndex(
-            name: "IX_membership_role_assignments_TenantId_MembershipId_RoleId",
+            name: "IX_mra_tenant_membership_role_active",
             table: "membership_role_assignments",
             columns: new[] { "TenantId", "MembershipId", "RoleId" },
             unique: true,
             filter: "\"Status\" = 'Active'");
 
         migrationBuilder.CreateIndex(
-            name: "IX_membership_role_assignments_TenantId_MembershipId_Status_EffectiveFromUtc",
+            name: "IX_mra_tenant_membership_status_effective",
             table: "membership_role_assignments",
             columns: new[] { "TenantId", "MembershipId", "Status", "EffectiveFromUtc" });
 
         migrationBuilder.CreateIndex(
-            name: "IX_membership_role_assignments_TenantId_RoleId_Status",
+            name: "IX_mra_tenant_role_status",
             table: "membership_role_assignments",
             columns: new[] { "TenantId", "RoleId", "Status" });
 
         migrationBuilder.CreateIndex(
-            name: "IX_membership_role_assignment_scopes_TenantId_RoleAssignmentId",
+            name: "UX_mras_assignment_tenant_scope",
             table: "membership_role_assignment_scopes",
             columns: new[] { "TenantId", "RoleAssignmentId" },
             unique: true,
             filter: "\"ScopeType\" = 'Tenant'");
 
         migrationBuilder.CreateIndex(
-            name: "IX_membership_role_assignment_scopes_TenantId_HospitalId_DepartmentId",
+            name: "IX_mras_tenant_hospital_department",
             table: "membership_role_assignment_scopes",
             columns: new[] { "TenantId", "HospitalId", "DepartmentId" });
 
         migrationBuilder.CreateIndex(
-            name: "IX_membership_role_assignment_scopes_TenantId_RoleAssignmentId_DepartmentId",
+            name: "UX_mras_assignment_tenant_scope_DepartmentId",
             table: "membership_role_assignment_scopes",
             columns: new[] { "TenantId", "RoleAssignmentId", "DepartmentId" },
             unique: true,
             filter: "\"ScopeType\" = 'Department'");
 
         migrationBuilder.CreateIndex(
-            name: "IX_membership_role_assignment_scopes_TenantId_RoleAssignmentId_HospitalId",
+            name: "UX_mras_assignment_tenant_scope_HospitalId",
             table: "membership_role_assignment_scopes",
             columns: new[] { "TenantId", "RoleAssignmentId", "HospitalId" },
             unique: true,
