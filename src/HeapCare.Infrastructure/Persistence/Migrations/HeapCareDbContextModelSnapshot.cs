@@ -2458,8 +2458,6 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Membership");
-
-                    b.Navigation("Scopes");
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.MembershipRoleAssignmentScope", b =>
@@ -2490,6 +2488,11 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("RoleAssignment");
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.MembershipRoleAssignment", b =>
+                {
+                    b.Navigation("Scopes");
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantMembership", b =>
