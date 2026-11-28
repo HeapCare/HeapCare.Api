@@ -152,8 +152,7 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "HospitalId", "AdmissionId");
 
-                    b.HasIndex("TenantId", "HospitalId", "DepartmentId")
-                        .HasDatabaseName("IX_mras_tenant_hospital_department");
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId");
 
                     b.HasIndex("TenantId", "RoomId", "BedId");
 
@@ -1806,7 +1805,8 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_mras_assignment_tenant_scope")
                         .HasFilter("\"ScopeType\" = 'Tenant'");
 
-                    b.HasIndex("TenantId", "HospitalId", "DepartmentId");
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId")
+                        .HasDatabaseName("IX_mras_tenant_hospital_department");
 
                     b.HasIndex("TenantId", "RoleAssignmentId", "DepartmentId")
                         .IsUnique()
