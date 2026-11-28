@@ -118,6 +118,105 @@ public sealed class TenantRoleAssignmentContextTests
         Assert.False(context.IsInitialized);
     }
 
+
+    [Fact]
+    public void ResourceAuthorization_DoesNotBorrowPermissionFromAnotherAssignmentScope()
+    {
+        var tenantId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var hospitalA = Guid.NewGuid();
+        var departmentA = Guid.NewGuid();
+        var hospitalB = Guid.NewGuid();
+        var departmentB = Guid.NewGuid();
+
+        var patientRegistrar = CreateAssignment(
+            tenantId, membershipId, "PatientRegistrar",
+            ["patient.read"],
+            [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA)]);
+        var facilityManager = CreateAssignment(
+            tenantId, membershipId, "FacilityManager",
+            [TenantPermissions.FacilityWrite],
+            [new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, departmentB)]);
+
+        var context = new TenantRoleAssignmentContext();
+        context.SetAssignments(tenantId, membershipId, [patientRegistrar, facilityManager]);
+
+        Assert.True(context.HasAnyAssignmentPermission("patient.read"));
+        Assert.True(context.CanAccessDepartment("patient.read", hospitalA, departmentA));
+        Assert.False(context.CanAccessDepartment("patient.read", hospitalB, departmentB));
+        Assert.False(context.CanAccessHospital("patient.read", hospitalB));
+
+        Assert.True(context.HasAnyAssignmentPermission(TenantPermissions.FacilityWrite));
+        Assert.True(context.CanAccessDepartment(TenantPermissions.FacilityWrite, hospitalB, departmentB));
+        Assert.False(context.CanAccessDepartment(TenantPermissions.FacilityWrite, hospitalA, departmentA));
+    }
+
+    [Fact]
+    public void ResourceAuthorization_PreservesExistingTenantHospitalAndDepartmentScopeSemantics()
+    {
+        var tenantId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var hospitalA = Guid.NewGuid();
+        var departmentA = Guid.NewGuid();
+        var departmentSibling = Guid.NewGuid();
+        var hospitalB = Guid.NewGuid();
+
+        var tenantContext = new TenantRoleAssignmentContext();
+        tenantContext.SetAssignments(tenantId, membershipId,
+        [
+            CreateAssignment(
+                tenantId, membershipId, "HospitalAdmin",
+                [TenantPermissions.FacilityWrite],
+                [new OrganizationScope(OrganizationScopeTypes.Tenant)])
+        ]);
+        Assert.True(tenantContext.CanAccessTenant(TenantPermissions.FacilityWrite));
+        Assert.True(tenantContext.CanManageHospital(TenantPermissions.FacilityWrite, hospitalA));
+        Assert.True(tenantContext.CanManageDepartment(TenantPermissions.FacilityWrite, hospitalB, Guid.NewGuid()));
+
+        var hospitalContext = new TenantRoleAssignmentContext();
+        hospitalContext.SetAssignments(tenantId, membershipId,
+        [
+            CreateAssignment(
+                tenantId, membershipId, "FacilityManager",
+                [TenantPermissions.FacilityWrite],
+                [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA)])
+        ]);
+        Assert.False(hospitalContext.CanAccessTenant(TenantPermissions.FacilityWrite));
+        Assert.True(hospitalContext.CanAccessHospital(TenantPermissions.FacilityWrite, hospitalA));
+        Assert.True(hospitalContext.CanManageHospital(TenantPermissions.FacilityWrite, hospitalA));
+        Assert.True(hospitalContext.CanAccessDepartment(TenantPermissions.FacilityWrite, hospitalA, departmentA));
+        Assert.False(hospitalContext.CanAccessHospital(TenantPermissions.FacilityWrite, hospitalB));
+
+        var departmentContext = new TenantRoleAssignmentContext();
+        departmentContext.SetAssignments(tenantId, membershipId,
+        [
+            CreateAssignment(
+                tenantId, membershipId, "FacilityManager",
+                [TenantPermissions.FacilityWrite],
+                [new OrganizationScope(OrganizationScopeTypes.Department, hospitalA, departmentA)])
+        ]);
+        Assert.True(departmentContext.CanAccessHospital(TenantPermissions.FacilityWrite, hospitalA));
+        Assert.False(departmentContext.CanManageHospital(TenantPermissions.FacilityWrite, hospitalA));
+        Assert.True(departmentContext.CanAccessDepartment(TenantPermissions.FacilityWrite, hospitalA, departmentA));
+        Assert.False(departmentContext.CanAccessDepartment(TenantPermissions.FacilityWrite, hospitalA, departmentSibling));
+        Assert.False(departmentContext.CanAccessDepartment(TenantPermissions.FacilityWrite, hospitalB, departmentA));
+    }
+
+    [Fact]
+    public void ResourceAuthorization_FailsClosedBeforeSnapshotInitialization()
+    {
+        var context = new TenantRoleAssignmentContext();
+
+        Assert.False(context.HasAnyAssignmentPermission(TenantPermissions.FacilityRead));
+        Assert.False(context.CanAccessTenant(TenantPermissions.FacilityRead));
+        Assert.False(context.CanAccessHospital(TenantPermissions.FacilityRead, Guid.NewGuid()));
+        Assert.False(context.CanManageHospital(TenantPermissions.FacilityRead, Guid.NewGuid()));
+        Assert.False(context.CanAccessDepartment(
+            TenantPermissions.FacilityRead, Guid.NewGuid(), Guid.NewGuid()));
+        Assert.False(context.CanManageDepartment(
+            TenantPermissions.FacilityRead, Guid.NewGuid(), Guid.NewGuid()));
+    }
+
     private static TenantRoleAssignmentAuthorization CreateAssignment(
         Guid tenantId,
         Guid membershipId,
