@@ -152,7 +152,8 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "HospitalId", "AdmissionId");
 
-                    b.HasIndex("TenantId", "HospitalId", "DepartmentId");
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId")
+                        .HasDatabaseName("IX_mras_tenant_hospital_department");
 
                     b.HasIndex("TenantId", "RoomId", "BedId");
 
@@ -1746,11 +1747,14 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "MembershipId", "RoleId")
                         .IsUnique()
+                        .HasDatabaseName("IX_mra_tenant_membership_role_active")
                         .HasFilter("\"Status\" = 'Active'");
 
-                    b.HasIndex("TenantId", "MembershipId", "Status", "EffectiveFromUtc");
+                    b.HasIndex("TenantId", "MembershipId", "Status", "EffectiveFromUtc")
+                        .HasDatabaseName("IX_mra_tenant_membership_status_effective");
 
-                    b.HasIndex("TenantId", "RoleId", "Status");
+                    b.HasIndex("TenantId", "RoleId", "Status")
+                        .HasDatabaseName("IX_mra_tenant_role_status");
 
                     b.ToTable("membership_role_assignments", null, t =>
                         {
@@ -1799,16 +1803,19 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "RoleAssignmentId")
                         .IsUnique()
+                        .HasDatabaseName("UX_mras_assignment_tenant_scope")
                         .HasFilter("\"ScopeType\" = 'Tenant'");
 
                     b.HasIndex("TenantId", "HospitalId", "DepartmentId");
 
                     b.HasIndex("TenantId", "RoleAssignmentId", "DepartmentId")
                         .IsUnique()
+                        .HasDatabaseName("UX_mras_assignment_department_scope")
                         .HasFilter("\"ScopeType\" = 'Department'");
 
                     b.HasIndex("TenantId", "RoleAssignmentId", "HospitalId")
                         .IsUnique()
+                        .HasDatabaseName("UX_mras_assignment_hospital_scope")
                         .HasFilter("\"ScopeType\" = 'Hospital'");
 
                     b.ToTable("membership_role_assignment_scopes", null, t =>
