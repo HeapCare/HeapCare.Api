@@ -12,4 +12,5 @@ public sealed class TenantMembership : TenantOwnedEntity
     public string Role { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public ICollection<TenantMembershipScope> Scopes { get; set; } = [];
+    public ICollection<MembershipRoleAssignment> RoleAssignments { get; set; } = [];
 }
