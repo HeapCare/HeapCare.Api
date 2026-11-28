@@ -57,7 +57,7 @@ public sealed class TenantRoleAssignmentContext : ITenantRoleAssignmentContext
                         "Role assignment and role identifiers must be non-empty.",
                         nameof(assignments));
                 if (string.IsNullOrWhiteSpace(assignment.RoleCode) ||
-                    assignment.Status != MembershipRoleAssignmentStatuses.Active)
+                    assignment.Status != "Active")
                     throw new ArgumentException(
                         "Only active assignments with a valid role code can enter the request snapshot.",
                         nameof(assignments));
