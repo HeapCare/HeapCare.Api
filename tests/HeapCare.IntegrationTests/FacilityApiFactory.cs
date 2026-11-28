@@ -98,6 +98,7 @@ public sealed class FacilityApiFactory : WebApplicationFactory<Program>
         var memberSubject = subject ?? TestJwtTokenFactory.Subject;
         var userIdentity = await UserIdentityResolver.ResolveAsync(
             db, TestJwtTokenFactory.Issuer, memberSubject, CancellationToken.None);
+        var seededScopes = (scopes ?? [new OrganizationScope(OrganizationScopeTypes.Tenant)]).ToArray();
         var membership = new TenantMembership
         {
             TenantId = tenantId,
@@ -107,7 +108,7 @@ public sealed class FacilityApiFactory : WebApplicationFactory<Program>
             Role = role,
             IsActive = isActive
         };
-        foreach (var organizationScope in scopes ?? [new OrganizationScope(OrganizationScopeTypes.Tenant)])
+        foreach (var organizationScope in seededScopes)
         {
             membership.Scopes.Add(new TenantMembershipScope
             {
@@ -118,7 +119,34 @@ public sealed class FacilityApiFactory : WebApplicationFactory<Program>
                 DepartmentId = organizationScope.DepartmentId
             });
         }
+
+        var roleId = await db.TenantRoles
+            .Where(value => value.TenantId == tenantId && value.Code == role)
+            .Select(value => value.Id)
+            .SingleAsync();
+        var roleAssignment = new MembershipRoleAssignment
+        {
+            TenantId = tenantId,
+            MembershipId = membership.Id,
+            RoleId = roleId,
+            Status = MembershipRoleAssignmentStatuses.Active,
+            EffectiveFromUtc = DateTimeOffset.UtcNow,
+            Reason = "Integration test seed"
+        };
+        foreach (var organizationScope in seededScopes)
+        {
+            roleAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = roleAssignment.Id,
+                ScopeType = organizationScope.ScopeType,
+                HospitalId = organizationScope.HospitalId,
+                DepartmentId = organizationScope.DepartmentId
+            });
+        }
+
         db.TenantMemberships.Add(membership);
+        db.MembershipRoleAssignments.Add(roleAssignment);
 
         await db.SaveChangesAsync();
     }
