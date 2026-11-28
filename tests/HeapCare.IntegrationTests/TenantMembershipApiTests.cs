@@ -965,7 +965,7 @@ public sealed class TenantMembershipApiTests
             .Select(value => value.Id)
             .SingleAsync();
 
-        var patientRegistrarAssignment = new MembershipRoleAssignment
+        var patientRegistrarEntity = new MembershipRoleAssignment
         {
             TenantId = tenantId,
             MembershipId = membership.Id,
@@ -974,14 +974,14 @@ public sealed class TenantMembershipApiTests
             EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-5),
             Reason = "Integration test: separate patient registrar assignment"
         };
-        patientRegistrarAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+        patientRegistrarEntity.Scopes.Add(new MembershipRoleAssignmentScope
         {
             TenantId = tenantId,
-            RoleAssignmentId = patientRegistrarAssignment.Id,
+            RoleAssignmentId = patientRegistrarEntity.Id,
             ScopeType = OrganizationScopeTypes.Hospital,
             HospitalId = hospitalId
         });
-        db.MembershipRoleAssignments.Add(patientRegistrarAssignment);
+        db.MembershipRoleAssignments.Add(patientRegistrarEntity);
 
         var clinicalRoleId = await db.TenantRoles.IgnoreQueryFilters()
             .Where(value =>
