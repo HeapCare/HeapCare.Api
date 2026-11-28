@@ -202,6 +202,88 @@ public sealed class TenantRoleAssignmentContextTests
         Assert.False(departmentContext.CanAccessDepartment(TenantPermissions.FacilityWrite, hospitalB, departmentA));
     }
 
+
+    [Fact]
+    public void GetAuthorizedScopes_ReturnsOnlyScopesOwnedByAssignmentsGrantingThePermission()
+    {
+        var tenantId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var hospitalA = Guid.NewGuid();
+        var hospitalB = Guid.NewGuid();
+        var departmentB = Guid.NewGuid();
+
+        var context = new TenantRoleAssignmentContext();
+        context.SetAssignments(tenantId, membershipId,
+        [
+            CreateAssignment(
+                tenantId, membershipId, "PatientRegistrar",
+                ["patient.read"],
+                [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA)]),
+            CreateAssignment(
+                tenantId, membershipId, "FacilityManager",
+                [TenantPermissions.FacilityWrite],
+                [new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, departmentB)])
+        ]);
+
+        Assert.Equal(
+            new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA) },
+            context.GetAuthorizedScopes("patient.read"));
+        Assert.Equal(
+            new[] { new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, departmentB) },
+            context.GetAuthorizedScopes(TenantPermissions.FacilityWrite));
+
+        Assert.Empty(context.GetAuthorizedScopes("patient.read", TenantPermissions.FacilityWrite));
+    }
+
+    [Fact]
+    public void GetAuthorizedScopes_AllowsMultipleScopesOnlyWhenOneAssignmentGrantsAllRequiredPermissions()
+    {
+        var tenantId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var hospitalA = Guid.NewGuid();
+        var departmentA = Guid.NewGuid();
+        var hospitalB = Guid.NewGuid();
+
+        var context = new TenantRoleAssignmentContext();
+        context.SetAssignments(tenantId, membershipId,
+        [
+            CreateAssignment(
+                tenantId, membershipId, "ClinicalUser",
+                ["patient.read", "patient.identity.read"],
+                [
+                    new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA),
+                    new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, Guid.NewGuid())
+                ]),
+            CreateAssignment(
+                tenantId, membershipId, "PatientRegistrar",
+                ["patient.read"],
+                [new OrganizationScope(OrganizationScopeTypes.Hospital, Guid.NewGuid())])
+        ]);
+
+        Assert.Equal(
+            new[]
+            {
+                new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA),
+                new OrganizationScope(
+                    OrganizationScopeTypes.Department,
+                    hospitalB,
+                    Assert.Single(context.Assignments
+                        .Single(value => value.RoleCode == "ClinicalUser").Scopes
+                        .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department)).DepartmentId)
+            }.OrderBy(scope => scope.ScopeType).ThenBy(scope => scope.HospitalId).ThenBy(scope => scope.DepartmentId),
+            context.GetAuthorizedScopes("patient.read", "patient.identity.read"));
+    }
+
+    [Fact]
+    public void GetAuthorizedScopes_FailsClosedForUninitializedOrInvalidPermissionRequest()
+    {
+        var context = new TenantRoleAssignmentContext();
+
+        Assert.Empty(context.GetAuthorizedScopes("patient.read"));
+        Assert.Empty(context.GetAuthorizedScopes());
+        Assert.Empty(context.GetAuthorizedScopes("patient.read", ""));
+    }
+
     [Fact]
     public void ResourceAuthorization_FailsClosedBeforeSnapshotInitialization()
     {
