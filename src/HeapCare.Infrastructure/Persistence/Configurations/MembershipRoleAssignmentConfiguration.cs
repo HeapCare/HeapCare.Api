@@ -40,9 +40,12 @@ public sealed class MembershipRoleAssignmentConfiguration
 
         builder.HasIndex(x => new { x.TenantId, x.MembershipId, x.RoleId })
             .IsUnique()
+            .HasDatabaseName("IX_mra_tenant_membership_role_active")
             .HasFilter("\"Status\" = 'Active'");
 
-        builder.HasIndex(x => new { x.TenantId, x.MembershipId, x.Status, x.EffectiveFromUtc });
-        builder.HasIndex(x => new { x.TenantId, x.RoleId, x.Status });
+        builder.HasIndex(x => new { x.TenantId, x.MembershipId, x.Status, x.EffectiveFromUtc })
+            .HasDatabaseName("IX_mra_tenant_membership_status_effective");
+        builder.HasIndex(x => new { x.TenantId, x.RoleId, x.Status })
+            .HasDatabaseName("IX_mra_tenant_role_status");
     }
 }
