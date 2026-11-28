@@ -241,8 +241,9 @@ public sealed class TenantRoleAssignmentContextTests
         var tenantId = Guid.NewGuid();
         var membershipId = Guid.NewGuid();
         var hospitalA = Guid.NewGuid();
-        var departmentA = Guid.NewGuid();
         var hospitalB = Guid.NewGuid();
+        var departmentB = Guid.NewGuid();
+        var unrelatedHospital = Guid.NewGuid();
 
         var context = new TenantRoleAssignmentContext();
         context.SetAssignments(tenantId, membershipId,
@@ -252,28 +253,22 @@ public sealed class TenantRoleAssignmentContextTests
                 ["patient.read", "patient.identity.read"],
                 [
                     new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA),
-                    new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, Guid.NewGuid())
+                    new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, departmentB)
                 ]),
             CreateAssignment(
                 tenantId, membershipId, "PatientRegistrar",
                 ["patient.read"],
-                [new OrganizationScope(OrganizationScopeTypes.Hospital, Guid.NewGuid())])
+                [new OrganizationScope(OrganizationScopeTypes.Hospital, unrelatedHospital)])
         ]);
 
         Assert.Equal(
             new[]
             {
-                new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA),
-                new OrganizationScope(
-                    OrganizationScopeTypes.Department,
-                    hospitalB,
-                    Assert.Single(context.Assignments
-                        .Single(value => value.RoleCode == "ClinicalUser").Scopes
-                        .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department)).DepartmentId)
-            }.OrderBy(scope => scope.ScopeType).ThenBy(scope => scope.HospitalId).ThenBy(scope => scope.DepartmentId),
+                new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, departmentB),
+                new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA)
+            },
             context.GetAuthorizedScopes("patient.read", "patient.identity.read"));
     }
-
     [Fact]
     public void GetAuthorizedScopes_FailsClosedForUninitializedOrInvalidPermissionRequest()
     {
