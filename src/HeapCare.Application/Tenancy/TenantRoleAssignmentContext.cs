@@ -13,6 +13,18 @@ public interface ITenantRoleAssignmentContext
     bool IsInitialized { get; }
     IReadOnlyList<TenantRoleAssignmentAuthorization> Assignments { get; }
 
+    /// <summary>
+    /// Coarse permission check only. Resource operations must use one of the
+    /// permission-and-scope methods below.
+    /// </summary>
+    bool HasAnyAssignmentPermission(string permissionCode);
+
+    bool CanAccessTenant(string permissionCode);
+    bool CanAccessHospital(string permissionCode, Guid hospitalId);
+    bool CanManageHospital(string permissionCode, Guid hospitalId);
+    bool CanAccessDepartment(string permissionCode, Guid hospitalId, Guid departmentId);
+    bool CanManageDepartment(string permissionCode, Guid hospitalId, Guid departmentId);
+
     void SetAssignments(
         Guid tenantId,
         Guid membershipId,
@@ -28,6 +40,86 @@ public sealed class TenantRoleAssignmentContext : ITenantRoleAssignmentContext
     public Guid? MembershipId { get; private set; }
     public bool IsInitialized { get; private set; }
     public IReadOnlyList<TenantRoleAssignmentAuthorization> Assignments => _assignments;
+
+    public bool HasAnyAssignmentPermission(string permissionCode) =>
+        IsInitialized &&
+        !string.IsNullOrWhiteSpace(permissionCode) &&
+        _assignments.Any(assignment => HasPermission(assignment, permissionCode));
+
+    /// <summary>
+    /// Checks a permission only against a Tenant-scoped assignment. Tenant
+    /// scope applies to tenant-owned resources; hospital and department scopes
+    /// cannot be borrowed for a tenant-level operation.
+    /// </summary>
+    public bool CanAccessTenant(string permissionCode) =>
+        HasPermissionAndScope(
+            permissionCode,
+            assignment => assignment.Scopes.Any(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Tenant));
+
+    /// <summary>
+    /// Compatibility semantics mirror OrganizationScopeContext.CanAccessHospital,
+    /// but the permission and matching scope must belong to the same assignment.
+    /// A department-scoped assignment can read its parent hospital as before.
+    /// </summary>
+    public bool CanAccessHospital(string permissionCode, Guid hospitalId) =>
+        hospitalId != Guid.Empty &&
+        HasPermissionAndScope(
+            permissionCode,
+            assignment => assignment.Scopes.Any(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Tenant ||
+                (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+                 scope.HospitalId == hospitalId) ||
+                (scope.ScopeType == OrganizationScopeTypes.Department &&
+                 scope.HospitalId == hospitalId)));
+
+    /// <summary>
+    /// Compatibility semantics mirror OrganizationScopeContext.CanManageHospital:
+    /// department scope alone does not grant hospital-management authority.
+    /// </summary>
+    public bool CanManageHospital(string permissionCode, Guid hospitalId) =>
+        hospitalId != Guid.Empty &&
+        HasPermissionAndScope(
+            permissionCode,
+            assignment => assignment.Scopes.Any(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Tenant ||
+                (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+                 scope.HospitalId == hospitalId)));
+
+    /// <summary>
+    /// Checks a permission and an exact matching resource scope on one assignment.
+    /// Tenant and Hospital scopes retain the existing inheritance behavior for
+    /// hospital-owned departments; Department scope is exact.
+    /// </summary>
+    public bool CanAccessDepartment(string permissionCode, Guid hospitalId, Guid departmentId) =>
+        hospitalId != Guid.Empty &&
+        departmentId != Guid.Empty &&
+        HasPermissionAndScope(
+            permissionCode,
+            assignment => assignment.Scopes.Any(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Tenant ||
+                (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+                 scope.HospitalId == hospitalId) ||
+                (scope.ScopeType == OrganizationScopeTypes.Department &&
+                 scope.HospitalId == hospitalId &&
+                 scope.DepartmentId == departmentId)));
+
+    public bool CanManageDepartment(string permissionCode, Guid hospitalId, Guid departmentId) =>
+        CanAccessDepartment(permissionCode, hospitalId, departmentId);
+
+    private bool HasPermissionAndScope(
+        string permissionCode,
+        Func<TenantRoleAssignmentAuthorization, bool> scopePredicate) =>
+        IsInitialized &&
+        !string.IsNullOrWhiteSpace(permissionCode) &&
+        _assignments.Any(assignment =>
+            HasPermission(assignment, permissionCode) &&
+            scopePredicate(assignment));
+
+    private static bool HasPermission(
+        TenantRoleAssignmentAuthorization assignment,
+        string permissionCode) =>
+        assignment.Permissions.Contains(permissionCode, StringComparer.Ordinal);
 
     public void SetAssignments(
         Guid tenantId,
