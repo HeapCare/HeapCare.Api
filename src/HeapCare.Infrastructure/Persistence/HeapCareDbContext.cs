@@ -23,6 +23,8 @@ public sealed class HeapCareDbContext(
     public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
     public DbSet<TenantMembership> TenantMemberships => Set<TenantMembership>();
     public DbSet<TenantMembershipScope> TenantMembershipScopes => Set<TenantMembershipScope>();
+    public DbSet<MembershipRoleAssignment> MembershipRoleAssignments => Set<MembershipRoleAssignment>();
+    public DbSet<MembershipRoleAssignmentScope> MembershipRoleAssignmentScopes => Set<MembershipRoleAssignmentScope>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<HospitalPatientRegistration> HospitalPatientRegistrations => Set<HospitalPatientRegistration>();
@@ -75,6 +77,10 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<TenantRoleChangeAudit>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantMembership>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MembershipRoleAssignment>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MembershipRoleAssignmentScope>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantMembershipScope>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -182,6 +188,12 @@ public sealed class HeapCareDbContext(
             }
             else if (entry.State == EntityState.Deleted)
                 throw new InvalidOperationException("Platform records cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<MembershipRoleAssignment>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Role assignments are retained and must be revoked instead of deleted.");
         }
 
         foreach (var entry in ChangeTracker.Entries<TenantRole>())
