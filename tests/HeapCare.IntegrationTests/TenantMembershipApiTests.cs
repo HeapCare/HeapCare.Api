@@ -903,6 +903,148 @@ public sealed class TenantMembershipApiTests
         }
     }
 
+
+    [Fact]
+    public async Task MembershipReader_LoadsActiveRoleAssignmentsWithIndependentPermissionsAndScopes()
+    {
+        await _factory.SeedPlatformOperatorAsync();
+        using var platformClient = CreateClient(TestJwtTokenFactory.Subject);
+
+        var tenantId = await CreateTenantAsync(
+            platformClient, "Assignment snapshot tenant", $"assignment-snapshot-{Guid.NewGuid():N}");
+        var initialAdmin = await platformClient.PostAsJsonAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/initial-administrator",
+            new { issuer = TestJwtTokenFactory.Issuer, subject = "assignment-snapshot-admin" });
+        Assert.Equal(HttpStatusCode.Created, initialAdmin.StatusCode);
+
+        var activate = await platformClient.PostAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/activate",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, activate.StatusCode);
+
+        using var adminClient = CreateClient("assignment-snapshot-admin", tenantId);
+        var hospitalId = await CreateHospitalAsync(
+            adminClient, "Assignment snapshot hospital", "ASG-SNAPSHOT");
+        var departmentId = await CreateDepartmentAsync(
+            adminClient, hospitalId, "Assignment snapshot department");
+
+        const string targetSubject = "assignment-snapshot-target";
+        var createMembership = await adminClient.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = targetSubject,
+                role = TenantRoles.FacilityViewer,
+                scopes = new[]
+                {
+                    new
+                    {
+                        scopeType = OrganizationScopeTypes.Department,
+                        departmentId
+                    }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Created, createMembership.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+        tenantContext.SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var membership = await db.TenantMemberships.IgnoreQueryFilters()
+            .SingleAsync(value =>
+                value.TenantId == tenantId &&
+                value.Issuer == TestJwtTokenFactory.Issuer &&
+                value.Subject == targetSubject);
+
+        var patientRegistrarRoleId = await db.TenantRoles.IgnoreQueryFilters()
+            .Where(value =>
+                value.TenantId == tenantId &&
+                value.Code == TenantRoles.PatientRegistrar &&
+                value.IsActive)
+            .Select(value => value.Id)
+            .SingleAsync();
+
+        var patientRegistrarAssignment = new MembershipRoleAssignment
+        {
+            TenantId = tenantId,
+            MembershipId = membership.Id,
+            RoleId = patientRegistrarRoleId,
+            Status = MembershipRoleAssignmentStatuses.Active,
+            EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-5),
+            Reason = "Integration test: separate patient registrar assignment"
+        };
+        patientRegistrarAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+        {
+            TenantId = tenantId,
+            RoleAssignmentId = patientRegistrarAssignment.Id,
+            ScopeType = OrganizationScopeTypes.Hospital,
+            HospitalId = hospitalId
+        });
+        db.MembershipRoleAssignments.Add(patientRegistrarAssignment);
+
+        var clinicalRoleId = await db.TenantRoles.IgnoreQueryFilters()
+            .Where(value =>
+                value.TenantId == tenantId &&
+                value.Code == TenantRoles.ClinicalUser &&
+                value.IsActive)
+            .Select(value => value.Id)
+            .SingleAsync();
+        db.MembershipRoleAssignments.Add(new MembershipRoleAssignment
+        {
+            TenantId = tenantId,
+            MembershipId = membership.Id,
+            RoleId = clinicalRoleId,
+            Status = MembershipRoleAssignmentStatuses.Active,
+            EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(30),
+            Reason = "Integration test: future assignment must not be effective yet"
+        });
+        await db.SaveChangesAsync();
+
+        var reader = scope.ServiceProvider.GetRequiredService<ITenantMembershipReader>();
+        var authorization = await reader.FindActiveMembershipAsync(
+            tenantId,
+            TestJwtTokenFactory.Issuer,
+            targetSubject,
+            CancellationToken.None);
+
+        Assert.NotNull(authorization);
+        Assert.Equal(TenantRoles.FacilityViewer, authorization!.Role);
+        Assert.Equal(new[] { TenantPermissions.FacilityRead }, authorization.Permissions);
+        Assert.DoesNotContain("patient.read", authorization.Permissions!);
+
+        var assignments = Assert.IsAssignableFrom<IReadOnlyList<TenantRoleAssignmentAuthorization>>(
+            authorization.RoleAssignments);
+        Assert.Equal(2, assignments.Count);
+
+        var facilityAssignment = Assert.Single(
+            assignments, value => value.RoleCode == TenantRoles.FacilityViewer);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Active, facilityAssignment.Status);
+        Assert.Contains(TenantPermissions.FacilityRead, facilityAssignment.Permissions);
+        Assert.DoesNotContain("patient.read", facilityAssignment.Permissions);
+        Assert.Equal(
+            new[] { new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId) },
+            facilityAssignment.Scopes);
+
+        var patientRegistrarAssignment = Assert.Single(
+            assignments, value => value.RoleCode == TenantRoles.PatientRegistrar);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Active, patientRegistrarAssignment.Status);
+        Assert.Contains("patient.read", patientRegistrarAssignment.Permissions);
+        Assert.Equal(
+            new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId) },
+            patientRegistrarAssignment.Scopes);
+
+        // The future ClinicalUser assignment is not part of the effective request snapshot.
+        Assert.DoesNotContain(assignments, value => value.RoleCode == TenantRoles.ClinicalUser);
+        Assert.NotEqual(facilityAssignment.AssignmentId, patientRegistrarAssignment.AssignmentId);
+        Assert.All(assignments, value =>
+        {
+            Assert.Equal(tenantId, value.TenantId);
+            Assert.Equal(membership.Id, value.MembershipId);
+            Assert.True(value.EffectiveFromUtc <= DateTimeOffset.UtcNow);
+        });
+    }
+
     private async Task<Guid> CreateTenantAsync(HttpClient platformClient, string name, string slug)
     {
         var response = await platformClient.PostAsJsonAsync(
