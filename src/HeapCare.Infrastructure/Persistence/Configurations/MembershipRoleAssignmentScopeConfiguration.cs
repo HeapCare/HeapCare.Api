@@ -34,13 +34,20 @@ public sealed class MembershipRoleAssignmentScopeConfiguration
             .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.DepartmentId });
+        builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.DepartmentId })
+            .HasDatabaseName("IX_mras_tenant_hospital_department");
 
         builder.HasIndex(x => new { x.TenantId, x.RoleAssignmentId })
-            .IsUnique().HasFilter("\"ScopeType\" = 'Tenant'");
+            .IsUnique()
+            .HasDatabaseName("UX_mras_assignment_tenant_scope")
+            .HasFilter("\"ScopeType\" = 'Tenant'");
         builder.HasIndex(x => new { x.TenantId, x.RoleAssignmentId, x.HospitalId })
-            .IsUnique().HasFilter("\"ScopeType\" = 'Hospital'");
+            .IsUnique()
+            .HasDatabaseName("UX_mras_assignment_hospital_scope")
+            .HasFilter("\"ScopeType\" = 'Hospital'");
         builder.HasIndex(x => new { x.TenantId, x.RoleAssignmentId, x.DepartmentId })
-            .IsUnique().HasFilter("\"ScopeType\" = 'Department'");
+            .IsUnique()
+            .HasDatabaseName("UX_mras_assignment_department_scope")
+            .HasFilter("\"ScopeType\" = 'Department'");
     }
 }
