@@ -8,6 +8,7 @@ public static class DependencyInjection
     {
         services.AddScoped<Tenancy.ITenantContext, Tenancy.TenantContext>();
         services.AddScoped<Tenancy.IOrganizationScopeContext, Tenancy.OrganizationScopeContext>();
+        services.AddScoped<Tenancy.ITenantRoleAssignmentContext, Tenancy.TenantRoleAssignmentContext>();
         return services;
     }
 }
