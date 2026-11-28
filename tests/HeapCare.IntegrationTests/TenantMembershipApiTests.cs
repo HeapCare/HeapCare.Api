@@ -990,7 +990,7 @@ public sealed class TenantMembershipApiTests
                 value.IsActive)
             .Select(value => value.Id)
             .SingleAsync();
-        db.MembershipRoleAssignments.Add(new MembershipRoleAssignment
+        var futureClinicalAssignment = new MembershipRoleAssignment
         {
             TenantId = tenantId,
             MembershipId = membership.Id,
@@ -998,7 +998,15 @@ public sealed class TenantMembershipApiTests
             Status = MembershipRoleAssignmentStatuses.Active,
             EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(30),
             Reason = "Integration test: future assignment must not be effective yet"
+        };
+        futureClinicalAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+        {
+            TenantId = tenantId,
+            RoleAssignmentId = futureClinicalAssignment.Id,
+            ScopeType = OrganizationScopeTypes.Hospital,
+            HospitalId = hospitalId
         });
+        db.MembershipRoleAssignments.Add(futureClinicalAssignment);
         await db.SaveChangesAsync();
 
         var reader = scope.ServiceProvider.GetRequiredService<ITenantMembershipReader>();
