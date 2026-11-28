@@ -145,14 +145,14 @@ public partial class AddMembershipRoleAssignments : Migration
             columns: new[] { "TenantId", "HospitalId", "DepartmentId" });
 
         migrationBuilder.CreateIndex(
-            name: "UX_mras_assignment_tenant_scope_DepartmentId",
+            name: "UX_mras_assignment_department_scope",
             table: "membership_role_assignment_scopes",
             columns: new[] { "TenantId", "RoleAssignmentId", "DepartmentId" },
             unique: true,
             filter: "\"ScopeType\" = 'Department'");
 
         migrationBuilder.CreateIndex(
-            name: "UX_mras_assignment_tenant_scope_HospitalId",
+            name: "UX_mras_assignment_hospital_scope",
             table: "membership_role_assignment_scopes",
             columns: new[] { "TenantId", "RoleAssignmentId", "HospitalId" },
             unique: true,
