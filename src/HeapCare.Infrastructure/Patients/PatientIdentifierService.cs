@@ -9,7 +9,7 @@ namespace HeapCare.Infrastructure.Patients;
 
 public sealed partial class PatientIdentifierService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IPatientIdentifierService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IPatientIdentifierService
 {
     private const int MaximumIdentifierLength = 40;
 
@@ -18,7 +18,7 @@ public sealed partial class PatientIdentifierService(
         PatientIdentifierPolicyInput input,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || !HasHospitalWideScope(hospitalId))
+        if (hospitalId == Guid.Empty || !HasHospitalWideScope(PatientIdentifierPermissions.PolicyManage, hospitalId))
             return PatientResult<PatientIdentifierPolicyDto>.Failure("Hospital not found.", 404);
 
         var prefix = NormalizePrefix(input.Prefix);
@@ -74,7 +74,7 @@ public sealed partial class PatientIdentifierService(
         Guid hospitalId,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || !HasHospitalWideScope(hospitalId))
+        if (hospitalId == Guid.Empty || !HasHospitalWideScope(PatientIdentifierPermissions.PolicyRead, hospitalId))
             return PatientResult<PatientIdentifierPolicyDto>.Failure("Hospital not found.", 404);
 
         var policy = await db.HospitalPatientIdentifierPolicies
@@ -89,7 +89,7 @@ public sealed partial class PatientIdentifierService(
         Guid patientId,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || patientId == Guid.Empty || !HasHospitalWideScope(hospitalId))
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty || !HasHospitalWideScope(PatientIdentifierPermissions.Assign, hospitalId))
             return PatientResult<PatientIdentifierDto>.Failure("Patient registration not found.", 404);
 
         var tenantId = db.CurrentTenantId;
@@ -168,7 +168,7 @@ public sealed partial class PatientIdentifierService(
         Guid patientId,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || patientId == Guid.Empty || !HasHospitalWideScope(hospitalId))
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty || !HasHospitalWideScope(PatientIdentifierPermissions.Read, hospitalId))
             return PatientResult<IReadOnlyList<PatientIdentifierDto>>.Failure("Patient registration not found.", 404);
 
         var registrationExists = await db.HospitalPatientRegistrations
@@ -191,7 +191,7 @@ public sealed partial class PatientIdentifierService(
         string? medicalRecordNumber,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || !HasHospitalWideScope(hospitalId))
+        if (hospitalId == Guid.Empty || !HasHospitalWideScope(PatientIdentifierPermissions.Read, hospitalId))
             return PatientResult<PatientIdentifierLookupDto>.Failure("Patient not found.", 404);
 
         var normalized = NormalizeIdentifier(medicalRecordNumber);
@@ -220,8 +220,10 @@ public sealed partial class PatientIdentifierService(
             : PatientResult<PatientIdentifierLookupDto>.Success(result);
     }
 
-    private bool HasHospitalWideScope(Guid hospitalId) =>
-        organizationScope.IsTenantWide || organizationScope.HospitalIds.Contains(hospitalId);
+    private bool HasHospitalWideScope(string permissionCode, Guid hospitalId) =>
+        roleAssignmentContext.GetAuthorizedScopes(permissionCode).Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
 
     private static PatientIdentifierPolicyDto ToDto(HospitalPatientIdentifierPolicy policy) =>
         new(policy.HospitalId, policy.Prefix, policy.NumberLength);
