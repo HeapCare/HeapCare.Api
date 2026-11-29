@@ -261,6 +261,31 @@ public sealed partial class TenantMembershipAdministrationService(
                 "The membership is outside your assigned organization scope.",
                 404);
 
+        // The legacy single-role endpoint is a compatibility adapter only.
+        // It is safe to mutate the compatibility role/scopes only while exactly
+        // one active assignment represents that same legacy role. Once a user
+        // has multiple assignments, all assignment edits must use the dedicated
+        // assignment lifecycle endpoints; otherwise a scope-only legacy PUT
+        // could silently rewrite an assignment-owned scope set.
+        var legacyRoleId = await db.TenantRoles
+            .Where(value => value.TenantId == tenantId && value.Code == membership.Role)
+            .Select(value => value.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        var activeRoleAssignmentIds = await db.MembershipRoleAssignments
+            .Where(value => value.TenantId == tenantId &&
+                            value.MembershipId == membership.Id &&
+                            value.Status == MembershipRoleAssignmentStatuses.Active)
+            .Select(value => value.RoleId)
+            .ToArrayAsync(cancellationToken);
+        if (legacyRoleId == Guid.Empty ||
+            activeRoleAssignmentIds.Length != 1 ||
+            activeRoleAssignmentIds[0] != legacyRoleId)
+        {
+            return Failure<TenantMembershipDto>(
+                "This membership has independent role assignments. Use the role-assignment endpoints to manage its roles and scopes.",
+                409);
+        }
+
         var resolution = await ResolveScopesAsync(input.Scopes, cancellationToken);
         if (resolution.Error is not null)
             return Failure<TenantMembershipDto>(resolution.Error, resolution.StatusCode);
