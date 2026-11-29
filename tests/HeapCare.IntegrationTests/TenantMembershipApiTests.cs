@@ -1384,7 +1384,7 @@ public sealed class TenantMembershipApiTests
         Assert.Equal(HttpStatusCode.OK, secondHistoryResponse.StatusCode);
         var secondHistoryPage = await secondHistoryResponse.Content.ReadFromJsonAsync<TenantRoleAssignmentAuditPageResponse>();
         Assert.NotNull(secondHistoryPage);
-        Assert.Equal(1, secondHistoryPage!.Items.Count);
+        Assert.Single(secondHistoryPage!.Items);
         Assert.Equal("Revoked", secondHistoryPage.Items[0].Action);
 
         var history = firstHistoryPage.Items.Concat(secondHistoryPage.Items).ToArray();
