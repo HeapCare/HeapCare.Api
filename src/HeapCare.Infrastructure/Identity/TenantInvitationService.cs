@@ -831,7 +831,7 @@ public sealed class TenantInvitationService(
         {
             var address = new MailAddress(normalized);
             return string.Equals(address.Address, normalized, StringComparison.OrdinalIgnoreCase) &&
-                   normalized.Contains('@', StringComparison.Ordinal);
+                   normalized.Contains('@');
         }
         catch (FormatException)
         {
