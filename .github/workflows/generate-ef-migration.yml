@@ -126,6 +126,27 @@ jobs:
             --context HeapCareDbContext \
             --output-dir Persistence/Migrations
 
+      - name: Preserve compatibility helper used by historical migration designers
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("src/HeapCare.Infrastructure/Persistence/Migrations/HeapCareDbContextModelSnapshot.cs")
+          content = path.read_text(encoding="utf-8-sig")
+          marker = "partial class HeapCareDbContextModelSnapshot : ModelSnapshot\\n    {"
+          if marker not in content:
+              raise SystemExit("The generated HeapCare model snapshot class declaration was not found.")
+          helper = """partial class HeapCareDbContextModelSnapshot : ModelSnapshot
+              {
+                  internal static void BuildModelForMigration(ModelBuilder modelBuilder) =>
+                      new HeapCareDbContextModelSnapshot().BuildModel(modelBuilder);
+          """
+          if "BuildModelForMigration" not in content:
+              content = content.replace(marker, helper, 1)
+              path.write_text(content, encoding="utf-8")
+          PY
+
       - name: Ensure migration ID follows existing migration history
         shell: bash
         env:
