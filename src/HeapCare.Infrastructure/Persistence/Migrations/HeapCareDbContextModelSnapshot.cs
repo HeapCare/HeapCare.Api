@@ -1744,6 +1744,8 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "MembershipId");
+
                     b.HasIndex("TenantId", "RoleAssignmentId", "CreatedAtUtc", "Id")
                         .HasDatabaseName("IX_mraa_tenant_assignment_created");
 
