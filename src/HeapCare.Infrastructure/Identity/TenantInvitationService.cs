@@ -362,7 +362,8 @@ public sealed class TenantInvitationService(
             newStatus: TenantInvitationStatuses.Expired,
             actor.Issuer,
             actor.Subject,
-            "Invitation expired at its configured UTC expiry.        await db.SaveChangesAsync(cancellationToken);
+            "Invitation expired at its configured UTC expiry.");
+        await db.SaveChangesAsync(cancellationToken);
 
         var roleCodes = await GetRoleCodesAsync(tenantId, invitation, cancellationToken);
         return TenantInvitationResult<TenantInvitationDto>.Success(
@@ -808,7 +809,6 @@ public sealed class TenantInvitationService(
         return result is not null and not DBNull;
     }
 
-");
     private void AddInvitationAudit(
         TenantInvitation invitation,
         string action,
