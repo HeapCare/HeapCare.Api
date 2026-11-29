@@ -63,6 +63,11 @@ public partial class AddMembershipRoleAssignmentAuditHistory : Migration
             });
 
         migrationBuilder.CreateIndex(
+            name: "IX_membership_role_assignment_audits_TenantId_MembershipId",
+            table: "membership_role_assignment_audits",
+            columns: new[] { "TenantId", "MembershipId" });
+
+        migrationBuilder.CreateIndex(
             name: "IX_mraa_tenant_assignment_created",
             table: "membership_role_assignment_audits",
             columns: new[] { "TenantId", "RoleAssignmentId", "CreatedAtUtc", "Id" });
