@@ -113,15 +113,18 @@ public static class TenantInvitationEndpoints
                 ITenantInvitationService service,
                 CancellationToken cancellationToken) =>
             {
-                var emailVerified = bool.TryParse(
-                    context.User.FindFirst("email_verified")?.Value,
-                    out var verified) && verified;
+                var emailClaims = context.User.FindAll("email").ToArray();
+                var verifiedEmailClaims = context.User.FindAll("email_verified").ToArray();
+                var emailVerified = verifiedEmailClaims.Length == 1 &&
+                    bool.TryParse(verifiedEmailClaims[0].Value, out var verified) && verified;
+                var verifiedEmail = emailClaims.Length == 1 ? emailClaims[0].Value : null;
+
                 var result = await service.AcceptAsync(
                     new TenantInvitationAcceptInput(
                         request.Secret,
                         context.User.FindFirst(AuthorizationPolicies.ValidatedIssuerClaim)?.Value,
                         context.User.FindFirst("sub")?.Value,
-                        context.User.FindFirst("email")?.Value,
+                        verifiedEmail,
                         emailVerified),
                     cancellationToken);
 
