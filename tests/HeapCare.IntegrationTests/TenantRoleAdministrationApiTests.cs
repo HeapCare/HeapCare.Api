@@ -596,32 +596,32 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             subject: subject);
 
         Guid hospitalId;
-        using (var scope = factory.Services.CreateScope())
+        using (var setupScope = factory.Services.CreateScope())
         {
-            scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-            var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            setupScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var setupDb = setupScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
             var hospital = new Hospital
             {
                 Name = "Role Assignment Scope Hospital",
                 Code = $"ROLE-{Guid.NewGuid():N}"[..10]
             };
-            db.Hospitals.Add(hospital);
-            await db.SaveChangesAsync();
+            setupDb.Hospitals.Add(hospital);
+            await setupDb.SaveChangesAsync();
             hospitalId = hospital.Id;
 
-            var membership = await db.TenantMemberships
+            var membership = await setupDb.TenantMemberships
                 .Include(value => value.Scopes)
                 .SingleAsync(value => value.TenantId == tenantId && value.Subject == subject);
             Assert.Contains(membership.Scopes, value =>
                 value.ScopeType == OrganizationScopeTypes.Tenant);
 
-            var assignment = await db.MembershipRoleAssignments
+            var assignment = await setupDb.MembershipRoleAssignments
                 .Include(value => value.Scopes)
                 .SingleAsync(value =>
                     value.TenantId == tenantId &&
                     value.MembershipId == membership.Id &&
                     value.Status == MembershipRoleAssignmentStatuses.Active);
-            db.MembershipRoleAssignmentScopes.RemoveRange(assignment.Scopes.ToArray());
+            setupDb.MembershipRoleAssignmentScopes.RemoveRange(assignment.Scopes.ToArray());
             assignment.Scopes.Add(new MembershipRoleAssignmentScope
             {
                 TenantId = tenantId,
@@ -629,7 +629,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                 ScopeType = OrganizationScopeTypes.Hospital,
                 HospitalId = hospitalId
             });
-            await db.SaveChangesAsync();
+            await setupDb.SaveChangesAsync();
         }
 
         using var admin = CreateClient(subject, tenantId);
@@ -659,8 +659,8 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         Assert.Equal(HttpStatusCode.Forbidden, createRole.StatusCode);
 
         using var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        setupScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = setupScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
         Assert.Empty(await db.TenantRoles.AsNoTracking()
             .Where(value => value.TenantId == tenantId && !value.IsSystem)
             .ToListAsync());
