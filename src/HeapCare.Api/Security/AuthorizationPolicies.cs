@@ -8,6 +8,8 @@ using HeapCare.Application.Patients;
 using HeapCare.Application.Staff;
 using HeapCare.Application.Tenancy;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HeapCare.Api.Security;
 
@@ -72,110 +74,130 @@ public static class AuthorizationPolicies
     {
         options.AddPolicy(FacilityRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, TenantPermissions.FacilityRead)));
+                .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.FacilityRead)));
         options.AddPolicy(FacilityWrite, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, TenantPermissions.FacilityWrite)));
+                .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.FacilityWrite)));
         options.AddPolicy(FacilityDelete, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, TenantPermissions.FacilityDelete)));
+                .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.FacilityDelete)));
         options.AddPolicy(TenantMembershipManage, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, TenantPermissions.MembershipManage)));
+                .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.MembershipManage)));
         options.AddPolicy(PatientRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientPermissions.Read)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientPermissions.Read)));
         options.AddPolicy(PatientIdentityRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientPermissions.IdentityRead)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientPermissions.IdentityRead)));
         options.AddPolicy(PatientRegister, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientPermissions.Register)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientPermissions.Register)));
         options.AddPolicy(PatientDuplicateReview, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientDuplicatePermissions.Review)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientDuplicatePermissions.Review)));
         options.AddPolicy(PatientIdentifierRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientIdentifierPermissions.Read)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientIdentifierPermissions.Read)));
         options.AddPolicy(PatientIdentifierAssign, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientIdentifierPermissions.Assign)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientIdentifierPermissions.Assign)));
         options.AddPolicy(PatientIdentifierPolicyRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientIdentifierPermissions.PolicyRead)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientIdentifierPermissions.PolicyRead)));
         options.AddPolicy(PatientIdentifierPolicyManage, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, PatientIdentifierPermissions.PolicyManage)));
+                .RequireAssertion(context => HasMembershipPermission(context, PatientIdentifierPermissions.PolicyManage)));
         options.AddPolicy(StaffRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, StaffPermissions.Read)));
+                .RequireAssertion(context => HasMembershipPermission(context, StaffPermissions.Read)));
         options.AddPolicy(StaffManage, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, StaffPermissions.Manage)));
+                .RequireAssertion(context => HasMembershipPermission(context, StaffPermissions.Manage)));
         options.AddPolicy(AvailabilityRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, AppointmentPermissions.AvailabilityRead)));
+                .RequireAssertion(context => HasMembershipPermission(context, AppointmentPermissions.AvailabilityRead)));
         options.AddPolicy(AvailabilityManage, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, AppointmentPermissions.AvailabilityManage)));
+                .RequireAssertion(context => HasMembershipPermission(context, AppointmentPermissions.AvailabilityManage)));
         options.AddPolicy(AppointmentRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, AppointmentPermissions.AppointmentRead)));
+                .RequireAssertion(context => HasMembershipPermission(context, AppointmentPermissions.AppointmentRead)));
         options.AddPolicy(AppointmentManage, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, AppointmentPermissions.AppointmentManage)));
+                .RequireAssertion(context => HasMembershipPermission(context, AppointmentPermissions.AppointmentManage)));
         options.AddPolicy(QueueRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, QueuePermissions.Read)));
+                .RequireAssertion(context => HasMembershipPermission(context, QueuePermissions.Read)));
         options.AddPolicy(QueueManage, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, QueuePermissions.Manage)));
+                .RequireAssertion(context => HasMembershipPermission(context, QueuePermissions.Manage)));
         options.AddPolicy(EncounterRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, OpdEncounterPermissions.Read)));
+                .RequireAssertion(context => HasMembershipPermission(context, OpdEncounterPermissions.Read)));
         options.AddPolicy(EncounterManage, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, OpdEncounterPermissions.Manage)));
+                .RequireAssertion(context => HasMembershipPermission(context, OpdEncounterPermissions.Manage)));
         options.AddPolicy(EncounterSign, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, OpdEncounterPermissions.Sign)));
+                .RequireAssertion(context => HasMembershipPermission(context, OpdEncounterPermissions.Sign)));
         options.AddPolicy(BillingCatalogueManage, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context.User, BillingPermissions.CatalogueManage)));
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.CatalogueManage)));
         options.AddPolicy(BillingInvoiceRead, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context.User, BillingPermissions.InvoiceRead)));
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.InvoiceRead)));
         options.AddPolicy(BillingInvoiceManage, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context.User, BillingPermissions.InvoiceManage)));
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.InvoiceManage)));
         options.AddPolicy(BillingPaymentManage, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context.User, BillingPermissions.PaymentManage)));
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.PaymentManage)));
         options.AddPolicy(AuditRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, AuditPermissions.Read)));
+                .RequireAssertion(context => HasMembershipPermission(context, AuditPermissions.Read)));
         options.AddPolicy(BillingReportRead, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context.User, BillingPermissions.ReportRead)));
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.ReportRead)));
         options.AddPolicy(EncounterAmend, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, OpdEncounterPermissions.Amend)));
+                .RequireAssertion(context => HasMembershipPermission(context, OpdEncounterPermissions.Amend)));
         options.AddPolicy(InpatientRead, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, InpatientPermissions.Read)));
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Read)));
         options.AddPolicy(InpatientAdmit, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, InpatientPermissions.Admit)));
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Admit)));
         options.AddPolicy(InpatientBedAssign, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, InpatientPermissions.BedAssign)));
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.BedAssign)));
         options.AddPolicy(InpatientBedTransfer, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, InpatientPermissions.BedTransfer)));
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.BedTransfer)));
         options.AddPolicy(InpatientAdmissionCancel, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, InpatientPermissions.CancelAdmission)));
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.CancelAdmission)));
         options.AddPolicy(InpatientDischarge, policy =>
             policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context.User, InpatientPermissions.Discharge)));
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Discharge)));
         options.AddPolicy(PlatformOperator, policy =>
             policy.RequireAuthenticatedUser()
                 .AddRequirements(new PlatformOperatorRequirement()));
+    }
+
+    private static bool HasMembershipPermission(
+        AuthorizationHandlerContext context,
+        string permission)
+    {
+        // First retain the legacy membership-claim adapter for compatibility.
+        if (HasMembershipPermission(context.User, permission))
+            return true;
+
+        // A role-assignment permission is a coarse route gate only. Resource
+        // services must still prove that the same assignment grants the
+        // permission and covers the requested Hospital/Department resource.
+        if (context.Resource is not HttpContext httpContext)
+            return false;
+
+        var assignmentContext = httpContext.RequestServices
+            .GetService<ITenantRoleAssignmentContext>();
+
+        return assignmentContext?.HasAnyAssignmentPermission(permission) == true;
     }
 
     private static bool HasMembershipPermission(ClaimsPrincipal principal, string permission) =>
