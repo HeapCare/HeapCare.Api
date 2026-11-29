@@ -155,7 +155,12 @@ public sealed class TenantInvitationService(
             return Failure<TenantInvitationDto>(
                 "The same role cannot be requested more than once in one invitation.", 400);
 
-        var fingerprint = CreateRequestFingerprint(invitedEmail, expiresAt, reason, validated);
+        // The idempotency fingerprint represents the caller's request, not
+        // generated defaults. Default expiry/effective-start timestamps are
+        // recalculated on retries, so including them would turn an identical
+        // retry into a false conflict.
+        var fingerprint = CreateRequestFingerprint(
+            invitedEmail, input.ExpiresAtUtc?.ToUniversalTime(), reason, validated);
         if (idempotencyKey is not null)
         {
             var existing = await db.TenantInvitations
@@ -643,7 +648,14 @@ public sealed class TenantInvitationService(
                 400);
 
         return ValidatedInvitationRoleResult.Success(
-            new ValidatedInvitationRole(role, scopeResult.Scopes, effectiveFrom, effectiveUntil, reason));
+            new ValidatedInvitationRole(
+                role,
+                scopeResult.Scopes,
+                effectiveFrom,
+                effectiveUntil,
+                input.EffectiveFromUtc?.ToUniversalTime(),
+                input.EffectiveUntilUtc?.ToUniversalTime(),
+                reason));
     }
 
     private async Task<ScopeResolution> ResolveScopesAsync(
@@ -1055,22 +1067,22 @@ public sealed class TenantInvitationService(
 
     private static string CreateRequestFingerprint(
         string email,
-        DateTimeOffset expiresAt,
+        DateTimeOffset? requestedExpiresAtUtc,
         string reason,
         IReadOnlyList<ValidatedInvitationRole> roles)
     {
         var canonical = new
         {
             email,
-            expiresAt,
+            requestedExpiresAtUtc,
             reason,
             assignments = roles
                 .OrderBy(value => value.Role.Code, StringComparer.Ordinal)
                 .Select(value => new
                 {
                     role = value.Role.Code,
-                    effectiveFromUtc = value.EffectiveFromUtc,
-                    effectiveUntilUtc = value.EffectiveUntilUtc,
+                    requestedEffectiveFromUtc = value.RequestedEffectiveFromUtc,
+                    requestedEffectiveUntilUtc = value.RequestedEffectiveUntilUtc,
                     scopes = value.Scopes
                         .OrderBy(scope => scope.ScopeType, StringComparer.Ordinal)
                         .ThenBy(scope => scope.HospitalId)
@@ -1107,6 +1119,8 @@ public sealed class TenantInvitationService(
         IReadOnlyList<OrganizationScope> Scopes,
         DateTimeOffset EffectiveFromUtc,
         DateTimeOffset? EffectiveUntilUtc,
+        DateTimeOffset? RequestedEffectiveFromUtc,
+        DateTimeOffset? RequestedEffectiveUntilUtc,
         string Reason);
 
     private sealed record ValidatedInvitationRoleResult(
