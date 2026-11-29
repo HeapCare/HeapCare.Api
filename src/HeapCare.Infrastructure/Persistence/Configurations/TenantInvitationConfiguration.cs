@@ -22,6 +22,7 @@ public sealed class TenantInvitationConfiguration : IEntityTypeConfiguration<Ten
 
         builder.Property(value => value.InvitedEmail).HasMaxLength(254).IsRequired();
         builder.Property(value => value.SecretHash).HasMaxLength(64).IsRequired();
+        builder.Property(value => value.RequestFingerprint).HasMaxLength(64).IsRequired();
         builder.Property(value => value.Status).HasMaxLength(20).IsRequired();
         builder.Property(value => value.IdempotencyKey).HasMaxLength(100);
         builder.Property(value => value.CreatedByIssuer).HasMaxLength(255).IsRequired();
