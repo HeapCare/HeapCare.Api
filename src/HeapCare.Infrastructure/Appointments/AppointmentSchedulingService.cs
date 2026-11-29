@@ -100,7 +100,8 @@ public sealed class AppointmentSchedulingService(
             return AppointmentResult<AvailabilitySessionDto>.Failure("The provider already has overlapping availability.", 409);
         }
 
-        return AppointmentResult<AvailabilitySessionDto>.Success(ToDto(session));
+        return AppointmentResult<AvailabilitySessionDto>.Success(
+            await ToAvailabilityDtoAsync(session, cancellationToken));
     }
 
     public async Task<AppointmentResult<AvailabilitySessionPage>> ListAvailabilityAsync(
@@ -118,12 +119,37 @@ public sealed class AppointmentSchedulingService(
             query = query.Where(x => x.DepartmentId == departmentId.Value);
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderBy(x => x.StartsAtUtc).ThenBy(x => x.ProviderStaffId)
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new AvailabilitySessionDto(
-                x.Id, x.HospitalId, x.DepartmentId, x.ProviderStaffId, x.LocalDate,
-                x.StartsAtUtc, x.EndsAtUtc, x.SlotDurationMinutes, x.TimeZoneId, x.CreatedAtUtc))
+        var providerSessions = await (
+            from session in query
+            join provider in db.StaffProfiles.AsNoTracking()
+                on session.ProviderStaffId equals provider.Id
+            orderby session.StartsAtUtc, session.ProviderStaffId
+            select new
+            {
+                Session = session,
+                provider.GivenName,
+                provider.MiddleName,
+                provider.FamilyName,
+                provider.ProviderDesignation
+            })
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
+
+        var items = providerSessions.Select(item => new AvailabilitySessionDto(
+            item.Session.Id,
+            item.Session.HospitalId,
+            item.Session.DepartmentId,
+            item.Session.ProviderStaffId,
+            item.Session.LocalDate,
+            item.Session.StartsAtUtc,
+            item.Session.EndsAtUtc,
+            item.Session.SlotDurationMinutes,
+            item.Session.TimeZoneId,
+            item.Session.CreatedAtUtc,
+            ProviderDisplayName(item.GivenName, item.MiddleName, item.FamilyName),
+            item.ProviderDesignation)).ToArray();
+
         return AppointmentResult<AvailabilitySessionPage>.Success(new(items, page, pageSize, total));
     }
 
@@ -328,9 +354,42 @@ public sealed class AppointmentSchedulingService(
             (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
     }
 
-    private static AvailabilitySessionDto ToDto(ProviderAvailabilitySession x) =>
-        new(x.Id, x.HospitalId, x.DepartmentId, x.ProviderStaffId, x.LocalDate,
-            x.StartsAtUtc, x.EndsAtUtc, x.SlotDurationMinutes, x.TimeZoneId, x.CreatedAtUtc);
+    private async Task<AvailabilitySessionDto> ToAvailabilityDtoAsync(
+        ProviderAvailabilitySession session,
+        CancellationToken cancellationToken)
+    {
+        var provider = await db.StaffProfiles.AsNoTracking()
+            .Where(value => value.Id == session.ProviderStaffId)
+            .Select(value => new
+            {
+                value.GivenName,
+                value.MiddleName,
+                value.FamilyName,
+                value.ProviderDesignation
+            })
+            .SingleAsync(cancellationToken);
+
+        return new AvailabilitySessionDto(
+            session.Id,
+            session.HospitalId,
+            session.DepartmentId,
+            session.ProviderStaffId,
+            session.LocalDate,
+            session.StartsAtUtc,
+            session.EndsAtUtc,
+            session.SlotDurationMinutes,
+            session.TimeZoneId,
+            session.CreatedAtUtc,
+            ProviderDisplayName(provider.GivenName, provider.MiddleName, provider.FamilyName),
+            provider.ProviderDesignation);
+    }
+
+    private static string ProviderDisplayName(
+        string givenName,
+        string? middleName,
+        string? familyName) =>
+        string.Join(" ", new[] { givenName, middleName, familyName }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
 
     private static AppointmentDto ToDto(Appointment x) =>
         new(x.Id, x.HospitalId, x.DepartmentId, x.PatientId, x.ProviderStaffId,
