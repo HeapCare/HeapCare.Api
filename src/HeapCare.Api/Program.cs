@@ -39,6 +39,11 @@ if (keycloakAdmin.GetValue<bool>(nameof(KeycloakAdminOptions.Enabled)))
         throw new InvalidOperationException("Keycloak administration credentials must be configured through protected environment settings.");
 }
 
+var invitationOptions = builder.Configuration.GetSection(TenantInvitationOptions.SectionName);
+if (invitationOptions.GetValue<bool>(nameof(TenantInvitationOptions.ExposeLocalInvitationSecret)) &&
+    !builder.Environment.IsDevelopment())
+    throw new InvalidOperationException("IdentityProvider:ExposeLocalInvitationSecret is permitted only in Development.");
+
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHeapCareSecurity(builder.Configuration, builder.Environment);
 builder.Services.AddHeapCareRateLimiting(builder.Configuration);
@@ -123,6 +128,7 @@ app.MapAuditEndpoints();
 app.MapPlatformBootstrapEndpoints(app.Environment);
 app.MapPlatformTenantEndpoints();
 app.MapIdentityProviderEndpoints();
+app.MapTenantInvitationEndpoints();
 app.MapTenantMembershipEndpoints();
 app.MapTenantRoleEndpoints();
 app.MapUserContextEndpoints();
