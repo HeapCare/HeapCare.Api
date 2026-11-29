@@ -26,6 +26,10 @@ public sealed class HeapCareDbContext(
     public DbSet<MembershipRoleAssignment> MembershipRoleAssignments => Set<MembershipRoleAssignment>();
     public DbSet<MembershipRoleAssignmentScope> MembershipRoleAssignmentScopes => Set<MembershipRoleAssignmentScope>();
     public DbSet<MembershipRoleAssignmentAudit> MembershipRoleAssignmentAudits => Set<MembershipRoleAssignmentAudit>();
+    public DbSet<TenantInvitation> TenantInvitations => Set<TenantInvitation>();
+    public DbSet<TenantInvitationRoleAssignment> TenantInvitationRoleAssignments => Set<TenantInvitationRoleAssignment>();
+    public DbSet<TenantInvitationRoleAssignmentScope> TenantInvitationRoleAssignmentScopes => Set<TenantInvitationRoleAssignmentScope>();
+    public DbSet<TenantInvitationAudit> TenantInvitationAudits => Set<TenantInvitationAudit>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<HospitalPatientRegistration> HospitalPatientRegistrations => Set<HospitalPatientRegistration>();
@@ -84,6 +88,17 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<MembershipRoleAssignmentScope>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<MembershipRoleAssignmentAudit>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantInvitation>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantInvitationAudit>().HasOne<TenantInvitation>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.InvitationId })
+            .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantInvitationRoleAssignment>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantInvitationRoleAssignmentScope>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantInvitationAudit>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantMembershipScope>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -232,6 +247,19 @@ public sealed class HeapCareDbContext(
             if (entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new InvalidOperationException("Membership role assignment history is append-only.");
         }
+
+        foreach (var entry in ChangeTracker.Entries<TenantInvitationAudit>())
+        {
+            if (entry.State == EntityState.Added &&
+                (string.IsNullOrWhiteSpace(entry.Entity.Action) ||
+                 string.IsNullOrWhiteSpace(entry.Entity.NewStatus) ||
+                 string.IsNullOrWhiteSpace(entry.Entity.Reason) ||
+                 (entry.Entity.ActorIssuer is null) != (entry.Entity.ActorSubject is null)))
+                throw new InvalidOperationException("An invitation audit requires an action, status, reason and a complete optional actor identity.");
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Invitation history is append-only.");
+        }
+
 
         foreach (var entry in ChangeTracker.Entries<InpatientAdmission>())
         {

@@ -47,6 +47,24 @@ public static class RateLimitingServiceCollectionExtensions
                     });
             });
 
+            // Invitation redemption is a sensitive bearer-secret operation.
+            // Apply a stricter IP-partitioned limit in addition to the global
+            // authenticated-subject limiter to slow token guessing and abuse.
+            options.AddPolicy<string>("InvitationAcceptance", context =>
+            {
+                var remoteAddress = context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    $"invitation-acceptance:{remoteAddress}",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 10,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        AutoReplenishment = true
+                    });
+            });
+
             options.OnRejected = async (context, cancellationToken) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))

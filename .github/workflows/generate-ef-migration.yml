@@ -7,6 +7,12 @@ on:
         description: "PascalCase EF migration name, e.g. AddPatientIdentifiers"
         required: true
         type: string
+  push:
+    branches:
+      - feature/m3-tenant-invitations
+    paths:
+      - 'src/HeapCare.Infrastructure/Persistence/**/*.cs'
+      - 'src/HeapCare.Infrastructure/Persistence/*.cs'
 
 permissions:
   contents: read
@@ -18,7 +24,11 @@ concurrency:
 
 jobs:
   generate-and-commit:
-    if: github.ref == 'refs/heads/feature/patient-identifier-mrn-management'
+    if: >-
+      (github.ref == 'refs/heads/feature/patient-identifier-mrn-management' ||
+       github.ref == 'refs/heads/feature/m3-tenant-invitations') &&
+      (github.event_name == 'workflow_dispatch' ||
+       !startsWith(github.event.head_commit.message, 'chore(database): add '))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -44,10 +54,13 @@ jobs:
       - name: Validate target branch and migration name
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/feature/patient-identifier-mrn-management"
+          if [[ "$GITHUB_REF" != "refs/heads/feature/patient-identifier-mrn-management" && "$GITHUB_REF" != "refs/heads/feature/m3-tenant-invitations" ]]; then
+            echo "::error::This workflow can only generate migrations on the approved feature branches."
+            exit 1
+          fi
           if [[ ! "$MIGRATION_NAME" =~ ^[A-Z][A-Za-z0-9]*$ ]]; then
             echo "::error::Migration name must be PascalCase alphanumeric and start with an uppercase letter."
             exit 1
@@ -59,24 +72,56 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      - uses: actions/checkout@v4
+        with:
+          repository: HeapCare/HeapCare.Observability
+          ref: main
+          path: HeapCare.Observability
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
-      - name: Configure GitHub Packages credentials
-        run: dotnet nuget update source github --username "$GITHUB_ACTOR" --password "$GITHUB_TOKEN" --store-password-in-clear-text
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pack shared observability packages into an ephemeral feed
+        working-directory: HeapCare.Observability
+        run: |
+          set -euo pipefail
+          echo '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > global.json
+          mkdir -p "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability/HeapCare.Observability.csproj \
+            --configuration Release -p:Version=1.0.2 -p:ManagePackageVersionsCentrally=false \
+            -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability.AspNetCore/HeapCare.Observability.AspNetCore.csproj \
+            --configuration Release -p:Version=1.0.2 -p:ManagePackageVersionsCentrally=false \
+            -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          cat > "$GITHUB_WORKSPACE/.ci-nuget.config" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="heapcare-ci" value=".ci-nuget" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="heapcare-ci">
+                <package pattern="HeapCare.*" />
+              </packageSource>
+              <packageSource key="nuget.org">
+                <package pattern="*" />
+              </packageSource>
+            </packageSourceMapping>
+          </configuration>
+          EOF
 
       - name: Restore solution and tools
         run: |
-          dotnet restore HeapCare.Api.slnx
+          dotnet restore HeapCare.Api.slnx --configfile .ci-nuget.config
           dotnet tool restore
 
       - name: Generate migration from the committed EF model
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           dotnet ef migrations add "$MIGRATION_NAME" \
             --project src/HeapCare.Infrastructure \
@@ -84,10 +129,31 @@ jobs:
             --context HeapCareDbContext \
             --output-dir Persistence/Migrations
 
+      - name: Preserve compatibility helper used by historical migration designers
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("src/HeapCare.Infrastructure/Persistence/Migrations/HeapCareDbContextModelSnapshot.cs")
+          content = path.read_text(encoding="utf-8-sig")
+          marker = "partial class HeapCareDbContextModelSnapshot : ModelSnapshot\n    {"
+          if marker not in content:
+              raise SystemExit("The generated HeapCare model snapshot class declaration was not found.")
+          helper = """partial class HeapCareDbContextModelSnapshot : ModelSnapshot
+              {
+                  internal static void BuildModelForMigration(ModelBuilder modelBuilder) =>
+                      new HeapCareDbContextModelSnapshot().BuildModel(modelBuilder);
+          """
+          if "BuildModelForMigration" not in content:
+              content = content.replace(marker, helper, 1)
+              path.write_text(content, encoding="utf-8")
+          PY
+
       - name: Ensure migration ID follows existing migration history
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"
@@ -122,7 +188,7 @@ jobs:
       - name: Commit and push generated migration
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"
