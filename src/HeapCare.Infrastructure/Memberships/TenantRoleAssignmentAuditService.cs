@@ -77,17 +77,18 @@ public sealed partial class TenantMembershipAdministrationService
         });
     }
 
-    public async Task<TenantMembershipResult<IReadOnlyList<TenantRoleAssignmentAuditDto>>> ListRoleAssignmentHistoryAsync(
+    public async Task<TenantMembershipResult<TenantMembershipPage<TenantRoleAssignmentAuditDto>>> ListRoleAssignmentHistoryAsync(
         Guid membershipId,
         Guid assignmentId,
+        TenantMembershipPageRequest page,
         CancellationToken cancellationToken)
     {
         if (!TryGetTenantId(out var tenantId))
-            return Failure<IReadOnlyList<TenantRoleAssignmentAuditDto>>("Tenant context is required.", 400);
+            return Failure<TenantMembershipPage<TenantRoleAssignmentAuditDto>>("Tenant context is required.", 400);
         if (!HasRoleAssignmentManagementPermission())
-            return Failure<IReadOnlyList<TenantRoleAssignmentAuditDto>>("Access denied.", 403);
+            return Failure<TenantMembershipPage<TenantRoleAssignmentAuditDto>>("Access denied.", 403);
         if (membershipId == Guid.Empty || assignmentId == Guid.Empty)
-            return Failure<IReadOnlyList<TenantRoleAssignmentAuditDto>>("Valid membership and assignment identifiers are required.", 400);
+            return Failure<TenantMembershipPage<TenantRoleAssignmentAuditDto>>("Valid membership and assignment identifiers are required.", 400);
 
         var assignment = await db.MembershipRoleAssignments
             .AsNoTracking()
@@ -98,24 +99,28 @@ public sealed partial class TenantMembershipAdministrationService
                 value.Id == assignmentId,
                 cancellationToken);
         if (assignment is null)
-            return Failure<IReadOnlyList<TenantRoleAssignmentAuditDto>>("Role assignment not found.", 404);
+            return Failure<TenantMembershipPage<TenantRoleAssignmentAuditDto>>("Role assignment not found.", 404);
 
         var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(TenantPermissions.MembershipManage);
         if (!CanScopesBeManagedBy(ToAssignmentScopes(assignment), authorizedScopes))
-            return Failure<IReadOnlyList<TenantRoleAssignmentAuditDto>>("Role assignment not found.", 404);
+            return Failure<TenantMembershipPage<TenantRoleAssignmentAuditDto>>("Role assignment not found.", 404);
 
-        var history = await db.MembershipRoleAssignmentAudits
+        var query = db.MembershipRoleAssignmentAudits
             .AsNoTracking()
             .Where(value => value.TenantId == tenantId &&
                             value.MembershipId == membershipId &&
-                            value.RoleAssignmentId == assignmentId)
+                            value.RoleAssignmentId == assignmentId);
+        var totalCount = await query.CountAsync(cancellationToken);
+        var history = await query
             .OrderBy(value => value.CreatedAtUtc)
             .ThenBy(value => value.Id)
+            .Skip(page.Skip)
+            .Take(page.SafePageSize)
             .ToArrayAsync(cancellationToken);
 
         try
         {
-            var result = history.Select(value => new TenantRoleAssignmentAuditDto(
+            var items = history.Select(value => new TenantRoleAssignmentAuditDto(
                 value.Id,
                 value.Action,
                 value.ActorIssuer,
@@ -130,11 +135,13 @@ public sealed partial class TenantMembershipAdministrationService
                     ?? throw new JsonException("The assignment audit after-state is empty."),
                 value.CreatedAtUtc)).ToArray();
 
-            return TenantMembershipResult<IReadOnlyList<TenantRoleAssignmentAuditDto>>.Success(result);
+            return TenantMembershipResult<TenantMembershipPage<TenantRoleAssignmentAuditDto>>.Success(
+                new TenantMembershipPage<TenantRoleAssignmentAuditDto>(
+                    items, page.SafePage, page.SafePageSize, totalCount));
         }
         catch (JsonException)
         {
-            return Failure<IReadOnlyList<TenantRoleAssignmentAuditDto>>(
+            return Failure<TenantMembershipPage<TenantRoleAssignmentAuditDto>>(
                 "Role assignment history could not be read because a stored snapshot is invalid.",
                 500);
         }
