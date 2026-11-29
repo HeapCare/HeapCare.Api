@@ -53,7 +53,7 @@ public sealed record TenantInvitationResult<T>(T? Value, string? Error, int Stat
 {
     public bool IsSuccess => Error is null;
 
-    public static TenantInvitationResult<T> Success(T value) => new(value, null, 200);
+    public static TenantInvitationResult<T> Success(T value, int statusCode = 200) => new(value, null, statusCode);
     public static TenantInvitationResult<T> Failure(string error, int statusCode) =>
         new(default, error, statusCode);
 }
