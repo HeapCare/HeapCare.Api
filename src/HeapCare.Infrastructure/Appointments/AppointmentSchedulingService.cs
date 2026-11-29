@@ -8,13 +8,13 @@ namespace HeapCare.Infrastructure.Appointments;
 
 public sealed class AppointmentSchedulingService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IAppointmentSchedulingService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IAppointmentSchedulingService
 {
     public async Task<AppointmentResult<AvailabilitySessionDto>> CreateAvailabilityAsync(
         Guid hospitalId, AvailabilitySessionCreateInput input, CancellationToken cancellationToken)
     {
         if (hospitalId == Guid.Empty || input.DepartmentId == Guid.Empty ||
-            input.ProviderStaffId == Guid.Empty || !organizationScope.CanManageDepartment(hospitalId, input.DepartmentId))
+            input.ProviderStaffId == Guid.Empty || !roleAssignmentContext.CanManageDepartment(AppointmentPermissions.AvailabilityManage, hospitalId, input.DepartmentId))
             return AppointmentResult<AvailabilitySessionDto>.Failure("Hospital or department not found.", 404);
 
         if (input.SlotDurationMinutes is < 5 or > 120)
@@ -107,7 +107,7 @@ public sealed class AppointmentSchedulingService(
         Guid hospitalId, DateOnly localDate, Guid? departmentId, int page, int pageSize,
         CancellationToken cancellationToken)
     {
-        if (!CanReadHospital(hospitalId, departmentId))
+        if (!CanReadHospital(AppointmentPermissions.AvailabilityRead, hospitalId, departmentId))
             return AppointmentResult<AvailabilitySessionPage>.Failure("Availability not found.", 404);
 
         page = page < 1 ? 1 : Math.Min(page, 2_000_000);
@@ -134,7 +134,7 @@ public sealed class AppointmentSchedulingService(
             return AppointmentResult<IReadOnlyList<AppointmentSlotDto>>.Failure("Availability session not found.", 404);
         var session = await db.ProviderAvailabilitySessions.FirstOrDefaultAsync(
             x => x.Id == sessionId && x.HospitalId == hospitalId, cancellationToken);
-        if (session is null || !CanReadHospital(hospitalId, session.DepartmentId))
+        if (session is null || !CanReadHospital(AppointmentPermissions.AvailabilityRead, hospitalId, session.DepartmentId))
             return AppointmentResult<IReadOnlyList<AppointmentSlotDto>>.Failure("Availability session not found.", 404);
 
         var bookedStarts = await db.Appointments
@@ -162,7 +162,7 @@ public sealed class AppointmentSchedulingService(
 
         var session = await db.ProviderAvailabilitySessions.FirstOrDefaultAsync(
             x => x.Id == input.AvailabilitySessionId && x.HospitalId == hospitalId, cancellationToken);
-        if (session is null || !organizationScope.CanManageDepartment(hospitalId, session.DepartmentId))
+        if (session is null || !roleAssignmentContext.CanManageDepartment(AppointmentPermissions.AppointmentManage, hospitalId, session.DepartmentId))
             return AppointmentResult<AppointmentDto>.Failure("Availability session not found.", 404);
 
         if (input.Reason?.Length > 250)
@@ -240,7 +240,7 @@ public sealed class AppointmentSchedulingService(
         Guid hospitalId, Guid departmentId, DateOnly localDate, string? status, int page, int pageSize,
         CancellationToken cancellationToken)
     {
-        if (!CanReadHospital(hospitalId, departmentId))
+        if (!CanReadHospital(AppointmentPermissions.AppointmentRead, hospitalId, departmentId))
             return AppointmentResult<AppointmentPage>.Failure("Appointments not found.", 404);
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -277,7 +277,7 @@ public sealed class AppointmentSchedulingService(
     {
         var appointment = await db.Appointments.AsNoTracking().FirstOrDefaultAsync(
             x => x.Id == appointmentId && x.HospitalId == hospitalId, cancellationToken);
-        if (appointment is null || !CanReadHospital(hospitalId, appointment.DepartmentId))
+        if (appointment is null || !CanReadHospital(AppointmentPermissions.AppointmentRead, hospitalId, appointment.DepartmentId))
             return AppointmentResult<AppointmentDto>.Failure("Appointment not found.", 404);
         return AppointmentResult<AppointmentDto>.Success(ToDto(appointment));
     }
@@ -287,7 +287,7 @@ public sealed class AppointmentSchedulingService(
     {
         var candidate = await db.Appointments.AsNoTracking().FirstOrDefaultAsync(
             x => x.Id == appointmentId && x.HospitalId == hospitalId, cancellationToken);
-        if (candidate is null || !organizationScope.CanManageDepartment(hospitalId, candidate.DepartmentId))
+        if (candidate is null || !roleAssignmentContext.CanManageDepartment(AppointmentPermissions.AppointmentManage, hospitalId, candidate.DepartmentId))
             return AppointmentResult<AppointmentDto>.Failure("Appointment not found.", 404);
 
         var tenantId = db.CurrentTenantId
@@ -301,7 +301,7 @@ public sealed class AppointmentSchedulingService(
         // reschedule must finish before cancellation evaluates the current state.
         var appointment = await db.Appointments.FirstOrDefaultAsync(
             x => x.Id == appointmentId && x.HospitalId == hospitalId, cancellationToken);
-        if (appointment is null || !organizationScope.CanManageDepartment(hospitalId, appointment.DepartmentId))
+        if (appointment is null || !roleAssignmentContext.CanManageDepartment(AppointmentPermissions.AppointmentManage, hospitalId, appointment.DepartmentId))
             return AppointmentResult<AppointmentDto>.Failure("Appointment not found.", 404);
         if (appointment.Status != AppointmentStatuses.Booked)
             return AppointmentResult<AppointmentDto>.Failure("Only booked appointments can be cancelled.", 409);
@@ -313,12 +313,19 @@ public sealed class AppointmentSchedulingService(
         return AppointmentResult<AppointmentDto>.Success(ToDto(appointment));
     }
 
-    private bool CanReadHospital(Guid hospitalId, Guid? departmentId)
+    private bool CanReadHospital(string permissionCode, Guid hospitalId, Guid? departmentId)
     {
         if (hospitalId == Guid.Empty) return false;
-        if (organizationScope.IsTenantWide) return true;
-        return organizationScope.HospitalIds.Contains(hospitalId) ||
-               (departmentId.HasValue && organizationScope.DepartmentIds.Contains(departmentId.Value));
+        if (departmentId is Guid scopedDepartmentId)
+            return roleAssignmentContext.CanAccessDepartment(permissionCode, hospitalId, scopedDepartmentId);
+
+        // A Department-scoped assignment may read its parent Hospital only
+        // when the endpoint supplies that exact Department. A hospital-wide
+        // availability list without a Department filter requires Tenant or
+        // Hospital scope, matching the previous membership behavior.
+        return roleAssignmentContext.GetAuthorizedScopes(permissionCode).Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
     }
 
     private static AvailabilitySessionDto ToDto(ProviderAvailabilitySession x) =>
