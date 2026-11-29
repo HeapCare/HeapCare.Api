@@ -736,6 +736,20 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             await patientReaderResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
         Assert.NotNull(patientReaderRole);
 
+        var combinedReaderResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Combined Facility and Patient Reader",
+                description = "A role with two independently delegable permissions.",
+                permissionCodes = new[] { TenantPermissions.FacilityRead, PatientPermissions.Read },
+                reason = "Create a combined role to verify visibility requires the complete permission set."
+            });
+        Assert.Equal(HttpStatusCode.Created, combinedReaderResponse.StatusCode);
+        var combinedReaderRole =
+            await combinedReaderResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(combinedReaderRole);
+
         using (var scope = factory.Services.CreateScope())
         {
             scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
@@ -815,6 +829,11 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             permission.Code == TenantPermissions.FacilityRead);
         Assert.Contains(availablePermissions!, permission =>
             permission.Code == PatientPermissions.Read);
+
+        var visibleRoles = await delegatedAdmin.GetFromJsonAsync<TenantRoleResponse[]>(
+            "/api/v1/tenant/roles");
+        Assert.NotNull(visibleRoles);
+        Assert.DoesNotContain(visibleRoles!, role => role.Id == combinedReaderRole!.Id);
 
         // Legacy membership claims expose both permissions, so the request
         // reaches the service. Each active Tenant-scoped assignment carries
