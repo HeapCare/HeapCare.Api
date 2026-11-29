@@ -476,6 +476,209 @@ public sealed class TenantMembershipApiTests
     }
 
     [Fact]
+    public async Task MembershipAdministration_CannotBorrowLegacyTenantScopeFromHospitalOnlyAssignment()
+    {
+        await _factory.SeedPlatformOperatorAsync();
+        using var platformClient = CreateClient(TestJwtTokenFactory.Subject);
+
+        var tenantId = await CreateTenantAsync(
+            platformClient,
+            "Assignment-scoped membership administration tenant",
+            $"membership-assignment-{Guid.NewGuid():N}");
+        var initialAdmin = await platformClient.PostAsJsonAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/initial-administrator",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "membership-assignment-tenant-admin"
+            });
+        Assert.Equal(HttpStatusCode.Created, initialAdmin.StatusCode);
+        var activateTenant = await platformClient.PostAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/activate",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, activateTenant.StatusCode);
+
+        using var tenantAdmin = CreateClient("membership-assignment-tenant-admin", tenantId);
+        var hospitalA = await CreateHospitalAsync(
+            tenantAdmin, "Membership Assignment Hospital A", $"MEM-A-{Guid.NewGuid():N}"[..12]);
+        var hospitalB = await CreateHospitalAsync(
+            tenantAdmin, "Membership Assignment Hospital B", $"MEM-B-{Guid.NewGuid():N}"[..12]);
+        var departmentA = await CreateDepartmentAsync(
+            tenantAdmin, hospitalA, "Membership Assignment Department A");
+
+        async Task<Guid> CreateMembershipAsync(string subject, string role, object scope)
+        {
+            var response = await tenantAdmin.PostAsJsonAsync(
+                "/api/v1/tenant/memberships",
+                new
+                {
+                    issuer = TestJwtTokenFactory.Issuer,
+                    subject,
+                    role,
+                    scopes = new[] { scope }
+                });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var membership = await response.Content.ReadFromJsonAsync<MembershipResponse>();
+            Assert.NotNull(membership);
+            return membership!.Id;
+        }
+
+        var memberAId = await CreateMembershipAsync(
+            "membership-assignment-member-a",
+            TenantRoles.FacilityViewer,
+            new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA });
+        var memberBId = await CreateMembershipAsync(
+            "membership-assignment-member-b",
+            TenantRoles.FacilityViewer,
+            new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalB });
+        var scopedAdminId = await CreateMembershipAsync(
+            "membership-assignment-scoped-admin",
+            TenantRoles.HospitalAdmin,
+            new { scopeType = OrganizationScopeTypes.Tenant });
+
+        // Retain the broad legacy Tenant scope and HospitalAdmin route claim,
+        // while narrowing the active role assignment to Hospital A only.
+        using (var setupScope = _factory.Services.CreateScope())
+        {
+            setupScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var setupDb = setupScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var scopedAdmin = await setupDb.TenantMemberships
+                .Include(value => value.Scopes)
+                .SingleAsync(value => value.Id == scopedAdminId);
+            Assert.Contains(scopedAdmin.Scopes, value =>
+                value.ScopeType == OrganizationScopeTypes.Tenant);
+
+            var assignment = await setupDb.MembershipRoleAssignments
+                .Include(value => value.Scopes)
+                .SingleAsync(value =>
+                    value.TenantId == tenantId &&
+                    value.MembershipId == scopedAdminId &&
+                    value.Status == MembershipRoleAssignmentStatuses.Active);
+            setupDb.MembershipRoleAssignmentScopes.RemoveRange(assignment.Scopes.ToArray());
+            await setupDb.SaveChangesAsync();
+            setupDb.MembershipRoleAssignmentScopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = assignment.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalA
+            });
+            await setupDb.SaveChangesAsync();
+        }
+
+        using var scopedAdminClient = CreateClient("membership-assignment-scoped-admin", tenantId);
+        var listResponse = await scopedAdminClient.GetAsync(
+            "/api/v1/tenant/memberships?page=1&pageSize=100");
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        var list = await listResponse.Content.ReadFromJsonAsync<MembershipPageResponse>();
+        Assert.NotNull(list);
+        var onlyVisibleMembership = Assert.Single(list!.Items);
+        Assert.Equal(memberAId, onlyVisibleMembership.Id);
+        Assert.DoesNotContain(list.Items, value => value.Id == memberBId);
+        Assert.DoesNotContain(list.Items, value => value.Id == scopedAdminId);
+
+        var createAtA = await scopedAdminClient.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "membership-assignment-new-a",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Created, createAtA.StatusCode);
+
+        var createAtB = await scopedAdminClient.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "membership-assignment-new-b",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalB }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, createAtB.StatusCode);
+
+        var updateAtB = await scopedAdminClient.PutAsJsonAsync(
+            $"/api/v1/tenant/memberships/{memberBId:D}",
+            new
+            {
+                role = TenantRoles.FacilityViewer,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA }
+                }
+            });
+        Assert.Equal(HttpStatusCode.NotFound, updateAtB.StatusCode);
+
+        var deactivateAtB = await scopedAdminClient.PostAsync(
+            $"/api/v1/tenant/memberships/{memberBId:D}/deactivate",
+            content: null);
+        Assert.Equal(HttpStatusCode.NotFound, deactivateAtB.StatusCode);
+
+        var updateAtA = await scopedAdminClient.PutAsJsonAsync(
+            $"/api/v1/tenant/memberships/{memberAId:D}",
+            new
+            {
+                role = TenantRoles.FacilityViewer,
+                scopes = new[]
+                {
+                    new
+                    {
+                        scopeType = OrganizationScopeTypes.Department,
+                        departmentId = departmentA
+                    }
+                }
+            });
+        Assert.Equal(HttpStatusCode.OK, updateAtA.StatusCode);
+        var updatedMember = await updateAtA.Content.ReadFromJsonAsync<MembershipResponseWithScopes>();
+        Assert.NotNull(updatedMember);
+        var onlyUpdatedScope = Assert.Single(updatedMember!.Scopes);
+        Assert.Equal(OrganizationScopeTypes.Department, onlyUpdatedScope.ScopeType);
+        Assert.Equal(hospitalA, onlyUpdatedScope.HospitalId);
+        Assert.Equal(departmentA, onlyUpdatedScope.DepartmentId);
+
+        var deactivateAtA = await scopedAdminClient.PostAsync(
+            $"/api/v1/tenant/memberships/{memberAId:D}/deactivate",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, deactivateAtA.StatusCode);
+        var reactivateAtA = await scopedAdminClient.PostAsync(
+            $"/api/v1/tenant/memberships/{memberAId:D}/reactivate",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, reactivateAtA.StatusCode);
+
+        using var verificationScope = _factory.Services.CreateScope();
+        verificationScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var verificationDb = verificationScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+
+        var legacyAdmin = await verificationDb.TenantMemberships.AsNoTracking()
+            .Include(value => value.Scopes)
+            .SingleAsync(value => value.Id == scopedAdminId);
+        Assert.Contains(legacyAdmin.Scopes, value =>
+            value.ScopeType == OrganizationScopeTypes.Tenant);
+
+        var adminAssignment = await verificationDb.MembershipRoleAssignments.AsNoTracking()
+            .Include(value => value.Scopes)
+            .SingleAsync(value =>
+                value.MembershipId == scopedAdminId &&
+                value.Status == MembershipRoleAssignmentStatuses.Active);
+        Assert.Equal(
+            new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA) },
+            adminAssignment.Scopes.Select(value =>
+                new OrganizationScope(value.ScopeType, value.HospitalId, value.DepartmentId)));
+
+        var deniedMembershipWasCreated = await verificationDb.TenantMemberships.AnyAsync(
+            value => value.Subject == "membership-assignment-new-b");
+        Assert.False(deniedMembershipWasCreated);
+    }
+
+    [Fact]
     public async Task MembershipCreation_RejectsUnknownOrOutOfTenantOrganizationScope()
     {
         await _factory.SeedPlatformOperatorAsync();
@@ -1112,4 +1315,7 @@ public sealed class TenantMembershipApiTests
     private sealed record HospitalResponse(Guid Id, string Name, string? Code);
     private sealed record DepartmentResponse(Guid Id, Guid HospitalId, string Name, string? Code);
     private sealed record MembershipResponse(Guid Id, string Role, bool IsActive);
+    private sealed record MembershipScopeResponse(string ScopeType, Guid? HospitalId, Guid? DepartmentId);
+    private sealed record MembershipResponseWithScopes(Guid Id, string Role, bool IsActive, IReadOnlyList<MembershipScopeResponse> Scopes);
+    private sealed record MembershipPageResponse(IReadOnlyList<MembershipResponse> Items, int Page, int PageSize, int TotalCount);
 }

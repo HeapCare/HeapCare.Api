@@ -9,23 +9,33 @@ namespace HeapCare.Infrastructure.Memberships;
 public sealed class TenantMembershipAdministrationService(
     HeapCareDbContext db,
     ITenantContext tenantContext,
-    IOrganizationScopeContext organizationScopeContext,
-    ITenantPermissionContext permissionContext) : ITenantMembershipAdministrationService
+    ITenantRoleAssignmentContext roleAssignmentContext) : ITenantMembershipAdministrationService
 {
     public async Task<TenantMembershipPage<TenantMembershipDto>> ListAsync(
         TenantMembershipPageRequest page, CancellationToken cancellationToken)
     {
         IQueryable<TenantMembership> query = db.TenantMemberships.AsNoTracking();
 
-        if (!organizationScopeContext.IsTenantWide)
+        var authorizedScopes = roleAssignmentContext
+            .GetAuthorizedScopes(TenantPermissions.MembershipManage)
+            .ToArray();
+        if (!authorizedScopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
         {
-            var hospitalIds = organizationScopeContext.HospitalIds.ToArray();
-            var departmentIds = organizationScopeContext.DepartmentIds.ToArray();
+            var hospitalIds = authorizedScopes
+                .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId.HasValue)
+                .Select(scope => scope.HospitalId!.Value)
+                .Distinct()
+                .ToArray();
+            var departmentIds = authorizedScopes
+                .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department && scope.DepartmentId.HasValue)
+                .Select(scope => scope.DepartmentId!.Value)
+                .Distinct()
+                .ToArray();
 
-            // A scoped administrator may manage a target membership only when every
-            // scope assigned to that target is contained in the caller's scope.
-            // Keep this predicate in SQL so pagination never materializes the full
-            // tenant membership table in application memory.
+            // Keep this scope containment predicate in SQL so pagination never
+            // materializes the tenant membership table in application memory.
+            // Hospital assignments cover their own Hospital and its Departments;
+            // Department assignments cover only their exact Department.
             query = query.Where(value =>
                 value.Scopes.Any() &&
                 !value.Scopes.Any(scope =>
@@ -178,10 +188,6 @@ public sealed class TenantMembershipAdministrationService(
         {
             return Failure<TenantMembershipDto>(identityError!, 400);
         }
-        var roleValidation = await ValidateRoleAssignmentAsync(input.Role, tenantId, cancellationToken);
-        if (roleValidation.Error is not null)
-            return Failure<TenantMembershipDto>(roleValidation.Error, roleValidation.StatusCode);
-
         var resolution = await ResolveScopesAsync(input.Scopes, cancellationToken);
         if (resolution.Error is not null)
             return Failure<TenantMembershipDto>(resolution.Error, resolution.StatusCode);
@@ -189,6 +195,11 @@ public sealed class TenantMembershipAdministrationService(
             return Failure<TenantMembershipDto>(
                 "The requested organization scope exceeds your assigned scope.",
                 403);
+
+        var roleValidation = await ValidateRoleAssignmentAsync(
+            input.Role, tenantId, resolution.Scopes, cancellationToken);
+        if (roleValidation.Error is not null)
+            return Failure<TenantMembershipDto>(roleValidation.Error, roleValidation.StatusCode);
 
         var userIdentity = await UserIdentityResolver.ResolveAsync(
             db, issuer!, subject!, cancellationToken);
@@ -236,7 +247,7 @@ public sealed class TenantMembershipAdministrationService(
                 403);
         if (membershipId == Guid.Empty)
             return Failure<TenantMembershipDto>("A non-empty membership identifier is required.", 400);
-        if (organizationScopeContext.MembershipId == membershipId)
+        if (roleAssignmentContext.MembershipId == membershipId)
             return Failure<TenantMembershipDto>("Administrators cannot modify their own membership.", 409);
         if (string.IsNullOrWhiteSpace(input.Role) || input.Role.Length > 50)
             return Failure<TenantMembershipDto>("A valid tenant role code is required.", 400);
@@ -250,6 +261,14 @@ public sealed class TenantMembershipAdministrationService(
                 "The membership is outside your assigned organization scope.",
                 404);
 
+        var resolution = await ResolveScopesAsync(input.Scopes, cancellationToken);
+        if (resolution.Error is not null)
+            return Failure<TenantMembershipDto>(resolution.Error, resolution.StatusCode);
+        if (!CanAssignScopes(resolution.Scopes))
+            return Failure<TenantMembershipDto>(
+                "The requested organization scope exceeds your assigned scope.",
+                403);
+
         // Scope-only edits may retain an existing role whose full grants exceed
         // this administrator's delegated set. A role change is always validated
         // against the actor's current permission set.
@@ -257,7 +276,8 @@ public sealed class TenantMembershipAdministrationService(
         Guid targetRoleId;
         if (roleChanged)
         {
-            var roleValidation = await ValidateRoleAssignmentAsync(input.Role, tenantId, cancellationToken);
+            var roleValidation = await ValidateRoleAssignmentAsync(
+                input.Role, tenantId, resolution.Scopes, cancellationToken);
             if (roleValidation.Error is not null)
                 return Failure<TenantMembershipDto>(roleValidation.Error, roleValidation.StatusCode);
             targetRoleId = roleValidation.RoleId!.Value;
@@ -271,14 +291,6 @@ public sealed class TenantMembershipAdministrationService(
             if (targetRoleId == Guid.Empty)
                 return Failure<TenantMembershipDto>("The membership's current role no longer exists.", 409);
         }
-
-        var resolution = await ResolveScopesAsync(input.Scopes, cancellationToken);
-        if (resolution.Error is not null)
-            return Failure<TenantMembershipDto>(resolution.Error, resolution.StatusCode);
-        if (!CanAssignScopes(resolution.Scopes))
-            return Failure<TenantMembershipDto>(
-                "The requested organization scope exceeds your assigned scope.",
-                403);
 
         var removesLastAdmin =
             IsTenantWideAdministrator(membership) &&
@@ -340,7 +352,7 @@ public sealed class TenantMembershipAdministrationService(
                 403);
         if (membershipId == Guid.Empty)
             return Failure<TenantMembershipDto>("A non-empty membership identifier is required.", 400);
-        if (organizationScopeContext.MembershipId == membershipId)
+        if (roleAssignmentContext.MembershipId == membershipId)
             return Failure<TenantMembershipDto>(
                 "Administrators cannot change their own membership lifecycle.",
                 409);
@@ -362,7 +374,7 @@ public sealed class TenantMembershipAdministrationService(
         if (isActive)
         {
             var roleValidation = await ValidateRoleAssignmentAsync(
-                membership.Role, tenantId, cancellationToken);
+                membership.Role, tenantId, ToScopes(membership), cancellationToken);
             if (roleValidation.Error is not null)
                 return Failure<TenantMembershipDto>(
                     roleValidation.Error, roleValidation.StatusCode);
@@ -484,31 +496,50 @@ public sealed class TenantMembershipAdministrationService(
     }
 
     private bool CanAssignScopes(IReadOnlyList<OrganizationScope> scopes) =>
-        scopes.All(scope => scope.ScopeType switch
-        {
-            OrganizationScopeTypes.Tenant => organizationScopeContext.IsTenantWide,
-            OrganizationScopeTypes.Hospital =>
-                scope.HospitalId.HasValue &&
-                organizationScopeContext.CanManageHospital(scope.HospitalId.Value),
-            OrganizationScopeTypes.Department =>
-                scope.HospitalId.HasValue &&
-                scope.DepartmentId.HasValue &&
-                organizationScopeContext.CanManageDepartment(
-                    scope.HospitalId.Value,
-                    scope.DepartmentId.Value),
-            _ => false
-        });
+        scopes.Count > 0 && CanScopesBeManagedBy(scopes,
+            roleAssignmentContext.GetAuthorizedScopes(TenantPermissions.MembershipManage));
 
     private bool CanManageMembershipScopes(IReadOnlyList<OrganizationScope> scopes) =>
-        scopes.Count > 0 && CanAssignScopes(scopes);
+        CanAssignScopes(scopes);
 
     private bool IsTenantAdministrator() =>
-        organizationScopeContext.MembershipId.HasValue &&
-        permissionContext.HasPermission(TenantPermissions.MembershipManage);
+        roleAssignmentContext.MembershipId.HasValue &&
+        roleAssignmentContext.HasAnyAssignmentPermission(TenantPermissions.MembershipManage);
+
+    private bool CanDelegatePermissionSetForScopes(
+        IReadOnlyCollection<string> permissionCodes,
+        IReadOnlyList<OrganizationScope> targetScopes)
+    {
+        if (permissionCodes.Count == 0 || targetScopes.Count == 0)
+            return false;
+
+        var requiredPermissions = new[] { TenantPermissions.MembershipManage }
+            .Concat(permissionCodes)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        return CanScopesBeManagedBy(
+            targetScopes,
+            roleAssignmentContext.GetAuthorizedScopes(requiredPermissions));
+    }
+
+    private static bool CanScopesBeManagedBy(
+        IReadOnlyList<OrganizationScope> targetScopes,
+        IReadOnlyList<OrganizationScope> authorizedScopes) =>
+        targetScopes.All(target => authorizedScopes.Any(authorized =>
+            authorized.ScopeType == OrganizationScopeTypes.Tenant ||
+            (authorized.ScopeType == OrganizationScopeTypes.Hospital &&
+             authorized.HospitalId == target.HospitalId &&
+             target.ScopeType is OrganizationScopeTypes.Hospital or OrganizationScopeTypes.Department) ||
+            (authorized.ScopeType == OrganizationScopeTypes.Department &&
+             target.ScopeType == OrganizationScopeTypes.Department &&
+             authorized.HospitalId == target.HospitalId &&
+             authorized.DepartmentId == target.DepartmentId)));
 
     private async Task<RoleAssignmentValidation> ValidateRoleAssignmentAsync(
         string? roleCode,
         Guid tenantId,
+        IReadOnlyList<OrganizationScope> targetScopes,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(roleCode) || roleCode.Length > 50)
@@ -546,12 +577,12 @@ public sealed class TenantMembershipAdministrationService(
 
         if (role.IsSystem)
         {
-            if (!permissionContext.HasPermission(TenantPermissions.MembershipRoleAssignSystem))
+            if (!CanDelegatePermissionSetForScopes([TenantPermissions.MembershipRoleAssignSystem], targetScopes))
                 return RoleAssignmentValidation.Failure(
                     "Only administrators with explicit system-role assignment authority may assign a system role.",
                     403);
         }
-        else if (permissions.Any(permission => !permissionContext.HasPermission(permission)))
+        else if (!CanDelegatePermissionSetForScopes(permissions, targetScopes))
         {
             return RoleAssignmentValidation.Failure(
                 "You cannot assign a custom role that grants permissions beyond your own delegated authority.",
@@ -653,7 +684,7 @@ public sealed class TenantMembershipAdministrationService(
             EffectiveFromUtc = DateTimeOffset.UtcNow
         };
 
-        if (organizationScopeContext.MembershipId is Guid actorMembershipId)
+        if (roleAssignmentContext.MembershipId is Guid actorMembershipId)
         {
             var actor = await db.TenantMemberships
                 .IgnoreQueryFilters()
