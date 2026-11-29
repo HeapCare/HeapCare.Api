@@ -28,7 +28,24 @@ public static class OrganizationScopeTypes
 }
 
 public sealed record OrganizationScope(string ScopeType, Guid? HospitalId = null, Guid? DepartmentId = null);
-public sealed record TenantMembershipAuthorization(Guid MembershipId, string Role, IReadOnlyList<OrganizationScope> Scopes, IReadOnlyList<string>? Permissions = null);
+public sealed record TenantRoleAssignmentAuthorization(
+    Guid TenantId,
+    Guid MembershipId,
+    Guid AssignmentId,
+    Guid RoleId,
+    string RoleCode,
+    string Status,
+    DateTimeOffset EffectiveFromUtc,
+    DateTimeOffset? EffectiveUntilUtc,
+    IReadOnlyList<OrganizationScope> Scopes,
+    IReadOnlyList<string> Permissions);
+
+public sealed record TenantMembershipAuthorization(
+    Guid MembershipId,
+    string Role,
+    IReadOnlyList<OrganizationScope> Scopes,
+    IReadOnlyList<string>? Permissions = null,
+    IReadOnlyList<TenantRoleAssignmentAuthorization>? RoleAssignments = null);
 
 public sealed record UserTenantContextDto(
     Guid TenantId,
