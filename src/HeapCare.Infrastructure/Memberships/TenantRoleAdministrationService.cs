@@ -375,10 +375,21 @@ public sealed class TenantRoleAdministrationService(
         roleAssignmentContext.CanAccessTenant(TenantPermissions.MembershipManage);
 
     private bool CanDelegatePermission(string permissionCode) =>
-        roleAssignmentContext.GetAuthorizedScopes(
-            TenantPermissions.MembershipManage,
-            permissionCode)
-        .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
+        CanDelegatePermissionSet([permissionCode]);
+
+    private bool CanDelegatePermissionSet(IReadOnlyCollection<string> permissionCodes)
+    {
+        if (permissionCodes.Count == 0)
+            return false;
+
+        var requiredPermissions = new[] { TenantPermissions.MembershipManage }
+            .Concat(permissionCodes)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        return roleAssignmentContext.GetAuthorizedScopes(requiredPermissions)
+            .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
+    }
 
     private bool TryGetTenantId(out Guid tenantId)
     {
@@ -417,9 +428,9 @@ public sealed class TenantRoleAdministrationService(
             return false;
         }
 
-        if (values.Any(value => !CanDelegatePermission(value)))
+        if (!CanDelegatePermissionSet(values))
         {
-            error = "A tenant administrator cannot delegate permissions they do not currently hold.";
+            error = "All delegated permissions and membership.manage must be held together on one tenant-scoped role assignment.";
             return false;
         }
 
