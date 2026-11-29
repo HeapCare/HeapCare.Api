@@ -578,6 +578,231 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, allowedReactivation.StatusCode);
     }
 
+    [Fact]
+    public async Task TenantRoleAdministration_RequiresTenantScopeOnTheSameRoleAssignment()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        const string subject = "rbac-legacy-tenant-scope";
+
+        // Preserve the broad legacy membership scope while narrowing the new
+        // role-assignment snapshot to one Hospital. The old route policy still
+        // admits the request, but role-definition administration must fail
+        // because membership.manage has no Tenant scope on that assignment.
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: subject);
+
+        Guid hospitalId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var hospital = new Hospital
+            {
+                Name = "Role Assignment Scope Hospital",
+                Code = $"ROLE-{Guid.NewGuid():N}"[..10]
+            };
+            db.Hospitals.Add(hospital);
+            await db.SaveChangesAsync();
+            hospitalId = hospital.Id;
+
+            var membership = await db.TenantMemberships
+                .Include(value => value.Scopes)
+                .SingleAsync(value => value.TenantId == tenantId && value.Subject == subject);
+            Assert.Contains(membership.Scopes, value =>
+                value.ScopeType == OrganizationScopeTypes.Tenant);
+
+            var assignment = await db.MembershipRoleAssignments
+                .Include(value => value.Scopes)
+                .SingleAsync(value =>
+                    value.TenantId == tenantId &&
+                    value.MembershipId == membership.Id &&
+                    value.Status == MembershipRoleAssignmentStatuses.Active);
+            db.MembershipRoleAssignmentScopes.RemoveRange(assignment.Scopes.ToArray());
+            assignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = assignment.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalId
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var admin = CreateClient(subject, tenantId);
+
+        var assignablePermissionsResponse = await admin.GetAsync("/api/v1/tenant/roles/permissions");
+        Assert.Equal(HttpStatusCode.OK, assignablePermissionsResponse.StatusCode);
+        var assignablePermissions =
+            await assignablePermissionsResponse.Content.ReadFromJsonAsync<PermissionDefinitionResponse[]>();
+        Assert.NotNull(assignablePermissions);
+        Assert.Empty(assignablePermissions!);
+
+        var rolesResponse = await admin.GetAsync("/api/v1/tenant/roles");
+        Assert.Equal(HttpStatusCode.OK, rolesResponse.StatusCode);
+        var roles = await rolesResponse.Content.ReadFromJsonAsync<TenantRoleResponse[]>();
+        Assert.NotNull(roles);
+        Assert.Empty(roles!);
+
+        var createRole = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Unauthorized Hospital Role",
+                description = "A Hospital-scoped assignment cannot manage tenant-wide role definitions.",
+                permissionCodes = new[] { TenantPermissions.FacilityRead },
+                reason = "Verify the role-definition tenant scope cannot be borrowed from legacy membership."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, createRole.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        Assert.Empty(await db.TenantRoles.AsNoTracking()
+            .Where(value => value.TenantId == tenantId && !value.IsSystem)
+            .ToListAsync());
+
+        var legacyMembershipScopes = await db.TenantMembershipScopes.AsNoTracking()
+            .Where(value => value.TenantId == tenantId)
+            .ToListAsync();
+        Assert.Contains(legacyMembershipScopes, value =>
+            value.ScopeType == OrganizationScopeTypes.Tenant);
+    }
+
+    [Fact]
+    public async Task DelegatedRolePermissions_CannotBeCombinedAcrossSeparateTenantAssignments()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        const string rootSubject = "rbac-split-delegation-root";
+        const string delegateSubject = "rbac-split-delegation-user";
+
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: rootSubject);
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: delegateSubject);
+
+        using var rootAdmin = CreateClient(rootSubject, tenantId);
+        var membershipManagerResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Membership Delegator",
+                description = "Has only membership management authority.",
+                permissionCodes = new[] { TenantPermissions.MembershipManage },
+                reason = "Create an isolated membership delegation grant."
+            });
+        Assert.Equal(HttpStatusCode.Created, membershipManagerResponse.StatusCode);
+        var membershipManagerRole =
+            await membershipManagerResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(membershipManagerRole);
+
+        var facilityReaderResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Facility Reader",
+                description = "Has only facility read authority.",
+                permissionCodes = new[] { TenantPermissions.FacilityRead },
+                reason = "Create a separate facility read grant."
+            });
+        Assert.Equal(HttpStatusCode.Created, facilityReaderResponse.StatusCode);
+        var facilityReaderRole =
+            await facilityReaderResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(facilityReaderRole);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var membership = await db.TenantMemberships
+                .SingleAsync(value => value.TenantId == tenantId && value.Subject == delegateSubject);
+            var previousAssignment = await db.MembershipRoleAssignments
+                .SingleAsync(value =>
+                    value.TenantId == tenantId &&
+                    value.MembershipId == membership.Id &&
+                    value.Status == MembershipRoleAssignmentStatuses.Active);
+            previousAssignment.Status = MembershipRoleAssignmentStatuses.Revoked;
+            previousAssignment.EffectiveUntilUtc = DateTimeOffset.UtcNow;
+
+            var membershipManagerAssignment = new MembershipRoleAssignment
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                RoleId = membershipManagerRole!.Id,
+                Status = MembershipRoleAssignmentStatuses.Active,
+                EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                Reason = "Separate membership.manage assignment"
+            };
+            membershipManagerAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = membershipManagerAssignment.Id,
+                ScopeType = OrganizationScopeTypes.Tenant
+            });
+
+            var facilityReadAssignment = new MembershipRoleAssignment
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                RoleId = facilityReaderRole!.Id,
+                Status = MembershipRoleAssignmentStatuses.Active,
+                EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                Reason = "Separate facility.read assignment"
+            };
+            facilityReadAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = facilityReadAssignment.Id,
+                ScopeType = OrganizationScopeTypes.Tenant
+            });
+
+            db.MembershipRoleAssignments.AddRange(
+                membershipManagerAssignment,
+                facilityReadAssignment);
+            await db.SaveChangesAsync();
+        }
+
+        using var delegatedAdmin = CreateClient(delegateSubject, tenantId);
+        var availablePermissions = await delegatedAdmin.GetFromJsonAsync<PermissionDefinitionResponse[]>(
+            "/api/v1/tenant/roles/permissions");
+        Assert.NotNull(availablePermissions);
+        Assert.Contains(availablePermissions!, permission =>
+            permission.Code == TenantPermissions.MembershipManage);
+        Assert.DoesNotContain(availablePermissions!, permission =>
+            permission.Code == TenantPermissions.FacilityRead);
+
+        // Legacy membership claims still expose both permissions, so this
+        // request reaches the service. Neither active assignment owns both
+        // membership.manage and facility.read, and the service must not combine
+        // those permissions merely because both assignments are Tenant-scoped.
+        var escalationAttempt = await delegatedAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Cross Assignment Escalation",
+                description = "Must not combine permissions from distinct assignments.",
+                permissionCodes = new[] { TenantPermissions.FacilityRead },
+                reason = "Attempt to borrow facility.read from a separate assignment."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, escalationAttempt.StatusCode);
+
+        using var verificationScope = factory.Services.CreateScope();
+        verificationScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var verificationDb = verificationScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        Assert.False(await verificationDb.TenantRoles.AsNoTracking().AnyAsync(value =>
+            value.TenantId == tenantId && value.Name == "Cross Assignment Escalation"));
+    }
+
     private HttpClient CreateClient(string subject, Guid tenantId)
     {
         var client = factory.CreateClient();
