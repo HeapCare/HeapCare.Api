@@ -1256,6 +1256,165 @@ public sealed class TenantMembershipApiTests
         });
     }
 
+    [Fact]
+    public async Task IndependentRoleAssignments_CanBeListedAddedScopedUpdatedAndRevokedWithoutChangingLegacyMembership()
+    {
+        await _factory.SeedPlatformOperatorAsync();
+        using var platformClient = CreateClient(TestJwtTokenFactory.Subject);
+        var tenantId = await CreateTenantAsync(
+            platformClient, "Independent assignment tenant", $"independent-assignment-{Guid.NewGuid():N}");
+
+        var initialAdmin = await platformClient.PostAsJsonAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/initial-administrator",
+            new { issuer = TestJwtTokenFactory.Issuer, subject = "assignment-lifecycle-admin" });
+        Assert.Equal(HttpStatusCode.Created, initialAdmin.StatusCode);
+        var activate = await platformClient.PostAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/activate", content: null);
+        Assert.Equal(HttpStatusCode.OK, activate.StatusCode);
+
+        using var adminClient = CreateClient("assignment-lifecycle-admin", tenantId);
+        var hospitalA = await CreateHospitalAsync(adminClient, "Assignment Hospital A", "ASG-A");
+        var hospitalB = await CreateHospitalAsync(adminClient, "Assignment Hospital B", "ASG-B");
+        var departmentB = await CreateDepartmentAsync(adminClient, hospitalB, "Assignment Department B");
+
+        const string targetSubject = "assignment-lifecycle-target";
+        var createMembership = await adminClient.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = targetSubject,
+                role = TenantRoles.FacilityViewer,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Created, createMembership.StatusCode);
+        var membership = await createMembership.Content.ReadFromJsonAsync<MembershipResponse>();
+        Assert.NotNull(membership);
+
+        var createAssignment = await adminClient.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = TenantRoles.ClinicalUser,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalB }
+                },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Approved clinical assignment for Hospital B"
+            });
+        Assert.Equal(HttpStatusCode.Created, createAssignment.StatusCode);
+        var created = await createAssignment.Content.ReadFromJsonAsync<TenantRoleAssignmentResponse>();
+        Assert.NotNull(created);
+        Assert.Equal(TenantRoles.ClinicalUser, created!.RoleCode);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Active, created.Status);
+        Assert.Equal(
+            new[] { new MembershipScopeResponse(OrganizationScopeTypes.Hospital, hospitalB, null) },
+            created.Scopes);
+
+        // The legacy single-role adapter must reject a role already held as
+        // an independent assignment rather than overwriting that assignment's scopes.
+        var legacyRoleUpdate = await adminClient.PutAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membership.Id:D}",
+            new
+            {
+                role = TenantRoles.ClinicalUser,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Conflict, legacyRoleUpdate.StatusCode);
+
+        var listResponse = await adminClient.GetAsync(
+            $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments");
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        var assignments = await listResponse.Content.ReadFromJsonAsync<TenantRoleAssignmentResponse[]>();
+        Assert.NotNull(assignments);
+        Assert.Equal(2, assignments!.Length);
+        Assert.Contains(assignments, value => value.RoleCode == TenantRoles.FacilityViewer);
+        Assert.Contains(assignments, value => value.RoleCode == TenantRoles.ClinicalUser);
+
+        var updateScopes = await adminClient.PutAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments/{created.Id:D}/scopes",
+            new
+            {
+                scopes = new[]
+                {
+                    new
+                    {
+                        scopeType = OrganizationScopeTypes.Department,
+                        departmentId = departmentB
+                    }
+                },
+                reason = "Narrow clinical assignment to Department B"
+            });
+        Assert.Equal(HttpStatusCode.OK, updateScopes.StatusCode);
+        var updated = await updateScopes.Content.ReadFromJsonAsync<TenantRoleAssignmentResponse>();
+        Assert.NotNull(updated);
+        Assert.Equal(
+            new[] { new MembershipScopeResponse(OrganizationScopeTypes.Department, hospitalB, departmentB) },
+            updated!.Scopes);
+
+        var revoke = await adminClient.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments/{created.Id:D}/revoke",
+            new { reason = "Clinical assignment no longer required" });
+        Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        var revoked = await revoke.Content.ReadFromJsonAsync<TenantRoleAssignmentResponse>();
+        Assert.NotNull(revoked);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Revoked, revoked!.Status);
+        Assert.NotNull(revoked.EffectiveUntilUtc);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var persistedMembership = await db.TenantMemberships.IgnoreQueryFilters()
+            .Include(value => value.Scopes)
+            .SingleAsync(value => value.TenantId == tenantId && value.Id == membership.Id);
+        Assert.Equal(TenantRoles.FacilityViewer, persistedMembership.Role);
+        Assert.Equal(
+            new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA) },
+            persistedMembership.Scopes.Select(value =>
+                new OrganizationScope(value.ScopeType, value.HospitalId, value.DepartmentId)));
+
+        var assignmentHistory = await db.MembershipRoleAssignments.IgnoreQueryFilters()
+            .Include(value => value.Scopes)
+            .Where(value => value.TenantId == tenantId && value.MembershipId == membership.Id)
+            .ToArrayAsync();
+        var revokedHistory = Assert.Single(
+            assignmentHistory, value => value.Id == created.Id);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Revoked, revokedHistory.Status);
+        Assert.Equal(TestJwtTokenFactory.Issuer, revokedHistory.AssignedByIssuer);
+        Assert.Equal("assignment-lifecycle-admin", revokedHistory.AssignedBySubject);
+        Assert.Equal("Clinical assignment no longer required", revokedHistory.Reason);
+        Assert.Equal(
+            new[] { new OrganizationScope(OrganizationScopeTypes.Department, hospitalB, departmentB) },
+            revokedHistory.Scopes.Select(value =>
+                new OrganizationScope(value.ScopeType, value.HospitalId, value.DepartmentId)));
+
+        var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+        tenantContext.SetTenant(tenantId);
+        var reader = scope.ServiceProvider.GetRequiredService<ITenantMembershipReader>();
+        var authorization = await reader.FindActiveMembershipAsync(
+            tenantId, TestJwtTokenFactory.Issuer, targetSubject, CancellationToken.None);
+        Assert.NotNull(authorization);
+        var effectiveAssignments = Assert.IsAssignableFrom<IReadOnlyList<TenantRoleAssignmentAuthorization>>(
+            authorization!.RoleAssignments);
+        Assert.Single(effectiveAssignments);
+        Assert.Equal(TenantRoles.FacilityViewer, effectiveAssignments[0].RoleCode);
+        Assert.DoesNotContain(effectiveAssignments, value => value.RoleCode == TenantRoles.ClinicalUser);
+
+        var assignmentAudit = await db.AuditEvents.IgnoreQueryFilters()
+            .Where(value => value.TenantId == tenantId && value.ResourceId == created.Id)
+            .ToArrayAsync();
+        Assert.Contains(assignmentAudit, value => value.Action == "CreateTenantMembershipRoleAssignment");
+        Assert.Contains(assignmentAudit, value => value.Action == "UpdateTenantMembershipRoleAssignmentScopes");
+        Assert.Contains(assignmentAudit, value => value.Action == "RevokeTenantMembershipRoleAssignment");
+    }
+
     private async Task<Guid> CreateTenantAsync(HttpClient platformClient, string name, string slug)
     {
         var response = await platformClient.PostAsJsonAsync(
@@ -1315,6 +1474,15 @@ public sealed class TenantMembershipApiTests
     private sealed record HospitalResponse(Guid Id, string Name, string? Code);
     private sealed record DepartmentResponse(Guid Id, Guid HospitalId, string Name, string? Code);
     private sealed record MembershipResponse(Guid Id, string Role, bool IsActive);
+    private sealed record TenantRoleAssignmentResponse(
+        Guid Id,
+        Guid RoleId,
+        string RoleCode,
+        string Status,
+        DateTimeOffset EffectiveFromUtc,
+        DateTimeOffset? EffectiveUntilUtc,
+        IReadOnlyList<MembershipScopeResponse> Scopes,
+        string? Reason);
     private sealed record MembershipScopeResponse(string ScopeType, Guid? HospitalId, Guid? DepartmentId);
     private sealed record MembershipResponseWithScopes(Guid Id, string Role, bool IsActive, IReadOnlyList<MembershipScopeResponse> Scopes);
     private sealed record MembershipPageResponse(IReadOnlyList<MembershipResponse> Items, int Page, int PageSize, int TotalCount);

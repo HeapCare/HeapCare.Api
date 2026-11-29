@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace HeapCare.Infrastructure.Memberships;
 
-public sealed class TenantMembershipAdministrationService(
+public sealed partial class TenantMembershipAdministrationService(
     HeapCareDbContext db,
     ITenantContext tenantContext,
     ITenantRoleAssignmentContext roleAssignmentContext) : ITenantMembershipAdministrationService
@@ -261,6 +261,31 @@ public sealed class TenantMembershipAdministrationService(
                 "The membership is outside your assigned organization scope.",
                 404);
 
+        // The legacy single-role endpoint is a compatibility adapter only.
+        // It is safe to mutate the compatibility role/scopes only while exactly
+        // one active assignment represents that same legacy role. Once a user
+        // has multiple assignments, all assignment edits must use the dedicated
+        // assignment lifecycle endpoints; otherwise a scope-only legacy PUT
+        // could silently rewrite an assignment-owned scope set.
+        var legacyRoleId = await db.TenantRoles
+            .Where(value => value.TenantId == tenantId && value.Code == membership.Role)
+            .Select(value => value.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        var activeRoleAssignmentIds = await db.MembershipRoleAssignments
+            .Where(value => value.TenantId == tenantId &&
+                            value.MembershipId == membership.Id &&
+                            value.Status == MembershipRoleAssignmentStatuses.Active)
+            .Select(value => value.RoleId)
+            .ToArrayAsync(cancellationToken);
+        if (legacyRoleId == Guid.Empty ||
+            activeRoleAssignmentIds.Length != 1 ||
+            activeRoleAssignmentIds[0] != legacyRoleId)
+        {
+            return Failure<TenantMembershipDto>(
+                "This membership has independent role assignments. Use the role-assignment endpoints to manage its roles and scopes.",
+                409);
+        }
+
         var resolution = await ResolveScopesAsync(input.Scopes, cancellationToken);
         if (resolution.Error is not null)
             return Failure<TenantMembershipDto>(resolution.Error, resolution.StatusCode);
@@ -290,6 +315,21 @@ public sealed class TenantMembershipAdministrationService(
                 .SingleOrDefaultAsync(cancellationToken);
             if (targetRoleId == Guid.Empty)
                 return Failure<TenantMembershipDto>("The membership's current role no longer exists.", 409);
+        }
+
+        // The legacy single-role adapter must not repurpose an independent
+        // assignment when a role is already held separately by this membership.
+        // Keep the new assignment lifecycle API as the only way to edit that role.
+        if (roleChanged && await db.MembershipRoleAssignments.AnyAsync(value =>
+                value.TenantId == tenantId &&
+                value.MembershipId == membership.Id &&
+                value.RoleId == targetRoleId &&
+                value.Status == MembershipRoleAssignmentStatuses.Active,
+                cancellationToken))
+        {
+            return Failure<TenantMembershipDto>(
+                "The requested role already has an independent active assignment. Manage that assignment through the role-assignment endpoints.",
+                409);
         }
 
         var removesLastAdmin =

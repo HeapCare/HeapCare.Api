@@ -1,3 +1,4 @@
+using HeapCare.Api.Middleware;
 using HeapCare.Api.Security;
 using HeapCare.Application.Tenancy;
 using Microsoft.Extensions.Options;
@@ -117,6 +118,95 @@ public static class TenantMembershipEndpoints
                     membershipId, true, cancellationToken)))
             .WithName("ReactivateTenantMembership");
 
+
+        tenantGroup.MapGet("/{membershipId:guid}/role-assignments", async (
+                Guid membershipId,
+                ITenantMembershipAdministrationService service,
+                CancellationToken cancellationToken) =>
+                TenantMembershipHttp.From(await service.ListRoleAssignmentsAsync(
+                    membershipId, cancellationToken)))
+            .WithName("ListTenantMembershipRoleAssignments");
+
+        tenantGroup.MapPost("/{membershipId:guid}/role-assignments", async (
+                Guid membershipId,
+                HttpContext context,
+                TenantRoleAssignmentCreateRequest request,
+                ITenantMembershipAdministrationService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.CreateRoleAssignmentAsync(
+                    membershipId,
+                    new TenantRoleAssignmentCreateInput(
+                        request.RoleCode,
+                        request.Scopes?.Select(scope => new TenantMembershipScopeInput(
+                            scope.ScopeType, scope.HospitalId, scope.DepartmentId)).ToArray(),
+                        request.EffectiveFromUtc,
+                        request.EffectiveUntilUtc,
+                        request.Reason),
+                    cancellationToken);
+
+                if (!result.IsSuccess || result.Value is null)
+                    return TenantMembershipHttp.From(result);
+
+                context.Items[AuditEventMiddleware.ResourceIdItemKey] = result.Value.Id;
+                return Results.Created(
+                    $"/api/v1/tenant/memberships/{membershipId:D}/role-assignments/{result.Value.Id:D}",
+                    result.Value);
+            })
+            .WithName("CreateTenantMembershipRoleAssignment");
+
+        tenantGroup.MapPut("/{membershipId:guid}/role-assignments/{assignmentId:guid}/scopes", async (
+                Guid membershipId,
+                Guid assignmentId,
+                HttpContext context,
+                TenantRoleAssignmentScopeUpdateRequest request,
+                ITenantMembershipAdministrationService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.UpdateRoleAssignmentScopesAsync(
+                    membershipId,
+                    assignmentId,
+                    new TenantRoleAssignmentScopeUpdateInput(
+                        request.Scopes?.Select(scope => new TenantMembershipScopeInput(
+                            scope.ScopeType, scope.HospitalId, scope.DepartmentId)).ToArray(),
+                        request.Reason),
+                    cancellationToken);
+
+                context.Items[AuditEventMiddleware.ResourceIdItemKey] = assignmentId;
+                return TenantMembershipHttp.From(result);
+            })
+            .WithName("UpdateTenantMembershipRoleAssignmentScopes");
+
+        tenantGroup.MapPost("/{membershipId:guid}/role-assignments/{assignmentId:guid}/revoke", async (
+                Guid membershipId,
+                Guid assignmentId,
+                HttpContext context,
+                TenantRoleAssignmentLifecycleRequest request,
+                ITenantMembershipAdministrationService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.RevokeRoleAssignmentAsync(
+                    membershipId, assignmentId, request.Reason, cancellationToken);
+                context.Items[AuditEventMiddleware.ResourceIdItemKey] = assignmentId;
+                return TenantMembershipHttp.From(result);
+            })
+            .WithName("RevokeTenantMembershipRoleAssignment");
+
+        tenantGroup.MapPost("/{membershipId:guid}/role-assignments/{assignmentId:guid}/expire", async (
+                Guid membershipId,
+                Guid assignmentId,
+                HttpContext context,
+                TenantRoleAssignmentLifecycleRequest request,
+                ITenantMembershipAdministrationService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.ExpireRoleAssignmentAsync(
+                    membershipId, assignmentId, request.Reason, cancellationToken);
+                context.Items[AuditEventMiddleware.ResourceIdItemKey] = assignmentId;
+                return TenantMembershipHttp.From(result);
+            })
+            .WithName("ExpireTenantMembershipRoleAssignment");
+
         return endpoints;
     }
 }
@@ -134,6 +224,18 @@ public sealed record TenantMembershipRequest(
 public sealed record TenantMembershipUpdateRequest(
     string? Role,
     IReadOnlyList<TenantMembershipScopeRequest>? Scopes);
+
+public sealed record TenantRoleAssignmentCreateRequest(
+    string? RoleCode,
+    IReadOnlyList<TenantMembershipScopeRequest>? Scopes,
+    DateTimeOffset? EffectiveFromUtc,
+    DateTimeOffset? EffectiveUntilUtc,
+    string? Reason);
+public sealed record TenantRoleAssignmentScopeUpdateRequest(
+    IReadOnlyList<TenantMembershipScopeRequest>? Scopes,
+    string? Reason);
+public sealed record TenantRoleAssignmentLifecycleRequest(string? Reason);
+
 
 internal static class TenantMembershipHttp
 {
