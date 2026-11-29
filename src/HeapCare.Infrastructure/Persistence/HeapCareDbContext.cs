@@ -25,6 +25,7 @@ public sealed class HeapCareDbContext(
     public DbSet<TenantMembershipScope> TenantMembershipScopes => Set<TenantMembershipScope>();
     public DbSet<MembershipRoleAssignment> MembershipRoleAssignments => Set<MembershipRoleAssignment>();
     public DbSet<MembershipRoleAssignmentScope> MembershipRoleAssignmentScopes => Set<MembershipRoleAssignmentScope>();
+    public DbSet<MembershipRoleAssignmentAudit> MembershipRoleAssignmentAudits => Set<MembershipRoleAssignmentAudit>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<HospitalPatientRegistration> HospitalPatientRegistrations => Set<HospitalPatientRegistration>();
@@ -81,6 +82,8 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<MembershipRoleAssignment>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<MembershipRoleAssignmentScope>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MembershipRoleAssignmentAudit>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantMembershipScope>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -215,6 +218,19 @@ public sealed class HeapCareDbContext(
                 throw new InvalidOperationException("A tenant role change audit requires an action, actor and reason.");
             if (entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new InvalidOperationException("Tenant role change history is append-only.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<MembershipRoleAssignmentAudit>())
+        {
+            if (entry.State == EntityState.Added &&
+                (string.IsNullOrWhiteSpace(entry.Entity.Action) ||
+                 string.IsNullOrWhiteSpace(entry.Entity.Reason) ||
+                 string.IsNullOrWhiteSpace(entry.Entity.NewStateJson) ||
+                 (entry.Entity.ActorIssuer is null) != (entry.Entity.ActorSubject is null)))
+                throw new InvalidOperationException(
+                    "A membership role assignment audit requires a valid action, reason, after-state and a complete optional actor identity.");
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Membership role assignment history is append-only.");
         }
 
         foreach (var entry in ChangeTracker.Entries<InpatientAdmission>())
