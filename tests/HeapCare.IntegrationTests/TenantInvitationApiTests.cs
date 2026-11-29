@@ -93,6 +93,53 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
         Assert.Equal(TenantInvitationStatuses.Pending, audit.NewStatus);
         Assert.Equal("invitation-create-admin", audit.ActorSubject);
         Assert.Equal("Invite a facility viewer for onboarding.", audit.Reason);
+
+        var originalHash = invitation.SecretHash;
+        using var resendResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/invitations/{created.Id:D}/resend",
+            new { reason = "Resend the invitation after confirming the email address." });
+        Assert.Equal(HttpStatusCode.OK, resendResponse.StatusCode);
+        var resent = await resendResponse.Content.ReadFromJsonAsync<TenantInvitationResponse>();
+        Assert.NotNull(resent);
+        Assert.Equal(TenantInvitationStatuses.Pending, resent!.Status);
+        Assert.Equal("NotConfigured", resent.DeliveryStatus);
+        Assert.Null(resent.LocalSecret);
+
+        using var verifyResendScope = factory.Services.CreateScope();
+        verifyResendScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var verifyResendDb = verifyResendScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var afterResend = await verifyResendDb.TenantInvitations
+            .SingleAsync(value => value.TenantId == tenantId && value.Id == created.Id);
+        Assert.NotEqual(originalHash, afterResend.SecretHash);
+        Assert.Equal("Invite a facility viewer for onboarding.", afterResend.Reason);
+
+        using var revokeResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/invitations/{created.Id:D}/revoke",
+            new { reason = "The invitation is no longer required." });
+        Assert.Equal(HttpStatusCode.OK, revokeResponse.StatusCode);
+        var revoked = await revokeResponse.Content.ReadFromJsonAsync<TenantInvitationResponse>();
+        Assert.NotNull(revoked);
+        Assert.Equal(TenantInvitationStatuses.Revoked, revoked!.Status);
+
+        var lifecycleHistory = await verifyResendDb.TenantInvitationAudits
+            .Where(value => value.TenantId == tenantId && value.InvitationId == created.Id)
+            .OrderBy(value => value.CreatedAtUtc)
+            .ToArrayAsync();
+        Assert.Equal(new[] { "Created", "Resent", "Revoked" }, lifecycleHistory.Select(value => value.Action));
+        Assert.Equal("Resend the invitation after confirming the email address.", lifecycleHistory[1].Reason);
+        Assert.Equal("The invitation is no longer required.", lifecycleHistory[2].Reason);
+        Assert.Equal(new[]
+        {
+            string.Empty,
+            TenantInvitationStatuses.Pending,
+            TenantInvitationStatuses.Pending
+        }, lifecycleHistory.Select(value => value.PreviousStatus));
+        Assert.Equal(new[]
+        {
+            TenantInvitationStatuses.Pending,
+            TenantInvitationStatuses.Pending,
+            TenantInvitationStatuses.Revoked
+        }, lifecycleHistory.Select(value => value.NewStatus));
     }
 
     [Fact]
@@ -228,8 +275,6 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
         var membership = Assert.Single(memberships);
         Assert.Equal(TenantRoles.FacilityViewer, membership.Role);
         Assert.True(membership.IsActive);
-        Assert.Equal(Guid.Empty, Guid.Empty); // Keep the membership assertion explicit without exposing the secret.
-
         var assignments = await verificationDb.MembershipRoleAssignments
             .IgnoreQueryFilters()
             .Include(value => value.Scopes)
