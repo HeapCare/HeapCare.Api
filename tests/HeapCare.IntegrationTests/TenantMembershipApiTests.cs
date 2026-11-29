@@ -1369,6 +1369,41 @@ public sealed class TenantMembershipApiTests
         Assert.Equal(MembershipRoleAssignmentStatuses.Revoked, revoked!.Status);
         Assert.NotNull(revoked.EffectiveUntilUtc);
 
+        var historyResponse = await adminClient.GetAsync(
+            $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments/{created.Id:D}/history");
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        var history = await historyResponse.Content.ReadFromJsonAsync<TenantRoleAssignmentAuditResponse[]>();
+        Assert.NotNull(history);
+        Assert.Equal(
+            new[] { "Created", "ScopesUpdated", "Revoked" },
+            history!.Select(value => value.Action));
+        Assert.Null(history[0].PreviousState);
+        Assert.Equal(TenantRoles.ClinicalUser, history[0].NewState.RoleCode);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Active, history[0].NewState.Status);
+        Assert.Equal("Approved clinical assignment for Hospital B", history[0].Reason);
+        Assert.Equal(TestJwtTokenFactory.Issuer, history[0].ActorIssuer);
+        Assert.Equal("assignment-lifecycle-admin", history[0].ActorSubject);
+        Assert.Equal(
+            new[] { new MembershipScopeResponse(OrganizationScopeTypes.Hospital, hospitalB, null) },
+            history[0].NewState.Scopes);
+
+        Assert.NotNull(history[1].PreviousState);
+        Assert.Equal(
+            new[] { new MembershipScopeResponse(OrganizationScopeTypes.Hospital, hospitalB, null) },
+            history[1].PreviousState!.Scopes);
+        Assert.Equal(
+            new[] { new MembershipScopeResponse(OrganizationScopeTypes.Department, hospitalB, departmentB) },
+            history[1].NewState.Scopes);
+        Assert.Equal("Narrow clinical assignment to Department B", history[1].Reason);
+
+        Assert.NotNull(history[2].PreviousState);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Active, history[2].PreviousState!.Status);
+        Assert.Equal(MembershipRoleAssignmentStatuses.Revoked, history[2].NewState.Status);
+        Assert.Equal(
+            new[] { new MembershipScopeResponse(OrganizationScopeTypes.Department, hospitalB, departmentB) },
+            history[2].NewState.Scopes);
+        Assert.Equal("Clinical assignment no longer required", history[2].Reason);
+
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
         var persistedMembership = await db.TenantMemberships.IgnoreQueryFilters()
@@ -1483,6 +1518,21 @@ public sealed class TenantMembershipApiTests
         DateTimeOffset? EffectiveUntilUtc,
         IReadOnlyList<MembershipScopeResponse> Scopes,
         string? Reason);
+    private sealed record TenantRoleAssignmentSnapshotResponse(
+        string RoleCode,
+        string Status,
+        DateTimeOffset EffectiveFromUtc,
+        DateTimeOffset? EffectiveUntilUtc,
+        IReadOnlyList<MembershipScopeResponse> Scopes);
+    private sealed record TenantRoleAssignmentAuditResponse(
+        Guid Id,
+        string Action,
+        string? ActorIssuer,
+        string? ActorSubject,
+        string Reason,
+        TenantRoleAssignmentSnapshotResponse? PreviousState,
+        TenantRoleAssignmentSnapshotResponse NewState,
+        DateTimeOffset ChangedAtUtc);
     private sealed record MembershipScopeResponse(string ScopeType, Guid? HospitalId, Guid? DepartmentId);
     private sealed record MembershipResponseWithScopes(Guid Id, string Role, bool IsActive, IReadOnlyList<MembershipScopeResponse> Scopes);
     private sealed record MembershipPageResponse(IReadOnlyList<MembershipResponse> Items, int Page, int PageSize, int TotalCount);
