@@ -235,14 +235,14 @@ public sealed class FacilityApiTests
         var tenantId = Guid.NewGuid();
         var (hospitalA, hospitalB) = await SeedTenantAndTwoHospitalsAsync(tenantId);
         await _factory.SeedSystemRolesAsync(tenantId);
+        var departmentB = Guid.NewGuid();
+        var siblingDepartmentB = Guid.NewGuid();
 
         using (var scope = _factory.Services.CreateScope())
         {
             var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
             tenantContext.SetTenant(tenantId);
             var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
-            var departmentB = Guid.NewGuid();
-            var siblingDepartmentB = Guid.NewGuid();
             db.Departments.AddRange(
                 new Department
                 {
