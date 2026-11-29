@@ -174,6 +174,23 @@ public sealed record TenantRoleAssignmentDto(
     IReadOnlyList<OrganizationScope> Scopes,
     string? Reason);
 
+public sealed record TenantRoleAssignmentSnapshotDto(
+    string RoleCode,
+    string Status,
+    DateTimeOffset EffectiveFromUtc,
+    DateTimeOffset? EffectiveUntilUtc,
+    IReadOnlyList<OrganizationScope> Scopes);
+
+public sealed record TenantRoleAssignmentAuditDto(
+    Guid Id,
+    string Action,
+    string? ActorIssuer,
+    string? ActorSubject,
+    string Reason,
+    TenantRoleAssignmentSnapshotDto? PreviousState,
+    TenantRoleAssignmentSnapshotDto NewState,
+    DateTimeOffset ChangedAtUtc);
+
 public interface ITenantMembershipAdministrationService
 {
     Task<TenantMembershipPage<TenantMembershipDto>> ListAsync(TenantMembershipPageRequest page, CancellationToken cancellationToken);
@@ -186,4 +203,6 @@ public interface ITenantMembershipAdministrationService
     Task<TenantMembershipResult<TenantRoleAssignmentDto>> UpdateRoleAssignmentScopesAsync(Guid membershipId, Guid assignmentId, TenantRoleAssignmentScopeUpdateInput input, CancellationToken cancellationToken);
     Task<TenantMembershipResult<TenantRoleAssignmentDto>> RevokeRoleAssignmentAsync(Guid membershipId, Guid assignmentId, string? reason, CancellationToken cancellationToken);
     Task<TenantMembershipResult<TenantRoleAssignmentDto>> ExpireRoleAssignmentAsync(Guid membershipId, Guid assignmentId, string? reason, CancellationToken cancellationToken);
+    Task<TenantMembershipResult<TenantMembershipPage<TenantRoleAssignmentAuditDto>>> ListRoleAssignmentHistoryAsync(
+        Guid membershipId, Guid assignmentId, TenantMembershipPageRequest page, CancellationToken cancellationToken);
 }
