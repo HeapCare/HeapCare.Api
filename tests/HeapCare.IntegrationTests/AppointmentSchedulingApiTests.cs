@@ -186,6 +186,8 @@ public sealed class AppointmentSchedulingApiTests
         var session = await createSession.Content.ReadFromJsonAsync<AvailabilitySessionDto>();
         Assert.NotNull(session);
         Assert.Equal(date, session!.LocalDate);
+        Assert.Equal("Asha Patil", session.ProviderName);
+        Assert.Equal("Consultant", session.ProviderDesignation);
         Assert.Equal(TimeSpan.FromHours(3.5), session.StartsAtUtc.TimeOfDay);
 
         var overlappingSession = await admin.PostAsJsonAsync(
@@ -198,7 +200,10 @@ public sealed class AppointmentSchedulingApiTests
         var sessions = await registrar.GetFromJsonAsync<AvailabilitySessionPage>(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions?date={date:yyyy-MM-dd}&page=1&pageSize=10");
         Assert.NotNull(sessions);
-        Assert.Single(sessions!.Items);
+        var listedSession = Assert.Single(sessions!.Items);
+        Assert.Equal(providerId, listedSession.ProviderStaffId);
+        Assert.Equal("Asha Patil", listedSession.ProviderName);
+        Assert.Equal("Consultant", listedSession.ProviderDesignation);
 
         var slots = await registrar.GetFromJsonAsync<List<AppointmentSlotDto>>(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions/{session.Id:D}/slots");
