@@ -134,7 +134,7 @@ jobs:
 
           path = Path("src/HeapCare.Infrastructure/Persistence/Migrations/HeapCareDbContextModelSnapshot.cs")
           content = path.read_text(encoding="utf-8-sig")
-          marker = "partial class HeapCareDbContextModelSnapshot : ModelSnapshot\\n    {"
+          marker = "partial class HeapCareDbContextModelSnapshot : ModelSnapshot\n    {"
           if marker not in content:
               raise SystemExit("The generated HeapCare model snapshot class declaration was not found.")
           helper = """partial class HeapCareDbContextModelSnapshot : ModelSnapshot
