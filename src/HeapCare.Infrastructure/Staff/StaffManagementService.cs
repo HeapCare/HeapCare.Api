@@ -8,7 +8,7 @@ namespace HeapCare.Infrastructure.Staff;
 
 public sealed class StaffManagementService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IStaffManagementService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IStaffManagementService
 {
     public async Task<StaffResult<StaffProfileDto>> CreateAsync(
         StaffProfileCreateInput input, CancellationToken cancellationToken)
@@ -208,48 +208,73 @@ public sealed class StaffManagementService(
 
     private IQueryable<StaffProfile> ReadableProfiles()
     {
-        IQueryable<StaffProfile> query = db.StaffProfiles;
-        if (organizationScope.IsTenantWide) return query;
-        var hospitalIds = organizationScope.HospitalIds.ToArray();
-        var departmentIds = organizationScope.DepartmentIds.ToArray();
-        return query.Where(profile => db.StaffAssignments.Any(assignment =>
-            assignment.StaffProfileId == profile.Id &&
-            (hospitalIds.Contains(assignment.HospitalId) ||
-             (assignment.DepartmentId.HasValue && departmentIds.Contains(assignment.DepartmentId.Value)))));
+        var readableAssignments = AssignmentsInAuthorizedScopes(StaffPermissions.Read);
+        return db.StaffProfiles.Where(profile =>
+            readableAssignments.Any(assignment => assignment.StaffProfileId == profile.Id));
     }
 
-    private IQueryable<StaffAssignment> ReadableAssignments()
-    {
-        IQueryable<StaffAssignment> query = db.StaffAssignments;
-        if (organizationScope.IsTenantWide) return query;
-        var hospitalIds = organizationScope.HospitalIds.ToArray();
-        var departmentIds = organizationScope.DepartmentIds.ToArray();
-        return query.Where(x => hospitalIds.Contains(x.HospitalId) ||
-            (x.DepartmentId.HasValue && departmentIds.Contains(x.DepartmentId.Value)));
-    }
+    private IQueryable<StaffAssignment> ReadableAssignments() =>
+        AssignmentsInAuthorizedScopes(StaffPermissions.Read);
 
     private IQueryable<StaffProfile> ManageableProfiles()
     {
-        if (organizationScope.IsTenantWide) return db.StaffProfiles;
-        var hospitalIds = organizationScope.HospitalIds.ToArray();
-        var departmentIds = organizationScope.DepartmentIds.ToArray();
+        var manageableAssignments = AssignmentsInAuthorizedScopes(StaffPermissions.Manage);
         return db.StaffProfiles.Where(profile =>
-            db.StaffAssignments.Any(assignment => assignment.StaffProfileId == profile.Id) &&
+            manageableAssignments.Any(assignment => assignment.StaffProfileId == profile.Id) &&
             !db.StaffAssignments.Any(assignment =>
                 assignment.StaffProfileId == profile.Id &&
-                !hospitalIds.Contains(assignment.HospitalId) &&
-                (!assignment.DepartmentId.HasValue ||
-                 !departmentIds.Contains(assignment.DepartmentId.Value))));
+                !manageableAssignments.Any(allowed => allowed.Id == assignment.Id)));
     }
 
-    private async Task<bool> CanManageAssignmentAsync(Guid hospitalId, Guid? departmentId, CancellationToken cancellationToken)
+    private IQueryable<StaffAssignment> AssignmentsInAuthorizedScopes(string permissionCode)
+    {
+        var scopes = roleAssignmentContext.GetAuthorizedScopes(permissionCode);
+        if (scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
+            return db.StaffAssignments;
+
+        // Build one query branch per exact Hospital or Department scope. This
+        // keeps Department (HospitalId, DepartmentId) pairs intact and avoids
+        // cross-pair matching when a user has assignments in multiple Hospitals.
+        var query = db.StaffAssignments.Where(_ => false);
+        foreach (var scope in scopes)
+        {
+            if (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId is Guid hospitalId)
+            {
+                query = query.Union(db.StaffAssignments.Where(assignment =>
+                    assignment.HospitalId == hospitalId));
+            }
+            else if (scope.ScopeType == OrganizationScopeTypes.Department &&
+                     scope.HospitalId is Guid departmentHospitalId &&
+                     scope.DepartmentId is Guid departmentId)
+            {
+                query = query.Union(db.StaffAssignments.Where(assignment =>
+                    assignment.HospitalId == departmentHospitalId &&
+                    assignment.DepartmentId == departmentId));
+            }
+        }
+
+        return query;
+    }
+
+    private async Task<bool> CanManageAssignmentAsync(
+        Guid hospitalId,
+        Guid? departmentId,
+        CancellationToken cancellationToken)
     {
         if (hospitalId == Guid.Empty) return false;
-        var hospitalExists = await db.Hospitals.AnyAsync(x => x.Id == hospitalId, cancellationToken);
-        if (!hospitalExists) return false;
-        if (departmentId is null) return organizationScope.CanManageHospital(hospitalId);
-        return await db.Departments.AnyAsync(x => x.Id == departmentId && x.HospitalId == hospitalId, cancellationToken) &&
-               organizationScope.CanManageDepartment(hospitalId, departmentId.Value);
+        if (!await db.Hospitals.AnyAsync(x => x.Id == hospitalId, cancellationToken))
+            return false;
+
+        if (departmentId is null)
+            return roleAssignmentContext.CanManageHospital(StaffPermissions.Manage, hospitalId);
+
+        return await db.Departments.AnyAsync(
+                   x => x.Id == departmentId && x.HospitalId == hospitalId,
+                   cancellationToken) &&
+               roleAssignmentContext.CanManageDepartment(
+                   StaffPermissions.Manage,
+                   hospitalId,
+                   departmentId.Value);
     }
 
     private static StaffProfileDto ToDto(StaffProfile profile, IReadOnlyList<StaffAssignment>? profileAssignments)
