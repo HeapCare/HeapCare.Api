@@ -35,7 +35,9 @@ public sealed record AvailabilitySessionDto(
     DateTimeOffset EndsAtUtc,
     int SlotDurationMinutes,
     string TimeZoneId,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    string ProviderName,
+    string? ProviderDesignation);
 
 public sealed record AppointmentSlotDto(
     DateTimeOffset StartsAtUtc,
