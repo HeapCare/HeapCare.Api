@@ -7,6 +7,9 @@ on:
         description: "PascalCase EF migration name, e.g. AddPatientIdentifiers"
         required: true
         type: string
+  push:
+    branches:
+      - feature/m3-tenant-invitations
 
 permissions:
   contents: read
@@ -18,7 +21,11 @@ concurrency:
 
 jobs:
   generate-and-commit:
-    if: github.ref == 'refs/heads/feature/patient-identifier-mrn-management'
+    if: >-
+      (github.ref == 'refs/heads/feature/patient-identifier-mrn-management' ||
+       github.ref == 'refs/heads/feature/m3-tenant-invitations') &&
+      (github.event_name == 'workflow_dispatch' ||
+       !startsWith(github.event.head_commit.message, 'chore(database): add '))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -44,10 +51,13 @@ jobs:
       - name: Validate target branch and migration name
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/feature/patient-identifier-mrn-management"
+          if [[ "$GITHUB_REF" != "refs/heads/feature/patient-identifier-mrn-management" && "$GITHUB_REF" != "refs/heads/feature/m3-tenant-invitations" ]]; then
+            echo "::error::This workflow can only generate migrations on the approved feature branches."
+            exit 1
+          fi
           if [[ ! "$MIGRATION_NAME" =~ ^[A-Z][A-Za-z0-9]*$ ]]; then
             echo "::error::Migration name must be PascalCase alphanumeric and start with an uppercase letter."
             exit 1
@@ -76,7 +86,7 @@ jobs:
       - name: Generate migration from the committed EF model
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           dotnet ef migrations add "$MIGRATION_NAME" \
             --project src/HeapCare.Infrastructure \
@@ -87,7 +97,7 @@ jobs:
       - name: Ensure migration ID follows existing migration history
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"
@@ -122,7 +132,7 @@ jobs:
       - name: Commit and push generated migration
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || 'AddPatientIdentifierManagement' }}
+          MIGRATION_NAME: ${{ inputs.migration_name || 'AddTenantInvitations' }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"
