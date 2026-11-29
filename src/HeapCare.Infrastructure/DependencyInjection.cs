@@ -3,6 +3,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Facilities;
+using HeapCare.Application.Identity;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
 using HeapCare.Application.Staff;
@@ -14,6 +15,7 @@ using HeapCare.Infrastructure.Clinical;
 using HeapCare.Infrastructure.Facilities;
 using HeapCare.Infrastructure.Inpatient;
 using HeapCare.Infrastructure.Memberships;
+using HeapCare.Infrastructure.Identity;
 using HeapCare.Infrastructure.Patients;
 using HeapCare.Infrastructure.Staff;
 using HeapCare.Infrastructure.Persistence;
@@ -46,6 +48,22 @@ public static class DependencyInjection
         services.AddScoped<IPlatformOperatorBootstrapService, PlatformOperatorBootstrapService>();
         services.AddScoped<ITenantRegistryService, TenantRegistryService>();
         services.AddScoped<ITenantMembershipAdministrationService, TenantMembershipAdministrationService>();
+        services.AddOptions<KeycloakAdminOptions>()
+            .Bind(configuration.GetSection(KeycloakAdminOptions.SectionName))
+            .Configure(options =>
+            {
+                options.ExpectedIssuer = configuration["Authentication:Authority"] ?? string.Empty;
+            })
+            .Validate(options =>
+                !options.Enabled ||
+                (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out _) &&
+                 !string.IsNullOrWhiteSpace(options.Realm) &&
+                 !string.IsNullOrWhiteSpace(options.AdminUsername) &&
+                 !string.IsNullOrWhiteSpace(options.AdminPassword) &&
+                 Uri.TryCreate(options.ExpectedIssuer, UriKind.Absolute, out _)),
+                "Enabled Keycloak administration requires an absolute base URL, realm, admin credentials and the validated OIDC authority.")
+            .ValidateOnStart();
+        services.AddHttpClient<IIdentityProviderAdministration, KeycloakIdentityProviderAdministration>();
         services.AddScoped<IPatientService, PatientService>();
         services.AddScoped<IPatientDuplicateDetectionService, PatientDuplicateDetectionService>();
         services.AddScoped<IPatientIdentifierService, PatientIdentifierService>();
