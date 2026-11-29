@@ -7,12 +7,12 @@ namespace HeapCare.Infrastructure.Billing;
 
 public sealed class BillingService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IBillingService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IBillingService
 {
     public async Task<BillingResult<BillingServiceItemDto>> CreateServiceItemAsync(
         Guid hospitalId, BillingServiceItemInput input, CancellationToken ct)
     {
-        if (!organizationScope.CanManageHospital(hospitalId))
+        if (!roleAssignmentContext.CanManageHospital(BillingPermissions.CatalogueManage, hospitalId))
             return BillingResult<BillingServiceItemDto>.Failure("Hospital not found.", 404);
         var validation = ValidateServiceItem(input);
         if (validation is not null) return BillingResult<BillingServiceItemDto>.Failure(validation, 400);
@@ -34,7 +34,7 @@ public sealed class BillingService(
     public async Task<BillingResult<BillingServiceItemDto>> UpdateServiceItemAsync(
         Guid hospitalId, Guid serviceItemId, BillingServiceItemInput input, CancellationToken ct)
     {
-        if (!organizationScope.CanManageHospital(hospitalId))
+        if (!roleAssignmentContext.CanManageHospital(BillingPermissions.CatalogueManage, hospitalId))
             return BillingResult<BillingServiceItemDto>.Failure("Service item not found.", 404);
         var validation = ValidateServiceItem(input);
         if (validation is not null) return BillingResult<BillingServiceItemDto>.Failure(validation, 400);
@@ -57,7 +57,7 @@ public sealed class BillingService(
     public async Task<BillingResult<IReadOnlyList<BillingServiceItemDto>>> ListServiceItemsAsync(
         Guid hospitalId, bool includeInactive, CancellationToken ct)
     {
-        if (!organizationScope.CanAccessHospital(hospitalId))
+        if (!HasHospitalWideScope(BillingPermissions.InvoiceRead, hospitalId))
             return BillingResult<IReadOnlyList<BillingServiceItemDto>>.Failure("Hospital not found.", 404);
         var query = db.BillingServiceItems.AsNoTracking().Where(x => x.HospitalId == hospitalId);
         if (!includeInactive) query = query.Where(x => x.IsActive);
@@ -74,7 +74,7 @@ public sealed class BillingService(
             return BillingResult<InvoiceDto>.Failure("A queue visit and between 1 and 50 invoice lines are required.", 400);
         var queue = await db.QueueEntries.FirstOrDefaultAsync(
             x => x.Id == input.QueueEntryId && x.HospitalId == hospitalId, ct);
-        if (queue is null || !organizationScope.CanManageDepartment(hospitalId, queue.DepartmentId))
+        if (queue is null || !roleAssignmentContext.CanManageDepartment(BillingPermissions.InvoiceManage, hospitalId, queue.DepartmentId))
             return BillingResult<InvoiceDto>.Failure("Queue visit not found.", 404);
         if (queue.Status is not ("InProgress" or "Completed"))
             return BillingResult<InvoiceDto>.Failure("An invoice can only be issued for an in-progress or completed OPD visit.", 409);
@@ -130,7 +130,7 @@ public sealed class BillingService(
     {
         var invoice = await db.BillingInvoices.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == invoiceId && x.HospitalId == hospitalId, ct);
-        if (invoice is null || !organizationScope.CanManageDepartment(hospitalId, invoice.DepartmentId))
+        if (invoice is null || !roleAssignmentContext.CanAccessDepartment(BillingPermissions.InvoiceRead, hospitalId, invoice.DepartmentId))
             return BillingResult<InvoiceDto>.Failure("Invoice not found.", 404);
         var lines = await db.BillingInvoiceLines.AsNoTracking().Where(x => x.InvoiceId == invoice.Id)
             .OrderBy(x => x.CreatedAtUtc).Select(x => new InvoiceLineDto(
@@ -147,7 +147,7 @@ public sealed class BillingService(
 
         var invoice = await db.BillingInvoices.AsNoTracking()
             .FirstOrDefaultAsync(x => x.QueueEntryId == queueEntryId && x.HospitalId == hospitalId, ct);
-        if (invoice is null || !organizationScope.CanManageDepartment(hospitalId, invoice.DepartmentId))
+        if (invoice is null || !roleAssignmentContext.CanAccessDepartment(BillingPermissions.InvoiceRead, hospitalId, invoice.DepartmentId))
             return BillingResult<InvoiceDto>.Failure("Invoice not found.", 404);
 
         var lines = await db.BillingInvoiceLines.AsNoTracking()
@@ -173,7 +173,7 @@ public sealed class BillingService(
 
         var invoice = await db.BillingInvoices.FirstOrDefaultAsync(
             x => x.Id == invoiceId && x.HospitalId == hospitalId, ct);
-        if (invoice is null || !organizationScope.CanManageDepartment(hospitalId, invoice.DepartmentId))
+        if (invoice is null || !roleAssignmentContext.CanManageDepartment(BillingPermissions.PaymentManage, hospitalId, invoice.DepartmentId))
             return BillingResult<PaymentDto>.Failure("Invoice not found.", 404);
 
         var paid = await db.BillingPayments.Where(x => x.InvoiceId == invoice.Id)
@@ -214,7 +214,7 @@ public sealed class BillingService(
     {
         var invoice = await db.BillingInvoices.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == invoiceId && x.HospitalId == hospitalId, ct);
-        if (invoice is null || !organizationScope.CanManageDepartment(hospitalId, invoice.DepartmentId))
+        if (invoice is null || !roleAssignmentContext.CanAccessDepartment(BillingPermissions.InvoiceRead, hospitalId, invoice.DepartmentId))
             return BillingResult<IReadOnlyList<PaymentDto>>.Failure("Invoice not found.", 404);
 
         var payments = await db.BillingPayments.AsNoTracking()
@@ -234,7 +234,7 @@ public sealed class BillingService(
         var payment = await db.BillingPayments.AsNoTracking()
             .Join(db.BillingInvoices.AsNoTracking(), p => p.InvoiceId, i => i.Id, (p, i) => new { Payment = p, Invoice = i })
             .FirstOrDefaultAsync(x => x.Payment.Id == paymentId && x.Payment.HospitalId == hospitalId, ct);
-        if (payment is null || !organizationScope.CanManageDepartment(hospitalId, payment.Invoice.DepartmentId))
+        if (payment is null || !roleAssignmentContext.CanAccessDepartment(BillingPermissions.InvoiceRead, hospitalId, payment.Invoice.DepartmentId))
             return BillingResult<ReceiptDto>.Failure("Receipt not found.", 404);
         return BillingResult<ReceiptDto>.Success(new(
             payment.Payment.ReceiptNumber, payment.Invoice.InvoiceNumber, hospitalId,
@@ -245,7 +245,7 @@ public sealed class BillingService(
     public async Task<BillingResult<DailyCollectionReportDto>> GetDailyCollectionAsync(
         Guid hospitalId, DateOnly businessDate, string timeZoneId, CancellationToken ct)
     {
-        if (!organizationScope.CanManageHospital(hospitalId))
+        if (!HasHospitalWideScope(BillingPermissions.ReportRead, hospitalId))
             return BillingResult<DailyCollectionReportDto>.Failure("Hospital not found.", 404);
         if (string.IsNullOrWhiteSpace(timeZoneId) || timeZoneId.Length > 100)
             return BillingResult<DailyCollectionReportDto>.Failure("A valid time zone is required.", 400);
@@ -266,6 +266,11 @@ public sealed class BillingService(
         return BillingResult<DailyCollectionReportDto>.Success(new(
             businessDate, timeZoneId, payments.Sum(x => x.Total), byMethod, payments.Sum(x => x.Count)));
     }
+
+    private bool HasHospitalWideScope(string permissionCode, Guid hospitalId) =>
+        roleAssignmentContext.GetAuthorizedScopes(permissionCode).Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
 
     private static string? ValidateServiceItem(BillingServiceItemInput input)
     {
