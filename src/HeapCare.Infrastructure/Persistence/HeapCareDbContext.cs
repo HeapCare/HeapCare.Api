@@ -248,6 +248,18 @@ public sealed class HeapCareDbContext(
                 throw new InvalidOperationException("Membership role assignment history is append-only.");
         }
 
+        foreach (var entry in ChangeTracker.Entries<TenantInvitationAudit>())
+        {
+            if (entry.State == EntityState.Added &&
+                (string.IsNullOrWhiteSpace(entry.Entity.Action) ||
+                 string.IsNullOrWhiteSpace(entry.Entity.NewStatus) ||
+                 string.IsNullOrWhiteSpace(entry.Entity.Reason)))
+                throw new InvalidOperationException("An invitation audit requires an action, status and reason.");
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Invitation history is append-only.");
+        }
+
+
         foreach (var entry in ChangeTracker.Entries<InpatientAdmission>())
         {
             if (entry.State == EntityState.Deleted)
