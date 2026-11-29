@@ -2817,7 +2817,6 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("RoleAssignments");
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantInvitationRoleAssignment", b =>
@@ -2842,9 +2841,6 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("Invitation");
-
-                    b.Navigation("Scopes");
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantInvitationRoleAssignmentScope", b =>
@@ -2874,7 +2870,6 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "HospitalId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.Navigation("InvitationRoleAssignment");
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantInvitationAudit", b =>
@@ -3194,6 +3189,23 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantInvitation", b =>
+                {
+                    b.Navigation("RoleAssignments");
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantInvitationRoleAssignment", b =>
+                {
+                    b.Navigation("Invitation");
+
+                    b.Navigation("Scopes");
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantInvitationRoleAssignmentScope", b =>
+                {
+                    b.Navigation("InvitationRoleAssignment");
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.TenantMembership", b =>
