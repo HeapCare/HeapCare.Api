@@ -1,4 +1,5 @@
 using HeapCare.Application.Facilities;
+using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
