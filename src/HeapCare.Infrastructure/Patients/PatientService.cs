@@ -7,14 +7,14 @@ namespace HeapCare.Infrastructure.Patients;
 
 public sealed class PatientService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IPatientService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IPatientService
 {
     public async Task<PatientResult<PatientDto>> RegisterAsync(
         Guid hospitalId,
         PatientRegistrationInput input,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || !HasHospitalWidePatientScope(hospitalId))
+        if (hospitalId == Guid.Empty || !HasHospitalWidePatientScope(PatientPermissions.Register, hospitalId))
             return PatientResult<PatientDto>.Failure("Hospital not found.", 404);
 
         var givenName = Normalize(input.GivenName);
@@ -61,7 +61,7 @@ public sealed class PatientService(
         CancellationToken cancellationToken)
     {
         if (hospitalId == Guid.Empty || patientId == Guid.Empty ||
-            !HasHospitalWidePatientScope(hospitalId))
+            !HasHospitalWidePatientScope(PatientPermissions.IdentityRead, hospitalId))
             return PatientResult<PatientDto>.Failure("Patient not found.", 404);
 
         var result = await db.HospitalPatientRegistrations
@@ -86,7 +86,7 @@ public sealed class PatientService(
         PatientSearchRequest request,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || !HasHospitalWidePatientScope(hospitalId))
+        if (hospitalId == Guid.Empty || !HasHospitalWidePatientScope(PatientPermissions.Read, hospitalId))
             return PatientResult<PatientPage>.Failure("Hospital not found.", 404);
 
         var hospitalExists = await db.Hospitals.AnyAsync(
@@ -136,7 +136,7 @@ public sealed class PatientService(
         CancellationToken cancellationToken)
     {
         if (hospitalId == Guid.Empty || departmentId == Guid.Empty || patientId == Guid.Empty ||
-            !organizationScope.CanAccessDepartment(hospitalId, departmentId))
+            !roleAssignmentContext.CanAccessDepartment(PatientPermissions.IdentityRead, hospitalId, departmentId))
             return PatientResult<PatientDto>.Failure("Patient not found.", 404);
 
         var result = await db.HospitalPatientRegistrations
@@ -161,7 +161,7 @@ public sealed class PatientService(
         CancellationToken cancellationToken)
     {
         if (hospitalId == Guid.Empty || departmentId == Guid.Empty ||
-            !organizationScope.CanAccessDepartment(hospitalId, departmentId))
+            !roleAssignmentContext.CanAccessDepartment(PatientPermissions.IdentityRead, hospitalId, departmentId))
             return PatientResult<PatientPage>.Failure("Department not found.", 404);
 
         var departmentExists = await db.Departments.AnyAsync(
@@ -204,8 +204,10 @@ public sealed class PatientService(
         return PatientResult<PatientPage>.Success(new(items, page, pageSize, total));
     }
 
-    private bool HasHospitalWidePatientScope(Guid hospitalId) =>
-        organizationScope.IsTenantWide || organizationScope.HospitalIds.Contains(hospitalId);
+    private bool HasHospitalWidePatientScope(string permissionCode, Guid hospitalId) =>
+        roleAssignmentContext.GetAuthorizedScopes(permissionCode).Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
 
     private static PatientDto ToDto(Patient patient, HospitalPatientRegistration registration) =>
         new(patient.Id, patient.GivenName, patient.MiddleName, patient.FamilyName,
