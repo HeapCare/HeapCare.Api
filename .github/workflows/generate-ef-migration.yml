@@ -10,6 +10,9 @@ on:
   push:
     branches:
       - feature/m3-tenant-invitations
+    paths:
+      - 'src/HeapCare.Infrastructure/Persistence/**/*.cs'
+      - 'src/HeapCare.Infrastructure/Persistence/*.cs'
 
 permissions:
   contents: read
