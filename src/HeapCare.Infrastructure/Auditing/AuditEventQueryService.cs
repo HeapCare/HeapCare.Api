@@ -9,7 +9,7 @@ namespace HeapCare.Infrastructure.Auditing;
 public sealed class AuditEventQueryService(
     HeapCareDbContext db,
     ITenantContext tenantContext,
-    IOrganizationScopeContext organizationScopeContext) : IAuditEventQueryService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IAuditEventQueryService
 {
     private const int MaximumPageSize = 100;
     private const int MaximumExportRows = 5_000;
@@ -22,7 +22,7 @@ public sealed class AuditEventQueryService(
         var validation = Validate(query, MaximumQueryRange);
         if (validation is not null)
             return AuditEventQueryResult<AuditEventPage>.Failure(validation, 400);
-        if (!organizationScopeContext.IsTenantWide)
+        if (!HasTenantWideAuditScope())
             return AuditEventQueryResult<AuditEventPage>.Failure("Audit access requires a tenant-wide administrator scope.", 403);
         if (tenantContext.TenantId is not Guid tenantId || tenantId == Guid.Empty)
             return AuditEventQueryResult<AuditEventPage>.Failure("A validated tenant context is required.", 403);
@@ -51,7 +51,7 @@ public sealed class AuditEventQueryService(
         var validation = Validate(query, MaximumExportRange);
         if (validation is not null)
             return AuditEventQueryResult<string>.Failure(validation, 400);
-        if (!organizationScopeContext.IsTenantWide)
+        if (!HasTenantWideAuditScope())
             return AuditEventQueryResult<string>.Failure("Audit export requires a tenant-wide administrator scope.", 403);
         if (tenantContext.TenantId is not Guid tenantId || tenantId == Guid.Empty)
             return AuditEventQueryResult<string>.Failure("A validated tenant context is required.", 403);
@@ -94,6 +94,10 @@ public sealed class AuditEventQueryService(
 
         return AuditEventQueryResult<string>.Success(csv.ToString());
     }
+
+    private bool HasTenantWideAuditScope() =>
+        roleAssignmentContext.GetAuthorizedScopes(AuditPermissions.Read)
+            .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
 
     private static IQueryable<AuditEvent> ApplyFilters(
         IQueryable<AuditEvent> query, Guid tenantId, AuditEventQuery filter)
