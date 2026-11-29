@@ -69,18 +69,50 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      - uses: actions/checkout@v4
+        with:
+          repository: HeapCare/HeapCare.Observability
+          ref: main
+          path: HeapCare.Observability
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
-      - name: Configure GitHub Packages credentials
-        run: dotnet nuget update source github --username "$GITHUB_ACTOR" --password "$GITHUB_TOKEN" --store-password-in-clear-text
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pack shared observability packages into an ephemeral feed
+        working-directory: HeapCare.Observability
+        run: |
+          set -euo pipefail
+          echo '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > global.json
+          mkdir -p "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability/HeapCare.Observability.csproj \
+            --configuration Release -p:Version=1.0.2 -p:ManagePackageVersionsCentrally=false \
+            -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability.AspNetCore/HeapCare.Observability.AspNetCore.csproj \
+            --configuration Release -p:Version=1.0.2 -p:ManagePackageVersionsCentrally=false \
+            -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          cat > "$GITHUB_WORKSPACE/.ci-nuget.config" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="heapcare-ci" value=".ci-nuget" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="heapcare-ci">
+                <package pattern="HeapCare.*" />
+              </packageSource>
+              <packageSource key="nuget.org">
+                <package pattern="*" />
+              </packageSource>
+            </packageSourceMapping>
+          </configuration>
+          EOF
 
       - name: Restore solution and tools
         run: |
-          dotnet restore HeapCare.Api.slnx
+          dotnet restore HeapCare.Api.slnx --configfile .ci-nuget.config
           dotnet tool restore
 
       - name: Generate migration from the committed EF model
