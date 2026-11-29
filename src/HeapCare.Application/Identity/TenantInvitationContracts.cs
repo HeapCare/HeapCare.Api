@@ -60,7 +60,7 @@ public sealed record TenantInvitationResult<T>(T? Value, string? Error, int Stat
 
 public interface ITenantInvitationService
 {
-    Task<TenantMembershipPage<TenantInvitationDto>> ListAsync(
+    Task<TenantInvitationResult<TenantMembershipPage<TenantInvitationDto>>> ListAsync(
         TenantMembershipPageRequest page,
         CancellationToken cancellationToken);
 
@@ -87,14 +87,4 @@ public interface ITenantInvitationService
         CancellationToken cancellationToken);
 }
 
-public sealed class TenantInvitationPageRequest
-{
-    public const int DefaultPageSize = 50;
-    public const int MaxPageSize = 100;
 
-    public int Page { get; init; } = 1;
-    public int PageSize { get; init; } = DefaultPageSize;
-    public int SafePage => Page < 1 ? 1 : Math.Min(Page, int.MaxValue / MaxPageSize);
-    public int SafePageSize => PageSize < 1 ? DefaultPageSize : Math.Min(PageSize, MaxPageSize);
-    public int Skip => (SafePage - 1) * SafePageSize;
-}
