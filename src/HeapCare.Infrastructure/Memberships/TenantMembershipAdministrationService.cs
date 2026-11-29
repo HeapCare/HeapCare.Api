@@ -292,6 +292,21 @@ public sealed partial class TenantMembershipAdministrationService(
                 return Failure<TenantMembershipDto>("The membership's current role no longer exists.", 409);
         }
 
+        // The legacy single-role adapter must not repurpose an independent
+        // assignment when a role is already held separately by this membership.
+        // Keep the new assignment lifecycle API as the only way to edit that role.
+        if (roleChanged && await db.MembershipRoleAssignments.AnyAsync(value =>
+                value.TenantId == tenantId &&
+                value.MembershipId == membership.Id &&
+                value.RoleId == targetRoleId &&
+                value.Status == MembershipRoleAssignmentStatuses.Active,
+                cancellationToken))
+        {
+            return Failure<TenantMembershipDto>(
+                "The requested role already has an independent active assignment. Manage that assignment through the role-assignment endpoints.",
+                409);
+        }
+
         var removesLastAdmin =
             IsTenantWideAdministrator(membership) &&
             (!string.Equals(membership.Role, input.Role, StringComparison.Ordinal) ||
