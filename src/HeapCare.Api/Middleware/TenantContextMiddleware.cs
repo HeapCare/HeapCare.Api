@@ -68,12 +68,32 @@ public sealed class TenantContextMiddleware(RequestDelegate next)
             return;
         }
 
-        var permissions = membership.Permissions ?? Array.Empty<string>();
-        if (permissions.Count == 0)
+        var assignments = membership.RoleAssignments ?? Array.Empty<TenantRoleAssignmentAuthorization>();
+        if (assignments.Count == 0)
         {
             await Results.Problem(
-                title: "Tenant role is not supported",
-                detail: "The user's tenant membership has no permissions assigned.",
+                title: "Tenant role assignment is not provisioned",
+                detail: "The user's tenant membership has no active, effective role assignment. Contact the tenant administrator.",
+                statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
+            return;
+        }
+
+        // Endpoint policies are coarse permission gates only. Build their claim
+        // set from active/effective role assignments so a user with multiple
+        // roles can reach the relevant operation. Resource authorization remains
+        // assignment-aware through ITenantRoleAssignmentContext: a permission
+        // from one assignment can never borrow a scope from another.
+        var permissions = assignments
+            .SelectMany(assignment => assignment.Permissions)
+            .Where(permission => !string.IsNullOrWhiteSpace(permission))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(permission => permission, StringComparer.Ordinal)
+            .ToArray();
+        if (permissions.Length == 0)
+        {
+            await Results.Problem(
+                title: "Tenant role assignment is not supported",
+                detail: "The user's active role assignments have no valid permissions.",
                 statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
             return;
         }
@@ -110,11 +130,13 @@ public sealed class TenantContextMiddleware(RequestDelegate next)
 
         tenantContext.SetTenant(tenantId);
         organizationScopeContext.SetMembership(membership.MembershipId, membership.Role, membership.Scopes);
+        // This union is only for coarse endpoint policy checks. Resource
+        // services must evaluate a permission and its scope on one assignment.
         permissionContext.SetPermissions(permissions);
         roleAssignmentContext.SetAssignments(
             tenantId,
             membership.MembershipId,
-            membership.RoleAssignments ?? Array.Empty<TenantRoleAssignmentAuthorization>());
+            assignments);
 
         using (LogContext.PushProperty("TenantId", tenantId))
         using (LogContext.PushProperty("OrganizationScopeCount", membership.Scopes.Count))
