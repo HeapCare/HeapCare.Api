@@ -17,6 +17,9 @@ public sealed class KeycloakIdentityProviderAdministration(
     IOptions<KeycloakAdminOptions> options) : IIdentityProviderAdministration
 {
     private readonly KeycloakAdminOptions _options = options.Value;
+    private readonly SemaphoreSlim _tokenGate = new(1, 1);
+    private string? _cachedAdminToken;
+    private DateTimeOffset _adminTokenExpiresAtUtc = DateTimeOffset.MinValue;
 
     private bool IsConfigured =>
         _options.Enabled &&
@@ -295,45 +298,69 @@ public sealed class KeycloakIdentityProviderAdministration(
     private async Task<(string? Token, string? ErrorCode)> GetAdminAccessTokenAsync(
         CancellationToken cancellationToken)
     {
+        var now = DateTimeOffset.UtcNow;
+        if (!string.IsNullOrWhiteSpace(_cachedAdminToken) &&
+            _adminTokenExpiresAtUtc > now.AddSeconds(10))
+            return (_cachedAdminToken, null);
+
+        await _tokenGate.WaitAsync(cancellationToken);
         try
         {
-            using var request = new HttpRequestMessage(
-                HttpMethod.Post,
-                $"{_options.BaseUrl.TrimEnd('/')}/realms/master/protocol/openid-connect/token")
+            now = DateTimeOffset.UtcNow;
+            if (!string.IsNullOrWhiteSpace(_cachedAdminToken) &&
+                _adminTokenExpiresAtUtc > now.AddSeconds(10))
+                return (_cachedAdminToken, null);
+
+            try
             {
-                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                using var request = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    $"{_options.BaseUrl.TrimEnd('/')}/realms/master/protocol/openid-connect/token")
                 {
-                    ["grant_type"] = "password",
-                    ["client_id"] = "admin-cli",
-                    ["username"] = _options.AdminUsername,
-                    ["password"] = _options.AdminPassword
-                })
-            };
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["grant_type"] = "password",
+                        ["client_id"] = "admin-cli",
+                        ["username"] = _options.AdminUsername,
+                        ["password"] = _options.AdminPassword
+                    })
+                };
 
-            using var response = await httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-                return (null, MapProviderError(response.StatusCode));
+                using var response = await httpClient.SendAsync(request, cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                    return (null, MapProviderError(response.StatusCode));
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            if (!document.RootElement.TryGetProperty("access_token", out var token) ||
-                token.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(token.GetString()))
-                return (null, "provider_admin_token_missing");
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+                if (!document.RootElement.TryGetProperty("access_token", out var token) ||
+                    token.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(token.GetString()))
+                    return (null, "provider_admin_token_missing");
 
-            return (token.GetString(), null);
+                var expiresIn = document.RootElement.TryGetProperty("expires_in", out var expiresElement) &&
+                                expiresElement.TryGetInt32(out var parsedExpires)
+                    ? Math.Max(20, parsedExpires)
+                    : 60;
+                _cachedAdminToken = token.GetString();
+                _adminTokenExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(expiresIn - 10);
+                return (_cachedAdminToken, null);
+            }
+            catch (HttpRequestException)
+            {
+                return (null, "provider_unavailable");
+            }
+            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return (null, "provider_timeout");
+            }
+            catch (JsonException)
+            {
+                return (null, "provider_admin_response_invalid");
+            }
         }
-        catch (HttpRequestException)
+        finally
         {
-            return (null, "provider_unavailable");
-        }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return (null, "provider_timeout");
-        }
-        catch (JsonException)
-        {
-            return (null, "provider_admin_response_invalid");
+            _tokenGate.Release();
         }
     }
 
