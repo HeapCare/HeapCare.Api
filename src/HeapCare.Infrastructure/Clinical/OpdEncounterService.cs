@@ -8,7 +8,7 @@ namespace HeapCare.Infrastructure.Clinical;
 
 public sealed class OpdEncounterService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IOpdEncounterService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IOpdEncounterService
 {
     public async Task<OpdEncounterResult<OpdEncounterDto>> CreateFromQueueAsync(
         Guid hospitalId, Guid queueEntryId, OpdEncounterActor actor, CancellationToken cancellationToken)
@@ -18,7 +18,8 @@ public sealed class OpdEncounterService(
 
         var queueEntry = await db.QueueEntries.FirstOrDefaultAsync(
             x => x.Id == queueEntryId && x.HospitalId == hospitalId, cancellationToken);
-        if (queueEntry is null || !organizationScope.CanManageDepartment(hospitalId, queueEntry.DepartmentId))
+        if (queueEntry is null || !roleAssignmentContext.CanManageDepartment(
+                OpdEncounterPermissions.Manage, hospitalId, queueEntry.DepartmentId))
             return OpdEncounterResult<OpdEncounterDto>.Failure("Queue entry not found.", 404);
         if (queueEntry.Status != QueueEntryStatuses.InProgress)
             return OpdEncounterResult<OpdEncounterDto>.Failure("An encounter can only be started from an in-progress queue entry.", 409);
@@ -48,16 +49,26 @@ public sealed class OpdEncounterService(
                 "An encounter already exists for this queue entry.", 409);
         }
 
-        return await GetAsync(hospitalId, encounter.Id, cancellationToken);
+        return await GetAuthorizedAsync(hospitalId, encounter.Id, OpdEncounterPermissions.Manage, cancellationToken);
     }
 
-    public async Task<OpdEncounterResult<OpdEncounterDto>> GetAsync(
-        Guid hospitalId, Guid encounterId, CancellationToken cancellationToken)
+    public Task<OpdEncounterResult<OpdEncounterDto>> GetAsync(
+        Guid hospitalId, Guid encounterId, CancellationToken cancellationToken) =>
+        GetAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Read, cancellationToken);
+
+    private async Task<OpdEncounterResult<OpdEncounterDto>> GetAuthorizedAsync(
+        Guid hospitalId,
+        Guid encounterId,
+        string permissionCode,
+        CancellationToken cancellationToken)
     {
         var encounter = await db.OpdEncounters.AsNoTracking().FirstOrDefaultAsync(
             x => x.Id == encounterId && x.HospitalId == hospitalId, cancellationToken);
-        if (encounter is null || !organizationScope.CanAccessDepartment(hospitalId, encounter.DepartmentId))
+        if (encounter is null ||
+            !roleAssignmentContext.CanAccessDepartment(permissionCode, hospitalId, encounter.DepartmentId))
+        {
             return OpdEncounterResult<OpdEncounterDto>.Failure("Encounter not found.", 404);
+        }
 
         var amendments = await db.OpdEncounterAmendments.AsNoTracking()
             .Where(x => x.EncounterId == encounterId)
@@ -92,7 +103,7 @@ public sealed class OpdEncounterService(
             Exceeds(input.Examination, 4000) || Exceeds(input.Assessment, 2000) || Exceeds(input.Plan, 4000))
             return OpdEncounterResult<OpdEncounterDto>.Failure("One or more note sections exceed their allowed length.", 400);
 
-        var encounter = await FindManageableAsync(hospitalId, encounterId, cancellationToken);
+        var encounter = await FindAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Manage, cancellationToken);
         if (encounter is null)
             return OpdEncounterResult<OpdEncounterDto>.Failure("Encounter not found.", 404);
         if (encounter.Status != OpdEncounterStatuses.InProgress)
@@ -104,7 +115,7 @@ public sealed class OpdEncounterService(
         encounter.Assessment = Normalize(input.Assessment);
         encounter.Plan = Normalize(input.Plan);
         await db.SaveChangesAsync(cancellationToken);
-        return await GetAsync(hospitalId, encounterId, cancellationToken);
+        return await GetAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Manage, cancellationToken);
     }
 
     public async Task<OpdEncounterResult<OpdEncounterDto>> SignAsync(
@@ -113,7 +124,7 @@ public sealed class OpdEncounterService(
         if (!IsValidActor(actor))
             return OpdEncounterResult<OpdEncounterDto>.Failure("A validated clinical actor is required.", 401);
 
-        var encounter = await FindManageableAsync(hospitalId, encounterId, cancellationToken);
+        var encounter = await FindAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Sign, cancellationToken);
         if (encounter is null)
             return OpdEncounterResult<OpdEncounterDto>.Failure("Encounter not found.", 404);
         if (encounter.Status != OpdEncounterStatuses.InProgress)
@@ -128,7 +139,7 @@ public sealed class OpdEncounterService(
         encounter.SignedByIssuer = actor.Issuer.Trim();
         encounter.SignedBySubject = actor.Subject.Trim();
         await db.SaveChangesAsync(cancellationToken);
-        return await GetAsync(hospitalId, encounterId, cancellationToken);
+        return await GetAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Sign, cancellationToken);
     }
 
     public async Task<OpdEncounterResult<OpdEncounterDto>> AddAmendmentAsync(
@@ -142,7 +153,7 @@ public sealed class OpdEncounterService(
             return OpdEncounterResult<OpdEncounterDto>.Failure(
                 "An amendment reason (1–250 characters) and content (1–4000 characters) are required.", 400);
 
-        var encounter = await FindManageableAsync(hospitalId, encounterId, cancellationToken);
+        var encounter = await FindAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Amend, cancellationToken);
         if (encounter is null)
             return OpdEncounterResult<OpdEncounterDto>.Failure("Encounter not found.", 404);
         if (encounter.Status is not (OpdEncounterStatuses.Signed or OpdEncounterStatuses.Closed))
@@ -159,7 +170,7 @@ public sealed class OpdEncounterService(
             AuthorSubject = actor.Subject.Trim()
         });
         await db.SaveChangesAsync(cancellationToken);
-        return await GetAsync(hospitalId, encounterId, cancellationToken);
+        return await GetAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Amend, cancellationToken);
     }
 
     public async Task<OpdEncounterResult<OpdEncounterDto>> CloseAsync(
@@ -183,7 +194,7 @@ public sealed class OpdEncounterService(
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 250)
             return OpdEncounterResult<OpdEncounterDto>.Failure("A cancellation reason (1–250 characters) is required.", 400);
 
-        var encounter = await FindManageableAsync(hospitalId, encounterId, cancellationToken);
+        var encounter = await FindAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Manage, cancellationToken);
         if (encounter is null)
             return OpdEncounterResult<OpdEncounterDto>.Failure("Encounter not found.", 404);
         if (encounter.Status != OpdEncounterStatuses.InProgress)
@@ -192,15 +203,19 @@ public sealed class OpdEncounterService(
         encounter.Status = OpdEncounterStatuses.Cancelled;
         encounter.CancellationReason = reason.Trim();
         await db.SaveChangesAsync(cancellationToken);
-        return await GetAsync(hospitalId, encounterId, cancellationToken);
+        return await GetAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Manage, cancellationToken);
     }
 
-    private async Task<OpdEncounter?> FindManageableAsync(
-        Guid hospitalId, Guid encounterId, CancellationToken cancellationToken)
+    private async Task<OpdEncounter?> FindAuthorizedAsync(
+        Guid hospitalId,
+        Guid encounterId,
+        string permissionCode,
+        CancellationToken cancellationToken)
     {
         var encounter = await db.OpdEncounters.FirstOrDefaultAsync(
             x => x.Id == encounterId && x.HospitalId == hospitalId, cancellationToken);
-        return encounter is not null && organizationScope.CanManageDepartment(hospitalId, encounter.DepartmentId)
+        return encounter is not null &&
+               roleAssignmentContext.CanAccessDepartment(permissionCode, hospitalId, encounter.DepartmentId)
             ? encounter
             : null;
     }
