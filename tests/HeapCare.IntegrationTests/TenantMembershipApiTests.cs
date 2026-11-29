@@ -1370,13 +1370,24 @@ public sealed class TenantMembershipApiTests
         Assert.NotNull(revoked.EffectiveUntilUtc);
 
         var historyResponse = await adminClient.GetAsync(
-            $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments/{created.Id:D}/history");
+            $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments/{created.Id:D}/history?page=1&pageSize=2");
         Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
-        var history = await historyResponse.Content.ReadFromJsonAsync<TenantRoleAssignmentAuditResponse[]>();
-        Assert.NotNull(history);
-        Assert.Equal(
-            new[] { "Created", "ScopesUpdated", "Revoked" },
-            history!.Select(value => value.Action));
+        var firstHistoryPage = await historyResponse.Content.ReadFromJsonAsync<TenantRoleAssignmentAuditPageResponse>();
+        Assert.NotNull(firstHistoryPage);
+        Assert.Equal(3, firstHistoryPage!.TotalCount);
+        Assert.Equal(2, firstHistoryPage.PageSize);
+        Assert.Equal(2, firstHistoryPage.Items.Count);
+        Assert.Equal(new[] { "Created", "ScopesUpdated" }, firstHistoryPage.Items.Select(value => value.Action));
+
+        var secondHistoryResponse = await adminClient.GetAsync(
+            $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments/{created.Id:D}/history?page=2&pageSize=2");
+        Assert.Equal(HttpStatusCode.OK, secondHistoryResponse.StatusCode);
+        var secondHistoryPage = await secondHistoryResponse.Content.ReadFromJsonAsync<TenantRoleAssignmentAuditPageResponse>();
+        Assert.NotNull(secondHistoryPage);
+        Assert.Equal(1, secondHistoryPage!.Items.Count);
+        Assert.Equal("Revoked", secondHistoryPage.Items[0].Action);
+
+        var history = firstHistoryPage.Items.Concat(secondHistoryPage.Items).ToArray();
         Assert.Null(history[0].PreviousState);
         Assert.Equal(TenantRoles.ClinicalUser, history[0].NewState.RoleCode);
         Assert.Equal(MembershipRoleAssignmentStatuses.Active, history[0].NewState.Status);
@@ -1533,6 +1544,11 @@ public sealed class TenantMembershipApiTests
         TenantRoleAssignmentSnapshotResponse? PreviousState,
         TenantRoleAssignmentSnapshotResponse NewState,
         DateTimeOffset ChangedAtUtc);
+    private sealed record TenantRoleAssignmentAuditPageResponse(
+        IReadOnlyList<TenantRoleAssignmentAuditResponse> Items,
+        int Page,
+        int PageSize,
+        int TotalCount);
     private sealed record MembershipScopeResponse(string ScopeType, Guid? HospitalId, Guid? DepartmentId);
     private sealed record MembershipResponseWithScopes(Guid Id, string Role, bool IsActive, IReadOnlyList<MembershipScopeResponse> Scopes);
     private sealed record MembershipPageResponse(IReadOnlyList<MembershipResponse> Items, int Page, int PageSize, int TotalCount);
