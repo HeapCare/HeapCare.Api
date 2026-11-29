@@ -13,6 +13,7 @@ public sealed class TenantInvitationRoleAssignmentConfiguration
                 "CK_tenant_invitation_role_assignments_effective_range",
                 "\"EffectiveUntilUtc\" IS NULL OR \"EffectiveUntilUtc\" > \"EffectiveFromUtc\""));
 
+        builder.Property(value => value.PermissionsRevision).IsRequired();
         builder.Property(value => value.Reason).HasMaxLength(500).IsRequired();
         builder.HasAlternateKey(value => new { value.TenantId, value.Id });
 
