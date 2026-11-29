@@ -1692,6 +1692,76 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.MembershipRoleAssignmentAudit", b =>
+                {
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ActorIssuer")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ActorSubject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NewStateJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("PreviousStateJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("RoleAssignmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "RoleAssignmentId", "CreatedAtUtc", "Id")
+                        .HasDatabaseName("IX_mraa_tenant_assignment_created");
+
+                    b.HasIndex("TenantId", "ActorIssuer", "ActorSubject", "CreatedAtUtc")
+                        .HasDatabaseName("IX_mraa_tenant_actor_created");
+
+                    b.ToTable("membership_role_assignment_audits", null, t =>
+                        {
+                            t.HasCheckConstraint(
+                                "CK_membership_role_assignment_audits_action",
+                                "\"Action\" IN ('Created', 'ScopesUpdated', 'Revoked', 'Expired', 'LegacyRoleReplaced', 'LegacyScopesUpdated')");
+
+                            t.HasCheckConstraint(
+                                "CK_membership_role_assignment_audits_actor_identity",
+                                "(\"ActorIssuer\" IS NULL AND \"ActorSubject\" IS NULL) OR (\"ActorIssuer\" IS NOT NULL AND \"ActorSubject\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.MembershipRoleAssignment", b =>
                 {
                     b.Property<string>("AssignedByIssuer")
@@ -2717,6 +2787,29 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.HasOne("HeapCare.Infrastructure.Persistence.TenantRole", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "RoleId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.MembershipRoleAssignmentAudit", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.MembershipRoleAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "RoleAssignmentId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
