@@ -658,14 +658,14 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             });
         Assert.Equal(HttpStatusCode.Forbidden, createRole.StatusCode);
 
-        using var scope = factory.Services.CreateScope();
-        setupScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var db = setupScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
-        Assert.Empty(await db.TenantRoles.AsNoTracking()
+        using var verificationScope = factory.Services.CreateScope();
+        verificationScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var verificationDb = verificationScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        Assert.Empty(await verificationDb.TenantRoles.AsNoTracking()
             .Where(value => value.TenantId == tenantId && !value.IsSystem)
             .ToListAsync());
 
-        var legacyMembershipScopes = await db.TenantMembershipScopes.AsNoTracking()
+        var legacyMembershipScopes = await verificationDb.TenantMembershipScopes.AsNoTracking()
             .Where(value => value.TenantId == tenantId)
             .ToListAsync();
         Assert.Contains(legacyMembershipScopes, value =>
