@@ -230,6 +230,168 @@ public sealed class FacilityApiTests
     }
 
     [Fact]
+    public async Task FacilityOperations_RequirePermissionAndScopeFromSameRoleAssignment()
+    {
+        var tenantId = Guid.NewGuid();
+        var (hospitalA, hospitalB) = await SeedTenantAndTwoHospitalsAsync(tenantId);
+        await _factory.SeedSystemRolesAsync(tenantId);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+            tenantContext.SetTenant(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var departmentB = Guid.NewGuid();
+            var siblingDepartmentB = Guid.NewGuid();
+            db.Departments.AddRange(
+                new Department
+                {
+                    Id = departmentB,
+                    TenantId = tenantId,
+                    HospitalId = hospitalB,
+                    Name = "Authorized department",
+                    Code = "AUTH-DEPT"
+                },
+                new Department
+                {
+                    Id = siblingDepartmentB,
+                    TenantId = tenantId,
+                    HospitalId = hospitalB,
+                    Name = "Sibling department",
+                    Code = "SIBLING-DEPT"
+                });
+            await db.SaveChangesAsync();
+
+            var identity = await UserIdentityResolver.ResolveAsync(
+                db,
+                TestJwtTokenFactory.Issuer,
+                TestJwtTokenFactory.Subject,
+                CancellationToken.None);
+
+            // Keep the old single-role context deliberately broad during the
+            // compatibility period. The assignment context must still enforce
+            // the permission and scope from the same role assignment.
+            var membership = new TenantMembership
+            {
+                TenantId = tenantId,
+                UserIdentityId = identity.Id,
+                Issuer = TestJwtTokenFactory.Issuer,
+                Subject = TestJwtTokenFactory.Subject,
+                Role = TenantRoles.HospitalAdmin,
+                IsActive = true
+            };
+            membership.Scopes.Add(new TenantMembershipScope
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalA
+            });
+            membership.Scopes.Add(new TenantMembershipScope
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalB
+            });
+
+            var roleIds = await db.TenantRoles
+                .Where(role => role.TenantId == tenantId)
+                .ToDictionaryAsync(role => role.Code, role => role.Id);
+
+            var viewerAssignment = new MembershipRoleAssignment
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                RoleId = roleIds[TenantRoles.FacilityViewer],
+                Status = MembershipRoleAssignmentStatuses.Active,
+                EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                Reason = "Facility scope-borrowing integration test"
+            };
+            viewerAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = viewerAssignment.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalA
+            });
+
+            var managerAssignment = new MembershipRoleAssignment
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                RoleId = roleIds[TenantRoles.FacilityManager],
+                Status = MembershipRoleAssignmentStatuses.Active,
+                EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                Reason = "Facility scope-borrowing integration test"
+            };
+            managerAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = managerAssignment.Id,
+                ScopeType = OrganizationScopeTypes.Department,
+                HospitalId = hospitalB,
+                DepartmentId = departmentB
+            });
+
+            db.TenantMemberships.Add(membership);
+            db.MembershipRoleAssignments.AddRange(viewerAssignment, managerAssignment);
+            await db.SaveChangesAsync();
+        }
+
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                TestJwtTokenFactory.CreateToken());
+        client.DefaultRequestHeaders.Add(TenantContextMiddleware.HeaderName, tenantId.ToString("D"));
+
+        // Both assignments grant facility.read, so both hospitals are visible.
+        var hospitals = await client.GetFromJsonAsync<JsonElement>("/api/v1/hospitals");
+        Assert.Equal(2, hospitals.GetProperty("totalCount").GetInt32());
+
+        // The legacy HospitalAdmin permission/scope union would allow this write.
+        // The new evaluator denies it because only FacilityViewer covers Hospital A.
+        var deniedDepartment = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalA:D}/departments",
+            new { name = "Forbidden Department", code = "FORBIDDEN" });
+        Assert.Equal(HttpStatusCode.NotFound, deniedDepartment.StatusCode);
+
+        // A Department-scoped FacilityManager cannot create a new Department
+        // at Hospital B; it can only manage descendants of its assigned Department.
+        var deniedSiblingDepartment = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalB:D}/departments",
+            new { name = "Forbidden New Department", code = "FORBIDDEN-NEW" });
+        Assert.Equal(HttpStatusCode.NotFound, deniedSiblingDepartment.StatusCode);
+
+        var visibleDepartments = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/hospitals/{hospitalB:D}/departments");
+        Assert.Equal(1, visibleDepartments.GetProperty("totalCount").GetInt32());
+        Assert.Equal(
+            departmentB,
+            visibleDepartments.GetProperty("items")[0].GetProperty("id").GetGuid());
+
+        var allowedWard = await client.PostAsJsonAsync(
+            $"/api/v1/departments/{departmentB:D}/wards",
+            new { name = "Authorized Ward" });
+        _ = await AssertCreatedAsync(
+            allowedWard,
+            $"/api/v1/departments/{departmentB:D}/wards");
+
+        var deniedSiblingWard = await client.PostAsJsonAsync(
+            $"/api/v1/departments/{siblingDepartmentB:D}/wards",
+            new { name = "Forbidden Ward" });
+        Assert.Equal(HttpStatusCode.NotFound, deniedSiblingWard.StatusCode);
+
+        // Neither assignment has Tenant scope, so a hospital-scoped write cannot
+        // be borrowed to create a tenant-level hospital.
+        var deniedHospital = await client.PostAsJsonAsync(
+            "/api/v1/hospitals",
+            new { name = "Forbidden Tenant Hospital", code = "FORBIDDEN-TENANT" });
+        Assert.Equal(HttpStatusCode.Forbidden, deniedHospital.StatusCode);
+    }
+
+    [Fact]
     public async Task TenantOwnedPersistence_RejectsStaleUpdatesAndCrossTenantAssignments()
     {
         var tenantId = Guid.NewGuid();

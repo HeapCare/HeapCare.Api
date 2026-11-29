@@ -8,67 +8,115 @@ namespace HeapCare.Infrastructure.Facilities;
 
 public sealed partial class FacilityService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScopeContext) : IFacilityService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IFacilityService
 {
-    private IQueryable<Hospital> ScopedHospitals()
+    private IReadOnlyList<OrganizationScope> AuthorizedScopes(string permissionCode) =>
+        roleAssignmentContext.GetAuthorizedScopes(permissionCode);
+
+    private IQueryable<Hospital> ScopedHospitals(string permissionCode)
     {
-        if (organizationScopeContext.IsTenantWide)
+        var scopes = AuthorizedScopes(permissionCode);
+        if (scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
             return db.Hospitals;
 
-        var hospitalIds = organizationScopeContext.HospitalIds.ToArray();
-        var departmentIds = organizationScopeContext.DepartmentIds.ToArray();
-        return db.Hospitals.Where(hospital =>
-            hospitalIds.Contains(hospital.Id) ||
-            db.Departments.Any(department =>
-                department.HospitalId == hospital.Id && departmentIds.Contains(department.Id)));
+        var hospitalIds = scopes
+            .Where(scope => scope.ScopeType is OrganizationScopeTypes.Hospital or OrganizationScopeTypes.Department)
+            .Select(scope => scope.HospitalId!.Value)
+            .Distinct()
+            .ToArray();
+
+        return db.Hospitals.Where(hospital => hospitalIds.Contains(hospital.Id));
     }
 
-    private IQueryable<Department> ScopedDepartments()
+    private IQueryable<Department> ScopedDepartments(string permissionCode)
     {
-        if (organizationScopeContext.IsTenantWide)
+        var scopes = AuthorizedScopes(permissionCode);
+        if (scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
             return db.Departments;
 
-        var hospitalIds = organizationScopeContext.HospitalIds.ToArray();
-        var departmentIds = organizationScopeContext.DepartmentIds.ToArray();
+        var hospitalIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital)
+            .Select(scope => scope.HospitalId!.Value)
+            .Distinct()
+            .ToArray();
+        var departmentIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
         return db.Departments.Where(department =>
-            hospitalIds.Contains(department.HospitalId) || departmentIds.Contains(department.Id));
+            hospitalIds.Contains(department.HospitalId) ||
+            departmentIds.Contains(department.Id));
     }
 
-    private IQueryable<Ward> ScopedWards()
+    private IQueryable<Ward> ScopedWards(string permissionCode)
     {
-        if (organizationScopeContext.IsTenantWide)
+        var scopes = AuthorizedScopes(permissionCode);
+        if (scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
             return db.Wards;
 
-        var hospitalIds = organizationScopeContext.HospitalIds.ToArray();
-        var departmentIds = organizationScopeContext.DepartmentIds.ToArray();
+        var hospitalIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital)
+            .Select(scope => scope.HospitalId!.Value)
+            .Distinct()
+            .ToArray();
+        var departmentIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
         return db.Wards.Where(ward =>
             departmentIds.Contains(ward.DepartmentId) ||
             db.Departments.Any(department =>
-                department.Id == ward.DepartmentId && hospitalIds.Contains(department.HospitalId)));
+                department.Id == ward.DepartmentId &&
+                hospitalIds.Contains(department.HospitalId)));
     }
 
-    private IQueryable<Room> ScopedRooms()
+    private IQueryable<Room> ScopedRooms(string permissionCode)
     {
-        if (organizationScopeContext.IsTenantWide)
+        var scopes = AuthorizedScopes(permissionCode);
+        if (scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
             return db.Rooms;
 
-        var hospitalIds = organizationScopeContext.HospitalIds.ToArray();
-        var departmentIds = organizationScopeContext.DepartmentIds.ToArray();
+        var hospitalIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital)
+            .Select(scope => scope.HospitalId!.Value)
+            .Distinct()
+            .ToArray();
+        var departmentIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
         return db.Rooms.Where(room =>
             db.Wards.Any(ward =>
                 ward.Id == room.WardId &&
                 (departmentIds.Contains(ward.DepartmentId) ||
                  db.Departments.Any(department =>
-                     department.Id == ward.DepartmentId && hospitalIds.Contains(department.HospitalId)))));
+                     department.Id == ward.DepartmentId &&
+                     hospitalIds.Contains(department.HospitalId)))));
     }
 
-    private IQueryable<Bed> ScopedBeds()
+    private IQueryable<Bed> ScopedBeds(string permissionCode)
     {
-        if (organizationScopeContext.IsTenantWide)
+        var scopes = AuthorizedScopes(permissionCode);
+        if (scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
             return db.Beds;
 
-        var hospitalIds = organizationScopeContext.HospitalIds.ToArray();
-        var departmentIds = organizationScopeContext.DepartmentIds.ToArray();
+        var hospitalIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital)
+            .Select(scope => scope.HospitalId!.Value)
+            .Distinct()
+            .ToArray();
+        var departmentIds = scopes
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
         return db.Beds.Where(bed =>
             db.Rooms.Any(room =>
                 room.Id == bed.RoomId &&
@@ -76,7 +124,8 @@ public sealed partial class FacilityService(
                     ward.Id == room.WardId &&
                     (departmentIds.Contains(ward.DepartmentId) ||
                      db.Departments.Any(department =>
-                         department.Id == ward.DepartmentId && hospitalIds.Contains(department.HospitalId))))));
+                         department.Id == ward.DepartmentId &&
+                         hospitalIds.Contains(department.HospitalId))))));
     }
 
     private static FacilityResult<T> NotFound<T>() =>
