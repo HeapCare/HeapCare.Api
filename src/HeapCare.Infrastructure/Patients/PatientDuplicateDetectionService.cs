@@ -7,7 +7,7 @@ namespace HeapCare.Infrastructure.Patients;
 
 public sealed class PatientDuplicateDetectionService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IPatientDuplicateDetectionService
+    ITenantRoleAssignmentContext roleAssignmentContext) : IPatientDuplicateDetectionService
 {
     private const int MaximumCandidates = 20;
 
@@ -16,7 +16,7 @@ public sealed class PatientDuplicateDetectionService(
         PatientDuplicateCheckRequest request,
         CancellationToken cancellationToken)
     {
-        if (hospitalId == Guid.Empty || !HasHospitalWideScope(hospitalId))
+        if (hospitalId == Guid.Empty || !HasHospitalWideScope(PatientDuplicatePermissions.Review, hospitalId))
             return PatientResult<PatientDuplicateCheckDto>.Failure("Hospital not found.", 404);
 
         var normalizedGivenName = PatientNameNormalizer.Normalize(request.GivenName);
@@ -98,8 +98,10 @@ public sealed class PatientDuplicateDetectionService(
             hasMoreCandidates));
     }
 
-    private bool HasHospitalWideScope(Guid hospitalId) =>
-        organizationScope.IsTenantWide || organizationScope.HospitalIds.Contains(hospitalId);
+    private bool HasHospitalWideScope(string permissionCode, Guid hospitalId) =>
+        roleAssignmentContext.GetAuthorizedScopes(permissionCode).Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
 
     private static PatientDuplicateCandidateDto ToDto(
         CandidateProjection candidate,
