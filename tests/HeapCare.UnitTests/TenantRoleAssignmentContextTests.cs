@@ -294,6 +294,30 @@ public sealed class TenantRoleAssignmentContextTests
             TenantPermissions.FacilityRead, Guid.NewGuid(), Guid.NewGuid()));
     }
 
+    [Fact]
+    public void SetAssignments_ExposesOnlyReadOnlySnapshotCollections()
+    {
+        var tenantId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+        var context = new TenantRoleAssignmentContext();
+        var assignment = CreateAssignment(
+            tenantId,
+            membershipId,
+            "FacilityViewer",
+            [TenantPermissions.FacilityRead],
+            [new OrganizationScope(OrganizationScopeTypes.Tenant)]);
+
+        context.SetAssignments(tenantId, membershipId, [assignment]);
+
+        Assert.Throws<NotSupportedException>(() =>
+            ((IList<TenantRoleAssignmentAuthorization>)context.Assignments).Add(assignment));
+        Assert.Throws<NotSupportedException>(() =>
+            ((IList<OrganizationScope>)context.Assignments[0].Scopes)
+                .Add(new OrganizationScope(OrganizationScopeTypes.Hospital, Guid.NewGuid())));
+        Assert.Throws<NotSupportedException>(() =>
+            ((IList<string>)context.Assignments[0].Permissions).Add("patient.read"));
+    }
+
     private static TenantRoleAssignmentAuthorization CreateAssignment(
         Guid tenantId,
         Guid membershipId,
