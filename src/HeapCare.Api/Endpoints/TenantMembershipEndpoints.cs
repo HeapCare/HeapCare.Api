@@ -130,10 +130,12 @@ public static class TenantMembershipEndpoints
         tenantGroup.MapGet("/{membershipId:guid}/role-assignments/{assignmentId:guid}/history", async (
                 Guid membershipId,
                 Guid assignmentId,
+                int page,
+                int pageSize,
                 ITenantMembershipAdministrationService service,
                 CancellationToken cancellationToken) =>
                 TenantMembershipHttp.From(await service.ListRoleAssignmentHistoryAsync(
-                    membershipId, assignmentId, cancellationToken)))
+                    membershipId, assignmentId, new TenantMembershipPageRequest(page, pageSize), cancellationToken)))
             .WithName("ListTenantMembershipRoleAssignmentHistory");
 
         tenantGroup.MapPost("/{membershipId:guid}/role-assignments", async (
