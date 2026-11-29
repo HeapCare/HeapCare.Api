@@ -1381,6 +1381,8 @@ public sealed class TenantMembershipApiTests
             revokedHistory.Scopes.Select(value =>
                 new OrganizationScope(value.ScopeType, value.HospitalId, value.DepartmentId)));
 
+        var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+        tenantContext.SetTenant(tenantId);
         var reader = scope.ServiceProvider.GetRequiredService<ITenantMembershipReader>();
         var authorization = await reader.FindActiveMembershipAsync(
             tenantId, TestJwtTokenFactory.Issuer, targetSubject, CancellationToken.None);
