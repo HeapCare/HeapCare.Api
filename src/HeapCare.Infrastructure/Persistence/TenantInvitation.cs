@@ -43,6 +43,7 @@ public sealed class TenantInvitationRoleAssignment : TenantOwnedEntity
     public Guid InvitationId { get; set; }
     public TenantInvitation Invitation { get; set; } = null!;
     public Guid RoleId { get; set; }
+    public int PermissionsRevision { get; set; }
     public DateTimeOffset EffectiveFromUtc { get; set; }
     public DateTimeOffset? EffectiveUntilUtc { get; set; }
     public string Reason { get; set; } = string.Empty;
