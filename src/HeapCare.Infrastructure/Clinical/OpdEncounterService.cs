@@ -176,7 +176,7 @@ public sealed class OpdEncounterService(
     public async Task<OpdEncounterResult<OpdEncounterDto>> CloseAsync(
         Guid hospitalId, Guid encounterId, CancellationToken cancellationToken)
     {
-        var encounter = await FindManageableAsync(hospitalId, encounterId, cancellationToken);
+        var encounter = await FindAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Manage, cancellationToken);
         if (encounter is null)
             return OpdEncounterResult<OpdEncounterDto>.Failure("Encounter not found.", 404);
         if (encounter.Status != OpdEncounterStatuses.Signed)
@@ -185,7 +185,7 @@ public sealed class OpdEncounterService(
         encounter.Status = OpdEncounterStatuses.Closed;
         encounter.ClosedAtUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
-        return await GetAsync(hospitalId, encounterId, cancellationToken);
+        return await GetAuthorizedAsync(hospitalId, encounterId, OpdEncounterPermissions.Manage, cancellationToken);
     }
 
     public async Task<OpdEncounterResult<OpdEncounterDto>> CancelAsync(
