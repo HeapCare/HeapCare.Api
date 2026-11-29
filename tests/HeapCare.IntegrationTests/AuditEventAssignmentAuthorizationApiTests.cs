@@ -113,10 +113,20 @@ public sealed class AuditEventAssignmentAuthorizationApiTests
         db.Hospitals.AddRange(hospitalA, hospitalB);
 
         var now = DateTimeOffset.UtcNow;
-        db.AuditEvents.AddRange(
-            CreateAuditEvent(tenantId, "ScopeMigrationVisible", now),
-            CreateAuditEvent(otherTenantId, "OtherTenantOnlyAction", now));
+        db.AuditEvents.Add(CreateAuditEvent(tenantId, "ScopeMigrationVisible", now));
         await db.SaveChangesAsync();
+
+        // AuditEvent persistence validates TenantId against the current
+        // DbContext tenant. Seed the other tenant through its own validated
+        // tenant context instead of attempting a cross-tenant write.
+        using (var otherScope = _factory.Services.CreateScope())
+        {
+            otherScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(otherTenantId);
+            var otherDb = otherScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            otherDb.AuditEvents.Add(
+                CreateAuditEvent(otherTenantId, "OtherTenantOnlyAction", now));
+            await otherDb.SaveChangesAsync();
+        }
 
         return (hospitalA.Id, hospitalB.Id);
     }
