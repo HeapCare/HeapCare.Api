@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace HeapCare.Infrastructure.Memberships;
 
-public sealed class TenantMembershipAdministrationService(
+public sealed partial class TenantMembershipAdministrationService(
     HeapCareDbContext db,
     ITenantContext tenantContext,
     ITenantRoleAssignmentContext roleAssignmentContext) : ITenantMembershipAdministrationService
