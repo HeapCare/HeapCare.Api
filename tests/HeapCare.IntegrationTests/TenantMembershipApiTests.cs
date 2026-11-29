@@ -1316,6 +1316,20 @@ public sealed class TenantMembershipApiTests
             new[] { new MembershipScopeResponse(OrganizationScopeTypes.Hospital, hospitalB, null) },
             created.Scopes);
 
+        // The legacy single-role adapter must reject a role already held as
+        // an independent assignment rather than overwriting that assignment's scopes.
+        var legacyRoleUpdate = await adminClient.PutAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membership.Id:D}",
+            new
+            {
+                role = TenantRoles.ClinicalUser,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Conflict, legacyRoleUpdate.StatusCode);
+
         var listResponse = await adminClient.GetAsync(
             $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments");
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
