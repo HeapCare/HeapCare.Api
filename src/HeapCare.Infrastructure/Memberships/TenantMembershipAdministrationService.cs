@@ -804,7 +804,7 @@ public sealed partial class TenantMembershipAdministrationService(
                         previousAssignment.Status,
                         previousAssignment.EffectiveFromUtc,
                         previousAssignment.EffectiveUntilUtc,
-                        ToAssignmentScopes(previousAssignment.Scopes));
+                        ToAssignmentScopes(previousAssignment));
 
                     var revokedAt = DateTimeOffset.UtcNow;
                     previousAssignment.Status = MembershipRoleAssignmentStatuses.Revoked;
@@ -826,7 +826,7 @@ public sealed partial class TenantMembershipAdministrationService(
                             previousAssignment.Status,
                             previousAssignment.EffectiveFromUtc,
                             previousAssignment.EffectiveUntilUtc,
-                            ToAssignmentScopes(previousAssignment.Scopes)));
+                            ToAssignmentScopes(previousAssignment)));
 
                     // Release the partial unique active-assignment index before a
                     // replacement for this membership/role is inserted.
