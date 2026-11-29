@@ -260,23 +260,20 @@ public sealed class FacilityApiTests
                 Role = TenantRoles.HospitalAdmin,
                 IsActive = true
             };
-            membership.Scopes.AddRange(
-            [
-                new TenantMembershipScope
-                {
-                    TenantId = tenantId,
-                    MembershipId = membership.Id,
-                    ScopeType = OrganizationScopeTypes.Hospital,
-                    HospitalId = hospitalA
-                },
-                new TenantMembershipScope
-                {
-                    TenantId = tenantId,
-                    MembershipId = membership.Id,
-                    ScopeType = OrganizationScopeTypes.Hospital,
-                    HospitalId = hospitalB
-                }
-            ]);
+            membership.Scopes.Add(new TenantMembershipScope
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalA
+            });
+            membership.Scopes.Add(new TenantMembershipScope
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalB
+            });
 
             var roleIds = await db.TenantRoles
                 .Where(role => role.TenantId == tenantId)
