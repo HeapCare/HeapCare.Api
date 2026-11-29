@@ -14,6 +14,7 @@ public sealed class TenantContextMiddleware(RequestDelegate next)
         ITenantContext tenantContext,
         IOrganizationScopeContext organizationScopeContext,
         ITenantPermissionContext permissionContext,
+        ITenantRoleAssignmentContext roleAssignmentContext,
         ITenantMembershipReader membershipReader)
     {
         var isTenantScoped = context.GetEndpoint()?.Metadata
@@ -110,6 +111,10 @@ public sealed class TenantContextMiddleware(RequestDelegate next)
         tenantContext.SetTenant(tenantId);
         organizationScopeContext.SetMembership(membership.MembershipId, membership.Role, membership.Scopes);
         permissionContext.SetPermissions(permissions);
+        roleAssignmentContext.SetAssignments(
+            tenantId,
+            membership.MembershipId,
+            membership.RoleAssignments ?? Array.Empty<TenantRoleAssignmentAuthorization>());
 
         using (LogContext.PushProperty("TenantId", tenantId))
         using (LogContext.PushProperty("OrganizationScopeCount", membership.Scopes.Count))

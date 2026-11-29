@@ -63,7 +63,100 @@ public sealed class TenantMembershipReader(HeapCareDbContext db) : ITenantMember
             .Select(scope => new OrganizationScope(scope.ScopeType, scope.HospitalId, scope.DepartmentId))
             .ToArray();
 
-        return new TenantMembershipAuthorization(membership.Id, role.Code, scopes, permissions);
+        var roleAssignments = await LoadRoleAssignmentsAsync(
+            tenantId, membership.Id, DateTimeOffset.UtcNow, cancellationToken);
+
+        return new TenantMembershipAuthorization(
+            membership.Id, role.Code, scopes, permissions, roleAssignments);
+    }
+
+    private async Task<IReadOnlyList<TenantRoleAssignmentAuthorization>> LoadRoleAssignmentsAsync(
+        Guid tenantId,
+        Guid membershipId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var assignments = await db.MembershipRoleAssignments
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Include(value => value.Scopes)
+            .Where(value =>
+                value.TenantId == tenantId &&
+                value.MembershipId == membershipId &&
+                value.Status == MembershipRoleAssignmentStatuses.Active &&
+                value.EffectiveFromUtc <= now &&
+                (!value.EffectiveUntilUtc.HasValue || value.EffectiveUntilUtc > now))
+            .OrderBy(value => value.EffectiveFromUtc)
+            .ThenBy(value => value.Id)
+            .ToListAsync(cancellationToken);
+
+        if (assignments.Count == 0)
+            return Array.Empty<TenantRoleAssignmentAuthorization>();
+
+        var roleIds = assignments.Select(value => value.RoleId).Distinct().ToArray();
+        var roles = await db.TenantRoles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(value =>
+                value.TenantId == tenantId &&
+                roleIds.Contains(value.Id) &&
+                value.IsActive)
+            .Select(value => new { value.Id, value.Code, value.IsSystem })
+            .ToDictionaryAsync(value => value.Id, cancellationToken);
+
+        if (roles.Count == 0)
+            return Array.Empty<TenantRoleAssignmentAuthorization>();
+
+        var grants = await db.TenantRolePermissions
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(value => value.TenantId == tenantId && roleIds.Contains(value.RoleId))
+            .OrderBy(value => value.PermissionCode)
+            .Select(value => new { value.RoleId, value.PermissionCode })
+            .ToListAsync(cancellationToken);
+
+        var grantsByRoleId = grants
+            .GroupBy(value => value.RoleId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(value => value.PermissionCode).ToArray());
+
+        var result = new List<TenantRoleAssignmentAuthorization>(assignments.Count);
+        foreach (var assignment in assignments)
+        {
+            if (!roles.TryGetValue(assignment.RoleId, out var role) ||
+                !grantsByRoleId.TryGetValue(assignment.RoleId, out var rolePermissions) ||
+                rolePermissions.Length == 0 ||
+                rolePermissions.Any(permission => !IsValidPermissionForRole(permission, role.IsSystem)))
+            {
+                // An invalid or inactive role cannot contribute an assignment snapshot.
+                // The legacy membership authorization result remains unchanged in this
+                // compatibility increment; the new snapshot is informational only.
+                continue;
+            }
+
+            var assignmentScopes = assignment.Scopes
+                .OrderBy(scope => scope.ScopeType, StringComparer.Ordinal)
+                .ThenBy(scope => scope.HospitalId)
+                .ThenBy(scope => scope.DepartmentId)
+                .Select(scope => new OrganizationScope(
+                    scope.ScopeType, scope.HospitalId, scope.DepartmentId))
+                .ToArray();
+
+            result.Add(new TenantRoleAssignmentAuthorization(
+                tenantId,
+                membershipId,
+                assignment.Id,
+                role.Id,
+                role.Code,
+                assignment.Status,
+                assignment.EffectiveFromUtc,
+                assignment.EffectiveUntilUtc,
+                Array.AsReadOnly(assignmentScopes),
+                Array.AsReadOnly(rolePermissions)));
+        }
+
+        return Array.AsReadOnly(result.ToArray());
     }
 
     private static bool IsValidPermissionForRole(string permissionCode, bool isSystemRole)
