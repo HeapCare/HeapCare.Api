@@ -5,5 +5,8 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
-  <ItemGroup><ProjectReference Include="../../src/HeapCare.Application/HeapCare.Application.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/HeapCare.Application/HeapCare.Application.csproj" />
+    <ProjectReference Include="../../src/HeapCare.Infrastructure/HeapCare.Infrastructure.csproj" />
+  </ItemGroup>
 </Project>
