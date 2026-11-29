@@ -203,6 +203,6 @@ public interface ITenantMembershipAdministrationService
     Task<TenantMembershipResult<TenantRoleAssignmentDto>> UpdateRoleAssignmentScopesAsync(Guid membershipId, Guid assignmentId, TenantRoleAssignmentScopeUpdateInput input, CancellationToken cancellationToken);
     Task<TenantMembershipResult<TenantRoleAssignmentDto>> RevokeRoleAssignmentAsync(Guid membershipId, Guid assignmentId, string? reason, CancellationToken cancellationToken);
     Task<TenantMembershipResult<TenantRoleAssignmentDto>> ExpireRoleAssignmentAsync(Guid membershipId, Guid assignmentId, string? reason, CancellationToken cancellationToken);
-    Task<TenantMembershipResult<IReadOnlyList<TenantRoleAssignmentAuditDto>>> ListRoleAssignmentHistoryAsync(
-        Guid membershipId, Guid assignmentId, CancellationToken cancellationToken);
+    Task<TenantMembershipResult<TenantMembershipPage<TenantRoleAssignmentAuditDto>>> ListRoleAssignmentHistoryAsync(
+        Guid membershipId, Guid assignmentId, TenantMembershipPageRequest page, CancellationToken cancellationToken);
 }
