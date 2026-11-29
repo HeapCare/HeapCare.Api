@@ -286,6 +286,7 @@ public sealed class PatientIdentifierApiTests(FacilityApiFactory factory)
             TestJwtTokenFactory.Issuer,
             subject,
             CancellationToken.None);
+        var seededScopes = (scopes ?? [new OrganizationScope(OrganizationScopeTypes.Tenant)]).ToArray();
         var membership = new TenantMembership
         {
             TenantId = tenantId,
@@ -295,7 +296,7 @@ public sealed class PatientIdentifierApiTests(FacilityApiFactory factory)
             Role = role,
             IsActive = true
         };
-        foreach (var item in scopes ?? [new OrganizationScope(OrganizationScopeTypes.Tenant)])
+        foreach (var item in seededScopes)
         {
             membership.Scopes.Add(new TenantMembershipScope
             {
@@ -307,7 +308,33 @@ public sealed class PatientIdentifierApiTests(FacilityApiFactory factory)
             });
         }
 
+        var roleId = await db.TenantRoles
+            .Where(value => value.TenantId == tenantId && value.Code == role)
+            .Select(value => value.Id)
+            .SingleAsync();
+        var roleAssignment = new MembershipRoleAssignment
+        {
+            TenantId = tenantId,
+            MembershipId = membership.Id,
+            RoleId = roleId,
+            Status = MembershipRoleAssignmentStatuses.Active,
+            EffectiveFromUtc = DateTimeOffset.UtcNow,
+            Reason = "MRN integration test seed"
+        };
+        foreach (var item in seededScopes)
+        {
+            roleAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = roleAssignment.Id,
+                ScopeType = item.ScopeType,
+                HospitalId = item.HospitalId,
+                DepartmentId = item.DepartmentId
+            });
+        }
+
         db.TenantMemberships.Add(membership);
+        db.MembershipRoleAssignments.Add(roleAssignment);
         await db.SaveChangesAsync();
     }
 

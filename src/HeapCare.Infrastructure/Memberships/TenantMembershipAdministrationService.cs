@@ -133,8 +133,17 @@ public sealed class TenantMembershipAdministrationService(
             Role = TenantRoles.HospitalAdmin,
             IsActive = true
         };
+        var initialAdministratorRoleId = await db.TenantRoles
+            .Where(value => value.TenantId == tenantId && value.Code == TenantRoles.HospitalAdmin)
+            .Select(value => value.Id)
+            .SingleAsync(cancellationToken);
         AddScopes(membership, [new OrganizationScope(OrganizationScopeTypes.Tenant)]);
         db.TenantMemberships.Add(membership);
+        await AddRoleAssignmentAsync(
+            membership,
+            initialAdministratorRoleId,
+            [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            cancellationToken);
 
         try
         {
@@ -194,6 +203,11 @@ public sealed class TenantMembershipAdministrationService(
         };
         AddScopes(membership, resolution.Scopes);
         db.TenantMemberships.Add(membership);
+        await AddRoleAssignmentAsync(
+            membership,
+            roleValidation.RoleId!.Value,
+            resolution.Scopes,
+            cancellationToken);
 
         try
         {
@@ -239,11 +253,23 @@ public sealed class TenantMembershipAdministrationService(
         // Scope-only edits may retain an existing role whose full grants exceed
         // this administrator's delegated set. A role change is always validated
         // against the actor's current permission set.
-        if (!string.Equals(membership.Role, input.Role, StringComparison.Ordinal))
+        var roleChanged = !string.Equals(membership.Role, input.Role, StringComparison.Ordinal);
+        Guid targetRoleId;
+        if (roleChanged)
         {
             var roleValidation = await ValidateRoleAssignmentAsync(input.Role, tenantId, cancellationToken);
             if (roleValidation.Error is not null)
                 return Failure<TenantMembershipDto>(roleValidation.Error, roleValidation.StatusCode);
+            targetRoleId = roleValidation.RoleId!.Value;
+        }
+        else
+        {
+            targetRoleId = await db.TenantRoles
+                .Where(value => value.TenantId == tenantId && value.Code == membership.Role)
+                .Select(value => value.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (targetRoleId == Guid.Empty)
+                return Failure<TenantMembershipDto>("The membership's current role no longer exists.", 409);
         }
 
         var resolution = await ResolveScopesAsync(input.Scopes, cancellationToken);
@@ -268,6 +294,12 @@ public sealed class TenantMembershipAdministrationService(
                 409);
         }
 
+        await SynchronizeRoleAssignmentAsync(
+            membership,
+            targetRoleId,
+            roleChanged,
+            resolution.Scopes,
+            cancellationToken);
         membership.Role = input.Role!;
         var currentScopes = ToScopes(membership);
         var scopesChanged = !currentScopes.ToHashSet().SetEquals(resolution.Scopes);
@@ -526,7 +558,7 @@ public sealed class TenantMembershipAdministrationService(
                 403);
         }
 
-        return RoleAssignmentValidation.Success();
+        return RoleAssignmentValidation.Success(role.Id);
     }
 
     private bool TryGetTenantId(out Guid tenantId)
@@ -605,6 +637,135 @@ public sealed class TenantMembershipAdministrationService(
     private static bool IsTenantWideAdministrator(TenantMembership membership) =>
         membership.Role == TenantRoles.HospitalAdmin &&
         membership.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
+
+    private async Task AddRoleAssignmentAsync(
+        TenantMembership membership,
+        Guid roleId,
+        IReadOnlyList<OrganizationScope> scopes,
+        CancellationToken cancellationToken)
+    {
+        var assignment = new MembershipRoleAssignment
+        {
+            TenantId = membership.TenantId,
+            MembershipId = membership.Id,
+            RoleId = roleId,
+            Status = MembershipRoleAssignmentStatuses.Active,
+            EffectiveFromUtc = DateTimeOffset.UtcNow
+        };
+
+        if (organizationScopeContext.MembershipId is Guid actorMembershipId)
+        {
+            var actor = await db.TenantMemberships
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(value => value.TenantId == membership.TenantId &&
+                                value.Id == actorMembershipId)
+                .Select(value => new { value.Issuer, value.Subject })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (actor is not null)
+            {
+                assignment.AssignedByIssuer = actor.Issuer;
+                assignment.AssignedBySubject = actor.Subject;
+            }
+        }
+
+        foreach (var scope in scopes)
+        {
+            assignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = membership.TenantId,
+                RoleAssignmentId = assignment.Id,
+                ScopeType = scope.ScopeType,
+                HospitalId = scope.HospitalId,
+                DepartmentId = scope.DepartmentId
+            });
+        }
+
+        membership.RoleAssignments.Add(assignment);
+        db.MembershipRoleAssignments.Add(assignment);
+    }
+
+    private async Task SynchronizeRoleAssignmentAsync(
+        TenantMembership membership,
+        Guid targetRoleId,
+        bool roleChanged,
+        IReadOnlyList<OrganizationScope> scopes,
+        CancellationToken cancellationToken)
+    {
+        if (roleChanged)
+        {
+            var previousRoleId = await db.TenantRoles
+                .Where(value => value.TenantId == membership.TenantId &&
+                                value.Code == membership.Role)
+                .Select(value => value.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (previousRoleId != Guid.Empty)
+            {
+                var previousAssignment = await db.MembershipRoleAssignments
+                    .SingleOrDefaultAsync(value =>
+                        value.TenantId == membership.TenantId &&
+                        value.MembershipId == membership.Id &&
+                        value.RoleId == previousRoleId &&
+                        value.Status == MembershipRoleAssignmentStatuses.Active,
+                        cancellationToken);
+                if (previousAssignment is not null)
+                {
+                    var revokedAt = DateTimeOffset.UtcNow;
+                    previousAssignment.Status = MembershipRoleAssignmentStatuses.Revoked;
+                    previousAssignment.EffectiveUntilUtc =
+                        revokedAt > previousAssignment.EffectiveFromUtc
+                            ? revokedAt
+                            : previousAssignment.EffectiveFromUtc.AddTicks(1);
+                    // Release the partial unique active-assignment index before a
+                    // replacement for this membership/role is inserted.
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+            }
+        }
+
+        var targetAssignment = await db.MembershipRoleAssignments
+            .Include(value => value.Scopes)
+            .SingleOrDefaultAsync(value =>
+                value.TenantId == membership.TenantId &&
+                value.MembershipId == membership.Id &&
+                value.RoleId == targetRoleId &&
+                value.Status == MembershipRoleAssignmentStatuses.Active,
+                cancellationToken);
+
+        if (targetAssignment is null)
+        {
+            await AddRoleAssignmentAsync(membership, targetRoleId, scopes, cancellationToken);
+            return;
+        }
+
+        var existingScopes = targetAssignment.Scopes
+            .Select(value => new OrganizationScope(
+                value.ScopeType, value.HospitalId, value.DepartmentId))
+            .ToHashSet();
+        if (existingScopes.SetEquals(scopes))
+            return;
+
+        var previousScopes = targetAssignment.Scopes.ToArray();
+        db.MembershipRoleAssignmentScopes.RemoveRange(previousScopes);
+        await db.SaveChangesAsync(cancellationToken);
+
+        // Keep the removed child objects tracked as deleted. As with the legacy
+        // Membership.Scopes relationship, do not clear a required navigation
+        // before EF has issued the dependent deletes.
+        foreach (var scope in scopes)
+        {
+            db.MembershipRoleAssignmentScopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = membership.TenantId,
+                RoleAssignmentId = targetAssignment.Id,
+                ScopeType = scope.ScopeType,
+                HospitalId = scope.HospitalId,
+                DepartmentId = scope.DepartmentId
+            });
+        }
+        await db.SaveChangesAsync(cancellationToken);
+    }
 
     private static void AddScopes(
         TenantMembership membership,
@@ -703,10 +864,10 @@ public sealed class TenantMembershipAdministrationService(
         return result is not null and not DBNull;
     }
 
-    private sealed record RoleAssignmentValidation(string? Error, int StatusCode)
+    private sealed record RoleAssignmentValidation(Guid? RoleId, string? Error, int StatusCode)
     {
-        public static RoleAssignmentValidation Success() => new(null, 200);
-        public static RoleAssignmentValidation Failure(string error, int statusCode) => new(error, statusCode);
+        public static RoleAssignmentValidation Success(Guid roleId) => new(roleId, null, 200);
+        public static RoleAssignmentValidation Failure(string error, int statusCode) => new(null, error, statusCode);
     }
 
     private sealed record ScopeResolution(
