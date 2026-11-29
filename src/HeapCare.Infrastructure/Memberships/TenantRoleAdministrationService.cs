@@ -9,20 +9,19 @@ namespace HeapCare.Infrastructure.Memberships;
 public sealed class TenantRoleAdministrationService(
     HeapCareDbContext db,
     ITenantContext tenantContext,
-    IOrganizationScopeContext organizationScopeContext,
-    ITenantPermissionContext permissionContext) : ITenantRoleAdministrationService
+    ITenantRoleAssignmentContext roleAssignmentContext) : ITenantRoleAdministrationService
 {
     public Task<IReadOnlyList<TenantPermissionDefinition>> ListAssignablePermissionsAsync(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!CanManageMemberships())
+        if (!CanManageRoleDefinitions())
             return Task.FromResult<IReadOnlyList<TenantPermissionDefinition>>(Array.Empty<TenantPermissionDefinition>());
 
         IReadOnlyList<TenantPermissionDefinition> permissions = TenantPermissionCatalog.Definitions
             .Where(definition =>
                 definition.IsAssignable &&
-                permissionContext.HasPermission(definition.Code))
+                CanDelegatePermission(definition.Code))
             .OrderBy(definition => definition.Module, StringComparer.Ordinal)
             .ThenBy(definition => definition.Resource, StringComparer.Ordinal)
             .ThenBy(definition => definition.Action, StringComparer.Ordinal)
@@ -33,7 +32,7 @@ public sealed class TenantRoleAdministrationService(
 
     public async Task<IReadOnlyList<TenantRoleDto>> ListAsync(CancellationToken cancellationToken)
     {
-        if (!CanManageMemberships())
+        if (!CanManageRoleDefinitions())
             return Array.Empty<TenantRoleDto>();
 
         if (!TryGetTenantId(out var tenantId))
@@ -76,11 +75,10 @@ public sealed class TenantRoleAdministrationService(
             })
             .Where(value =>
                 value.Role.IsSystem
-                    ? permissionContext.HasPermission(TenantPermissions.MembershipRoleAssignSystem)
+                    ? CanDelegatePermission(TenantPermissions.MembershipRoleAssignSystem)
                     : value.Permissions.Count > 0 &&
-                      value.Permissions.All(permission =>
-                        TenantPermissionCatalog.IsAssignable(permission) &&
-                        permissionContext.HasPermission(permission)))
+                      value.Permissions.All(TenantPermissionCatalog.IsAssignable) &&
+                      CanDelegatePermissionSet(value.Permissions))
             .Select(value => ToDto(value.Role, value.Permissions))
             .ToArray();
     }
@@ -372,12 +370,25 @@ public sealed class TenantRoleAdministrationService(
         return result is not null and not DBNull;
     }
 
-    private bool CanManageMemberships() =>
-        organizationScopeContext.MembershipId.HasValue &&
-        permissionContext.HasPermission(TenantPermissions.MembershipManage);
-
     private bool CanManageRoleDefinitions() =>
-        CanManageMemberships() && organizationScopeContext.IsTenantWide;
+        roleAssignmentContext.CanAccessTenant(TenantPermissions.MembershipManage);
+
+    private bool CanDelegatePermission(string permissionCode) =>
+        CanDelegatePermissionSet([permissionCode]);
+
+    private bool CanDelegatePermissionSet(IReadOnlyCollection<string> permissionCodes)
+    {
+        if (permissionCodes.Count == 0)
+            return false;
+
+        var requiredPermissions = new[] { TenantPermissions.MembershipManage }
+            .Concat(permissionCodes)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        return roleAssignmentContext.GetAuthorizedScopes(requiredPermissions)
+            .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
+    }
 
     private bool TryGetTenantId(out Guid tenantId)
     {
@@ -416,9 +427,9 @@ public sealed class TenantRoleAdministrationService(
             return false;
         }
 
-        if (values.Any(value => !permissionContext.HasPermission(value)))
+        if (!CanDelegatePermissionSet(values))
         {
-            error = "A tenant administrator cannot delegate permissions they do not currently hold.";
+            error = "All delegated permissions and membership.manage must be held together on one tenant-scoped role assignment.";
             return false;
         }
 
