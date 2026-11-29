@@ -57,7 +57,7 @@ public sealed partial class FacilityService(
             return db.Wards;
 
         var hospitalIds = scopes
-            .Where(scope => scope.ScopeType is OrganizationScopeTypes.Hospital or OrganizationScopeTypes.Department)
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital)
             .Select(scope => scope.HospitalId!.Value)
             .Distinct()
             .ToArray();
@@ -81,7 +81,7 @@ public sealed partial class FacilityService(
             return db.Rooms;
 
         var hospitalIds = scopes
-            .Where(scope => scope.ScopeType is OrganizationScopeTypes.Hospital or OrganizationScopeTypes.Department)
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital)
             .Select(scope => scope.HospitalId!.Value)
             .Distinct()
             .ToArray();
@@ -107,7 +107,7 @@ public sealed partial class FacilityService(
             return db.Beds;
 
         var hospitalIds = scopes
-            .Where(scope => scope.ScopeType is OrganizationScopeTypes.Hospital or OrganizationScopeTypes.Department)
+            .Where(scope => scope.ScopeType == OrganizationScopeTypes.Hospital)
             .Select(scope => scope.HospitalId!.Value)
             .Distinct()
             .ToArray();
