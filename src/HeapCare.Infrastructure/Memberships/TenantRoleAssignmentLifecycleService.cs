@@ -100,6 +100,8 @@ public sealed partial class TenantMembershipAdministrationService
             input.RoleCode, tenantId, scopeResolution.Scopes, cancellationToken);
         if (roleValidation.Error is not null)
             return Failure<TenantRoleAssignmentDto>(roleValidation.Error, roleValidation.StatusCode);
+        if (!roleValidation.RoleId.HasValue)
+            return Failure<TenantRoleAssignmentDto>("The requested tenant role is unavailable.", 409);
 
         var effectiveFrom = input.EffectiveFromUtc?.ToUniversalTime() ?? DateTimeOffset.UtcNow;
         var effectiveUntil = input.EffectiveUntilUtc?.ToUniversalTime();
