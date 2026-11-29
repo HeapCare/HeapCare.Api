@@ -152,6 +152,28 @@ public sealed record TenantMembershipResult<T>(T? Value, string? Error, int Stat
     public static TenantMembershipResult<T> Failure(string error, int statusCode) => new(default, error, statusCode);
 }
 
+
+public sealed record TenantRoleAssignmentCreateInput(
+    string? RoleCode,
+    IReadOnlyList<TenantMembershipScopeInput>? Scopes,
+    DateTimeOffset? EffectiveFromUtc,
+    DateTimeOffset? EffectiveUntilUtc,
+    string? Reason);
+
+public sealed record TenantRoleAssignmentScopeUpdateInput(
+    IReadOnlyList<TenantMembershipScopeInput>? Scopes,
+    string? Reason);
+
+public sealed record TenantRoleAssignmentDto(
+    Guid Id,
+    Guid RoleId,
+    string RoleCode,
+    string Status,
+    DateTimeOffset EffectiveFromUtc,
+    DateTimeOffset? EffectiveUntilUtc,
+    IReadOnlyList<OrganizationScope> Scopes,
+    string? Reason);
+
 public interface ITenantMembershipAdministrationService
 {
     Task<TenantMembershipPage<TenantMembershipDto>> ListAsync(TenantMembershipPageRequest page, CancellationToken cancellationToken);
@@ -159,4 +181,9 @@ public interface ITenantMembershipAdministrationService
     Task<TenantMembershipResult<TenantMembershipDto>> CreateAsync(TenantMembershipInput input, string configuredIssuer, CancellationToken cancellationToken);
     Task<TenantMembershipResult<TenantMembershipDto>> UpdateAsync(Guid membershipId, TenantMembershipUpdateInput input, CancellationToken cancellationToken);
     Task<TenantMembershipResult<TenantMembershipDto>> SetActiveAsync(Guid membershipId, bool isActive, CancellationToken cancellationToken);
+    Task<TenantMembershipResult<IReadOnlyList<TenantRoleAssignmentDto>>> ListRoleAssignmentsAsync(Guid membershipId, CancellationToken cancellationToken);
+    Task<TenantMembershipResult<TenantRoleAssignmentDto>> CreateRoleAssignmentAsync(Guid membershipId, TenantRoleAssignmentCreateInput input, CancellationToken cancellationToken);
+    Task<TenantMembershipResult<TenantRoleAssignmentDto>> UpdateRoleAssignmentScopesAsync(Guid membershipId, Guid assignmentId, TenantRoleAssignmentScopeUpdateInput input, CancellationToken cancellationToken);
+    Task<TenantMembershipResult<TenantRoleAssignmentDto>> RevokeRoleAssignmentAsync(Guid membershipId, Guid assignmentId, string? reason, CancellationToken cancellationToken);
+    Task<TenantMembershipResult<TenantRoleAssignmentDto>> ExpireRoleAssignmentAsync(Guid membershipId, Guid assignmentId, string? reason, CancellationToken cancellationToken);
 }
