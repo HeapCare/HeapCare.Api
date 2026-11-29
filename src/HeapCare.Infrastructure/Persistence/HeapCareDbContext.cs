@@ -29,6 +29,7 @@ public sealed class HeapCareDbContext(
     public DbSet<TenantInvitation> TenantInvitations => Set<TenantInvitation>();
     public DbSet<TenantInvitationRoleAssignment> TenantInvitationRoleAssignments => Set<TenantInvitationRoleAssignment>();
     public DbSet<TenantInvitationRoleAssignmentScope> TenantInvitationRoleAssignmentScopes => Set<TenantInvitationRoleAssignmentScope>();
+    public DbSet<TenantInvitationAudit> TenantInvitationAudits => Set<TenantInvitationAudit>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<HospitalPatientRegistration> HospitalPatientRegistrations => Set<HospitalPatientRegistration>();
@@ -90,9 +91,14 @@ public sealed class HeapCareDbContext(
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantInvitation>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantInvitationAudit>().HasOne<TenantInvitation>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.InvitationId })
+            .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantInvitationRoleAssignment>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantInvitationRoleAssignmentScope>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantInvitationAudit>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantMembershipScope>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
