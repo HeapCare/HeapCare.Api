@@ -11,7 +11,7 @@ public sealed partial class FacilityService
         PageRequest page,
         CancellationToken ct)
     {
-        var query = ScopedWards()
+        var query = ScopedWards(TenantPermissions.FacilityRead)
             .AsNoTracking()
             .Where(ward => ward.DepartmentId == departmentId);
 
@@ -32,7 +32,7 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        var ward = await ScopedWards()
+        var ward = await ScopedWards(TenantPermissions.FacilityRead)
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 ward => ward.DepartmentId == departmentId && ward.Id == id,
@@ -48,14 +48,14 @@ public sealed partial class FacilityService
         NamedInput input,
         CancellationToken ct)
     {
-        if (!await ScopedDepartments().AnyAsync(department => department.Id == departmentId, ct))
+        if (!await ScopedDepartments(TenantPermissions.FacilityWrite).AnyAsync(department => department.Id == departmentId, ct))
             return NotFound<WardDto>();
 
         var name = NormalizeText(input.Name);
         if (string.IsNullOrWhiteSpace(name) || name.Length > 200)
             return ValidationFailure<WardDto>("name", "required, max 200 chars");
 
-        if (await ScopedWards().AnyAsync(
+        if (await ScopedWards(TenantPermissions.FacilityWrite).AnyAsync(
                 ward => ward.DepartmentId == departmentId && ward.Name == name,
                 ct))
         {
@@ -92,7 +92,7 @@ public sealed partial class FacilityService
         NamedInput input,
         CancellationToken ct)
     {
-        var ward = await ScopedWards().FirstOrDefaultAsync(
+        var ward = await ScopedWards(TenantPermissions.FacilityWrite).FirstOrDefaultAsync(
             ward => ward.DepartmentId == departmentId && ward.Id == id,
             ct);
 
@@ -103,7 +103,7 @@ public sealed partial class FacilityService
         if (string.IsNullOrWhiteSpace(name) || name.Length > 200)
             return ValidationFailure<WardDto>("name", "required, max 200 chars");
 
-        if (await ScopedWards().AnyAsync(
+        if (await ScopedWards(TenantPermissions.FacilityWrite).AnyAsync(
                 candidate => candidate.DepartmentId == departmentId &&
                     candidate.Id != id &&
                     candidate.Name == name,
@@ -134,7 +134,7 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        var ward = await ScopedWards().FirstOrDefaultAsync(
+        var ward = await ScopedWards(TenantPermissions.FacilityDelete).FirstOrDefaultAsync(
             ward => ward.DepartmentId == departmentId && ward.Id == id,
             ct);
 
