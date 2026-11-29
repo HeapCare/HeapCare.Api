@@ -623,7 +623,8 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                     value.MembershipId == membership.Id &&
                     value.Status == MembershipRoleAssignmentStatuses.Active);
             setupDb.MembershipRoleAssignmentScopes.RemoveRange(assignment.Scopes.ToArray());
-            assignment.Scopes.Add(new MembershipRoleAssignmentScope
+            await setupDb.SaveChangesAsync();
+            setupDb.MembershipRoleAssignmentScopes.Add(new MembershipRoleAssignmentScope
             {
                 TenantId = tenantId,
                 RoleAssignmentId = assignment.Id,
