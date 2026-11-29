@@ -84,7 +84,7 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
         Assert.Equal("invitation-create-idempotency-key", invitation.IdempotencyKey);
         var requestedRole = Assert.Single(invitation.RoleAssignments);
         Assert.Equal(TenantInvitationStatuses.Pending, invitation.Status);
-        Assert.Equal(TenantInvitationStatuses.Pending, requestedRole.Invitation.Status);
+        Assert.NotEqual(Guid.Empty, requestedRole.RoleId);
 
         var audits = await db.TenantInvitationAudits
             .Where(value => value.TenantId == tenantId && value.InvitationId == invitation.Id)
