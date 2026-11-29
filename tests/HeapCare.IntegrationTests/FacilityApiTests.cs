@@ -241,6 +241,26 @@ public sealed class FacilityApiTests
             var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
             tenantContext.SetTenant(tenantId);
             var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var departmentB = Guid.NewGuid();
+            var siblingDepartmentB = Guid.NewGuid();
+            db.Departments.AddRange(
+                new Department
+                {
+                    Id = departmentB,
+                    TenantId = tenantId,
+                    HospitalId = hospitalB,
+                    Name = "Authorized department",
+                    Code = "AUTH-DEPT"
+                },
+                new Department
+                {
+                    Id = siblingDepartmentB,
+                    TenantId = tenantId,
+                    HospitalId = hospitalB,
+                    Name = "Sibling department",
+                    Code = "SIBLING-DEPT"
+                });
+            await db.SaveChangesAsync();
 
             var identity = await UserIdentityResolver.ResolveAsync(
                 db,
@@ -309,8 +329,9 @@ public sealed class FacilityApiTests
             {
                 TenantId = tenantId,
                 RoleAssignmentId = managerAssignment.Id,
-                ScopeType = OrganizationScopeTypes.Hospital,
-                HospitalId = hospitalB
+                ScopeType = OrganizationScopeTypes.Department,
+                HospitalId = hospitalB,
+                DepartmentId = departmentB
             });
 
             db.TenantMemberships.Add(membership);
@@ -336,13 +357,31 @@ public sealed class FacilityApiTests
             new { name = "Forbidden Department", code = "FORBIDDEN" });
         Assert.Equal(HttpStatusCode.NotFound, deniedDepartment.StatusCode);
 
-        // FacilityManager grants facility.write only at Hospital B.
-        var allowedDepartment = await client.PostAsJsonAsync(
+        // A Department-scoped FacilityManager cannot create a new Department
+        // at Hospital B; it can only manage descendants of its assigned Department.
+        var deniedSiblingDepartment = await client.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalB:D}/departments",
-            new { name = "Authorized Department", code = "AUTHORIZED" });
-        _ = await AssertCreatedAsync(
-            allowedDepartment,
+            new { name = "Forbidden New Department", code = "FORBIDDEN-NEW" });
+        Assert.Equal(HttpStatusCode.NotFound, deniedSiblingDepartment.StatusCode);
+
+        var visibleDepartments = await client.GetFromJsonAsync<JsonElement>(
             $"/api/v1/hospitals/{hospitalB:D}/departments");
+        Assert.Equal(1, visibleDepartments.GetProperty("totalCount").GetInt32());
+        Assert.Equal(
+            departmentB,
+            visibleDepartments.GetProperty("items")[0].GetProperty("id").GetGuid());
+
+        var allowedWard = await client.PostAsJsonAsync(
+            $"/api/v1/departments/{departmentB:D}/wards",
+            new { name = "Authorized Ward" });
+        _ = await AssertCreatedAsync(
+            allowedWard,
+            $"/api/v1/departments/{departmentB:D}/wards");
+
+        var deniedSiblingWard = await client.PostAsJsonAsync(
+            $"/api/v1/departments/{siblingDepartmentB:D}/wards",
+            new { name = "Forbidden Ward" });
+        Assert.Equal(HttpStatusCode.NotFound, deniedSiblingWard.StatusCode);
 
         // Neither assignment has Tenant scope, so a hospital-scoped write cannot
         // be borrowed to create a tenant-level hospital.
