@@ -724,20 +724,12 @@ public sealed partial class TenantMembershipAdministrationService(
             EffectiveFromUtc = DateTimeOffset.UtcNow
         };
 
-        if (roleAssignmentContext.MembershipId is Guid actorMembershipId)
+        var actor = await GetCurrentAssignmentAuditActorAsync(
+            membership.TenantId, cancellationToken);
+        if (actor is not null)
         {
-            var actor = await db.TenantMemberships
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(value => value.TenantId == membership.TenantId &&
-                                value.Id == actorMembershipId)
-                .Select(value => new { value.Issuer, value.Subject })
-                .SingleOrDefaultAsync(cancellationToken);
-            if (actor is not null)
-            {
-                assignment.AssignedByIssuer = actor.Issuer;
-                assignment.AssignedBySubject = actor.Subject;
-            }
+            assignment.AssignedByIssuer = actor.Issuer;
+            assignment.AssignedBySubject = actor.Subject;
         }
 
         foreach (var scope in scopes)
@@ -751,6 +743,28 @@ public sealed partial class TenantMembershipAdministrationService(
                 DepartmentId = scope.DepartmentId
             });
         }
+
+        var roleCode = await db.TenantRoles
+            .Where(value => value.TenantId == membership.TenantId && value.Id == roleId)
+            .Select(value => value.Code)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (roleCode is null)
+            throw new InvalidOperationException("A tenant role is required to audit a role assignment.");
+
+        AddAssignmentHistory(
+            membership.TenantId,
+            membership.Id,
+            assignment.Id,
+            "Created",
+            actor,
+            "Role assigned during tenant membership provisioning.",
+            previousState: null,
+            CreateAssignmentSnapshot(
+                roleCode,
+                assignment.Status,
+                assignment.EffectiveFromUtc,
+                assignment.EffectiveUntilUtc,
+                scopes));
 
         membership.RoleAssignments.Add(assignment);
         db.MembershipRoleAssignments.Add(assignment);
@@ -774,6 +788,7 @@ public sealed partial class TenantMembershipAdministrationService(
             if (previousRoleId != Guid.Empty)
             {
                 var previousAssignment = await db.MembershipRoleAssignments
+                    .Include(value => value.Scopes)
                     .SingleOrDefaultAsync(value =>
                         value.TenantId == membership.TenantId &&
                         value.MembershipId == membership.Id &&
@@ -782,12 +797,37 @@ public sealed partial class TenantMembershipAdministrationService(
                         cancellationToken);
                 if (previousAssignment is not null)
                 {
+                    var actor = await GetCurrentAssignmentAuditActorAsync(
+                        membership.TenantId, cancellationToken);
+                    var previousState = CreateAssignmentSnapshot(
+                        membership.Role,
+                        previousAssignment.Status,
+                        previousAssignment.EffectiveFromUtc,
+                        previousAssignment.EffectiveUntilUtc,
+                        ToAssignmentScopes(previousAssignment.Scopes));
+
                     var revokedAt = DateTimeOffset.UtcNow;
                     previousAssignment.Status = MembershipRoleAssignmentStatuses.Revoked;
                     previousAssignment.EffectiveUntilUtc =
                         revokedAt > previousAssignment.EffectiveFromUtc
                             ? revokedAt
                             : previousAssignment.EffectiveFromUtc.AddTicks(1);
+
+                    AddAssignmentHistory(
+                        membership.TenantId,
+                        membership.Id,
+                        previousAssignment.Id,
+                        "LegacyRoleReplaced",
+                        actor,
+                        "Legacy membership update replaced this role assignment.",
+                        previousState,
+                        CreateAssignmentSnapshot(
+                            membership.Role,
+                            previousAssignment.Status,
+                            previousAssignment.EffectiveFromUtc,
+                            previousAssignment.EffectiveUntilUtc,
+                            ToAssignmentScopes(previousAssignment.Scopes)));
+
                     // Release the partial unique active-assignment index before a
                     // replacement for this membership/role is inserted.
                     await db.SaveChangesAsync(cancellationToken);
@@ -817,6 +857,18 @@ public sealed partial class TenantMembershipAdministrationService(
         if (existingScopes.SetEquals(scopes))
             return;
 
+        var roleCode = await db.TenantRoles
+            .Where(value => value.TenantId == membership.TenantId && value.Id == targetRoleId)
+            .Select(value => value.Code)
+            .SingleAsync(cancellationToken);
+        var previousAssignmentScopes = ToAssignmentScopes(targetAssignment);
+        var previousAssignmentState = CreateAssignmentSnapshot(
+            roleCode,
+            targetAssignment.Status,
+            targetAssignment.EffectiveFromUtc,
+            targetAssignment.EffectiveUntilUtc,
+            previousAssignmentScopes);
+
         var previousScopes = targetAssignment.Scopes.ToArray();
         db.MembershipRoleAssignmentScopes.RemoveRange(previousScopes);
         await db.SaveChangesAsync(cancellationToken);
@@ -835,6 +887,22 @@ public sealed partial class TenantMembershipAdministrationService(
                 DepartmentId = scope.DepartmentId
             });
         }
+
+        AddAssignmentHistory(
+            membership.TenantId,
+            membership.Id,
+            targetAssignment.Id,
+            "LegacyScopesUpdated",
+            await GetCurrentAssignmentAuditActorAsync(membership.TenantId, cancellationToken),
+            "Legacy membership update replaced this role assignment scope set.",
+            previousAssignmentState,
+            CreateAssignmentSnapshot(
+                roleCode,
+                targetAssignment.Status,
+                targetAssignment.EffectiveFromUtc,
+                targetAssignment.EffectiveUntilUtc,
+                scopes));
+
         await db.SaveChangesAsync(cancellationToken);
     }
 
