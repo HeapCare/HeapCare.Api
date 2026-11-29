@@ -48,6 +48,14 @@ public static class DependencyInjection
         services.AddScoped<IPlatformOperatorBootstrapService, PlatformOperatorBootstrapService>();
         services.AddScoped<ITenantRegistryService, TenantRegistryService>();
         services.AddScoped<ITenantMembershipAdministrationService, TenantMembershipAdministrationService>();
+        services.AddScoped<ITenantInvitationService, TenantInvitationService>();
+        services.AddOptions<TenantInvitationOptions>()
+            .Bind(configuration.GetSection(TenantInvitationOptions.SectionName))
+            .Validate(options => options.DefaultExpiryDays > 0 &&
+                             options.MaximumExpiryDays >= options.DefaultExpiryDays &&
+                             options.MaximumExpiryDays <= 30,
+                "Tenant invitation expiry settings must be positive and no greater than 30 days.")
+            .ValidateOnStart();
         services.AddOptions<KeycloakAdminOptions>()
             .Bind(configuration.GetSection(KeycloakAdminOptions.SectionName))
             .Configure(options =>
