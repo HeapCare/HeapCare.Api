@@ -253,8 +253,9 @@ public sealed class HeapCareDbContext(
             if (entry.State == EntityState.Added &&
                 (string.IsNullOrWhiteSpace(entry.Entity.Action) ||
                  string.IsNullOrWhiteSpace(entry.Entity.NewStatus) ||
-                 string.IsNullOrWhiteSpace(entry.Entity.Reason)))
-                throw new InvalidOperationException("An invitation audit requires an action, status and reason.");
+                 string.IsNullOrWhiteSpace(entry.Entity.Reason) ||
+                 (entry.Entity.ActorIssuer is null) != (entry.Entity.ActorSubject is null)))
+                throw new InvalidOperationException("An invitation audit requires an action, status, reason and a complete optional actor identity.");
             if (entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new InvalidOperationException("Invitation history is append-only.");
         }
