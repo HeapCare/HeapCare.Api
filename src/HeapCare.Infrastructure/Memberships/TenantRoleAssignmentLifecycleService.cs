@@ -156,10 +156,25 @@ public sealed partial class TenantMembershipAdministrationService
             });
         }
 
+        var roleCode = input.RoleCode!.Trim();
+        AddAssignmentHistory(
+            tenantId,
+            membershipId,
+            assignment.Id,
+            "Created",
+            new AssignmentAuditActor(actor.Issuer, actor.Subject),
+            reason,
+            previousState: null,
+            CreateAssignmentSnapshot(
+                roleCode,
+                assignment.Status,
+                assignment.EffectiveFromUtc,
+                assignment.EffectiveUntilUtc,
+                scopeResolution.Scopes));
+
         db.MembershipRoleAssignments.Add(assignment);
         await db.SaveChangesAsync(cancellationToken);
 
-        var roleCode = input.RoleCode!.Trim();
         return TenantMembershipResult<TenantRoleAssignmentDto>.Success(
             ToRoleAssignmentDto(assignment, roleCode));
     }
@@ -226,6 +241,16 @@ public sealed partial class TenantMembershipAdministrationService
             return Failure<TenantRoleAssignmentDto>(roleValidation.Error, roleValidation.StatusCode);
 
         var oldScopes = ToAssignmentScopes(assignment);
+        var previousState = CreateAssignmentSnapshot(
+            roleCode,
+            assignment.Status,
+            assignment.EffectiveFromUtc,
+            assignment.EffectiveUntilUtc,
+            oldScopes);
+        var actor = await GetCurrentAssignmentAuditActorAsync(tenantId, cancellationToken);
+        if (actor is null)
+            return Failure<TenantRoleAssignmentDto>("The acting membership is no longer active.", 403);
+
         if (!oldScopes.ToHashSet().SetEquals(scopeResolution.Scopes))
         {
             var previousScopes = assignment.Scopes.ToArray();
@@ -248,6 +273,20 @@ public sealed partial class TenantMembershipAdministrationService
         }
 
         assignment.Reason = reason;
+        AddAssignmentHistory(
+            tenantId,
+            membershipId,
+            assignment.Id,
+            "ScopesUpdated",
+            actor,
+            reason,
+            previousState,
+            CreateAssignmentSnapshot(
+                roleCode,
+                assignment.Status,
+                assignment.EffectiveFromUtc,
+                assignment.EffectiveUntilUtc,
+                scopeResolution.Scopes));
         await db.SaveChangesAsync(cancellationToken);
 
         return TenantMembershipResult<TenantRoleAssignmentDto>.Success(
@@ -341,6 +380,17 @@ public sealed partial class TenantMembershipAdministrationService
                 "The last effective tenant-wide HospitalAdmin assignment cannot be revoked or expired.", 409);
         }
 
+        var actor = await GetCurrentAssignmentAuditActorAsync(tenantId, cancellationToken);
+        if (actor is null)
+            return Failure<TenantRoleAssignmentDto>("The acting membership is no longer active.", 403);
+
+        var previousState = CreateAssignmentSnapshot(
+            role.Code,
+            assignment.Status,
+            assignment.EffectiveFromUtc,
+            assignment.EffectiveUntilUtc,
+            ToAssignmentScopes(assignment));
+
         assignment.Status = targetStatus;
         assignment.Reason = reason;
         if (targetStatus == MembershipRoleAssignmentStatuses.Revoked)
@@ -351,6 +401,21 @@ public sealed partial class TenantMembershipAdministrationService
             if (!assignment.EffectiveUntilUtc.HasValue || assignment.EffectiveUntilUtc.Value > revokedAt)
                 assignment.EffectiveUntilUtc = revokedAt;
         }
+
+        AddAssignmentHistory(
+            tenantId,
+            membershipId,
+            assignment.Id,
+            targetStatus,
+            actor,
+            reason,
+            previousState,
+            CreateAssignmentSnapshot(
+                role.Code,
+                assignment.Status,
+                assignment.EffectiveFromUtc,
+                assignment.EffectiveUntilUtc,
+                ToAssignmentScopes(assignment)));
 
         await db.SaveChangesAsync(cancellationToken);
         return TenantMembershipResult<TenantRoleAssignmentDto>.Success(
