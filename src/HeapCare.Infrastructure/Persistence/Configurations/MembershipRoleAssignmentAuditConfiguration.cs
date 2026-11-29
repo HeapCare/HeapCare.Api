@@ -39,6 +39,8 @@ public sealed class MembershipRoleAssignmentAuditConfiguration
             .HasPrincipalKey(x => new { x.TenantId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasIndex(x => new { x.TenantId, x.MembershipId });
+
         builder.HasIndex(x => new { x.TenantId, x.RoleAssignmentId, x.CreatedAtUtc, x.Id })
             .HasDatabaseName("IX_mraa_tenant_assignment_created");
         builder.HasIndex(x => new { x.TenantId, x.ActorIssuer, x.ActorSubject, x.CreatedAtUtc })
