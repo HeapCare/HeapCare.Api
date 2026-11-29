@@ -77,9 +77,8 @@ public sealed class TenantRoleAdministrationService(
                 value.Role.IsSystem
                     ? CanDelegatePermission(TenantPermissions.MembershipRoleAssignSystem)
                     : value.Permissions.Count > 0 &&
-                      value.Permissions.All(permission =>
-                        TenantPermissionCatalog.IsAssignable(permission) &&
-                        CanDelegatePermission(permission)))
+                      value.Permissions.All(TenantPermissionCatalog.IsAssignable) &&
+                      CanDelegatePermissionSet(value.Permissions))
             .Select(value => ToDto(value.Role, value.Permissions))
             .ToArray();
     }
