@@ -6,6 +6,7 @@ using HeapCare.Api.Security;
 using HeapCare.Application;
 using HeapCare.Infrastructure;
 using HeapCare.Infrastructure.Persistence;
+using HeapCare.Infrastructure.Identity;
 using HeapCare.Observability.Extensions;
 using HeapCare.Observability.AspNetCore.Extensions;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -24,6 +25,20 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddOpenApi();
 builder.Services.AddApplication();
 DatabaseConnectionSecurity.Validate(builder.Configuration, builder.Environment);
+
+var keycloakAdmin = builder.Configuration.GetSection(KeycloakAdminOptions.SectionName);
+if (keycloakAdmin.GetValue<bool>(nameof(KeycloakAdminOptions.Enabled)))
+{
+    var adminBaseUrl = keycloakAdmin[nameof(KeycloakAdminOptions.BaseUrl)];
+    if (!Uri.TryCreate(adminBaseUrl, UriKind.Absolute, out var adminUri))
+        throw new InvalidOperationException("IdentityProvider:Keycloak:BaseUrl must be an absolute URL when provider administration is enabled.");
+    if (!builder.Environment.IsDevelopment() && adminUri.Scheme != Uri.UriSchemeHttps)
+        throw new InvalidOperationException("Keycloak administration must use HTTPS outside Development.");
+    if (string.IsNullOrWhiteSpace(keycloakAdmin[nameof(KeycloakAdminOptions.AdminUsername)]) ||
+        string.IsNullOrWhiteSpace(keycloakAdmin[nameof(KeycloakAdminOptions.AdminPassword)]))
+        throw new InvalidOperationException("Keycloak administration credentials must be configured through protected environment settings.");
+}
+
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHeapCareSecurity(builder.Configuration, builder.Environment);
 builder.Services.AddHeapCareRateLimiting(builder.Configuration);
@@ -107,6 +122,7 @@ app.MapPlatformEndpoints();
 app.MapAuditEndpoints();
 app.MapPlatformBootstrapEndpoints(app.Environment);
 app.MapPlatformTenantEndpoints();
+app.MapIdentityProviderEndpoints();
 app.MapTenantMembershipEndpoints();
 app.MapTenantRoleEndpoints();
 app.MapUserContextEndpoints();
