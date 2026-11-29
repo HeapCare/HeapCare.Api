@@ -8,7 +8,7 @@ namespace HeapCare.Infrastructure.Appointments;
 
 public sealed class AppointmentQueueService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope,
+    ITenantRoleAssignmentContext roleAssignmentContext,
     IAppointmentSchedulingService scheduling) : IAppointmentQueueService
 {
     public async Task<AppointmentResult<AppointmentDto>> RescheduleAsync(
@@ -16,7 +16,7 @@ public sealed class AppointmentQueueService(
     {
         var candidate = await db.Appointments.AsNoTracking().FirstOrDefaultAsync(
             x => x.Id == appointmentId && x.HospitalId == hospitalId, cancellationToken);
-        if (candidate is null || !organizationScope.CanManageDepartment(hospitalId, candidate.DepartmentId))
+        if (candidate is null || !roleAssignmentContext.CanManageDepartment(AppointmentPermissions.AppointmentManage, hospitalId, candidate.DepartmentId))
             return AppointmentResult<AppointmentDto>.Failure("Appointment not found.", 404);
 
         var tenantId = db.CurrentTenantId
@@ -28,7 +28,7 @@ public sealed class AppointmentQueueService(
 
         var current = await db.Appointments.FirstOrDefaultAsync(
             x => x.Id == appointmentId && x.HospitalId == hospitalId, cancellationToken);
-        if (current is null || !organizationScope.CanManageDepartment(hospitalId, current.DepartmentId))
+        if (current is null || !roleAssignmentContext.CanManageDepartment(AppointmentPermissions.AppointmentManage, hospitalId, current.DepartmentId))
             return AppointmentResult<AppointmentDto>.Failure("Appointment not found.", 404);
         if (current.Status != AppointmentStatuses.Booked)
             return AppointmentResult<AppointmentDto>.Failure("Only booked appointments can be rescheduled.", 409);
@@ -54,7 +54,7 @@ public sealed class AppointmentQueueService(
     {
         var candidate = await db.Appointments.AsNoTracking().FirstOrDefaultAsync(
             x => x.Id == appointmentId && x.HospitalId == hospitalId, cancellationToken);
-        if (candidate is null || !organizationScope.CanManageDepartment(hospitalId, candidate.DepartmentId))
+        if (candidate is null || !roleAssignmentContext.CanManageDepartment(QueuePermissions.Manage, hospitalId, candidate.DepartmentId))
             return AppointmentResult<QueueEntryDto>.Failure("Appointment not found.", 404);
 
         var tenantId = db.CurrentTenantId
@@ -69,7 +69,7 @@ public sealed class AppointmentQueueService(
         // while this request waited for the lock.
         var appointment = await db.Appointments.FirstOrDefaultAsync(
             x => x.Id == appointmentId && x.HospitalId == hospitalId, cancellationToken);
-        if (appointment is null || !organizationScope.CanManageDepartment(hospitalId, appointment.DepartmentId))
+        if (appointment is null || !roleAssignmentContext.CanManageDepartment(QueuePermissions.Manage, hospitalId, appointment.DepartmentId))
             return AppointmentResult<QueueEntryDto>.Failure("Appointment not found.", 404);
 
         var existing = await db.QueueEntries.FirstOrDefaultAsync(
@@ -98,7 +98,7 @@ public sealed class AppointmentQueueService(
         Guid hospitalId, WalkInCreateInput input, CancellationToken cancellationToken)
     {
         if (input.PatientId == Guid.Empty || input.DepartmentId == Guid.Empty ||
-            !organizationScope.CanManageDepartment(hospitalId, input.DepartmentId))
+            !roleAssignmentContext.CanManageDepartment(QueuePermissions.Manage, hospitalId, input.DepartmentId))
             return AppointmentResult<QueueEntryDto>.Failure("Hospital or department not found.", 404);
         if (string.IsNullOrWhiteSpace(input.TimeZoneId) || input.TimeZoneId.Length > 100)
             return AppointmentResult<QueueEntryDto>.Failure("A valid hospital time zone is required.", 400);
@@ -122,7 +122,7 @@ public sealed class AppointmentQueueService(
         Guid hospitalId, Guid departmentId, DateOnly date, int page, int pageSize,
         CancellationToken cancellationToken)
     {
-        if (!organizationScope.CanManageDepartment(hospitalId, departmentId))
+        if (!roleAssignmentContext.CanAccessDepartment(QueuePermissions.Read, hospitalId, departmentId))
             return AppointmentResult<QueuePage>.Failure("Queue not found.", 404);
         page = Math.Max(1, Math.Min(page, 2_000_000));
         pageSize = pageSize < 1 ? 25 : Math.Min(pageSize, 100);
@@ -143,7 +143,7 @@ public sealed class AppointmentQueueService(
     {
         var entry = await db.QueueEntries.FirstOrDefaultAsync(
             x => x.Id == queueEntryId && x.HospitalId == hospitalId, cancellationToken);
-        if (entry is null || !organizationScope.CanManageDepartment(hospitalId, entry.DepartmentId))
+        if (entry is null || !roleAssignmentContext.CanManageDepartment(QueuePermissions.Manage, hospitalId, entry.DepartmentId))
             return AppointmentResult<QueueEntryDto>.Failure("Queue entry not found.", 404);
         var now = DateTimeOffset.UtcNow;
         switch (action.ToLowerInvariant())
