@@ -19,6 +19,7 @@ public sealed class TenantInvitation : TenantOwnedEntity
 {
     public string InvitedEmail { get; set; } = string.Empty;
     public string SecretHash { get; set; } = string.Empty;
+    public string RequestFingerprint { get; set; } = string.Empty;
     public string Status { get; set; } = TenantInvitationStatuses.Pending;
     public DateTimeOffset ExpiresAtUtc { get; set; }
     public string? IdempotencyKey { get; set; }
