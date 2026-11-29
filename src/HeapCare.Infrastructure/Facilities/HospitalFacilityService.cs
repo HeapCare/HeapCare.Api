@@ -1,4 +1,5 @@
 using HeapCare.Application.Facilities;
+using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +11,7 @@ public sealed partial class FacilityService
         PageRequest page,
         CancellationToken ct)
     {
-        var query = ScopedHospitals().AsNoTracking();
+        var query = ScopedHospitals(TenantPermissions.FacilityRead).AsNoTracking();
         var total = await query.CountAsync(ct);
 
         var items = await query
@@ -31,7 +32,7 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        var hospital = await ScopedHospitals()
+        var hospital = await ScopedHospitals(TenantPermissions.FacilityRead)
             .AsNoTracking()
             .FirstOrDefaultAsync(hospital => hospital.Id == id, ct);
 
@@ -49,7 +50,7 @@ public sealed partial class FacilityService
     {
         if (db.CurrentTenantId is null || db.CurrentTenantId == Guid.Empty)
             return FacilityResult<HospitalDto>.Failure("Tenant context required.", 400);
-        if (!organizationScopeContext.IsTenantWide)
+        if (!roleAssignmentContext.CanAccessTenant(TenantPermissions.FacilityWrite))
             return FacilityResult<HospitalDto>.Failure("A tenant-wide organization scope is required to create a hospital.", 403);
 
         var name = NormalizeText(input.Name);
@@ -61,7 +62,7 @@ public sealed partial class FacilityService
         if (code?.Length > 50)
             return ValidationFailure<HospitalDto>("code", "max 50 chars");
 
-        if (await ScopedHospitals().AnyAsync(
+        if (await ScopedHospitals(TenantPermissions.FacilityWrite).AnyAsync(
                 hospital => hospital.Name == name ||
                     (code != null && hospital.Code == code),
                 ct))
@@ -98,10 +99,10 @@ public sealed partial class FacilityService
         HospitalInput input,
         CancellationToken ct)
     {
-        if (!organizationScopeContext.CanManageHospital(id))
+        if (!roleAssignmentContext.CanManageHospital(TenantPermissions.FacilityWrite, id))
             return NotFound<HospitalDto>();
 
-        var hospital = await ScopedHospitals().FirstOrDefaultAsync(
+        var hospital = await ScopedHospitals(TenantPermissions.FacilityWrite).FirstOrDefaultAsync(
             hospital => hospital.Id == id,
             ct);
 
@@ -117,7 +118,7 @@ public sealed partial class FacilityService
         if (code?.Length > 50)
             return ValidationFailure<HospitalDto>("code", "max 50 chars");
 
-        if (await ScopedHospitals().AnyAsync(
+        if (await ScopedHospitals(TenantPermissions.FacilityWrite).AnyAsync(
                 candidate => candidate.Id != id &&
                     (candidate.Name == name || (code != null && candidate.Code == code)),
                 ct))
@@ -152,10 +153,10 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        if (!organizationScopeContext.CanManageHospital(id))
+        if (!roleAssignmentContext.CanManageHospital(TenantPermissions.FacilityDelete, id))
             return NotFound<bool>();
 
-        var hospital = await ScopedHospitals().FirstOrDefaultAsync(
+        var hospital = await ScopedHospitals(TenantPermissions.FacilityDelete).FirstOrDefaultAsync(
             hospital => hospital.Id == id,
             ct);
 

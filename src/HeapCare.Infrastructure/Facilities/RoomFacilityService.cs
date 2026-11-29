@@ -1,4 +1,5 @@
 using HeapCare.Application.Facilities;
+using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,7 @@ public sealed partial class FacilityService
         PageRequest page,
         CancellationToken ct)
     {
-        var query = ScopedRooms()
+        var query = ScopedRooms(TenantPermissions.FacilityRead)
             .AsNoTracking()
             .Where(room => room.WardId == wardId);
 
@@ -32,7 +33,7 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        var room = await ScopedRooms()
+        var room = await ScopedRooms(TenantPermissions.FacilityRead)
             .AsNoTracking()
             .FirstOrDefaultAsync(room => room.WardId == wardId && room.Id == id, ct);
 
@@ -46,14 +47,14 @@ public sealed partial class FacilityService
         NamedInput input,
         CancellationToken ct)
     {
-        if (!await ScopedWards().AnyAsync(ward => ward.Id == wardId, ct))
+        if (!await ScopedWards(TenantPermissions.FacilityWrite).AnyAsync(ward => ward.Id == wardId, ct))
             return NotFound<RoomDto>();
 
         var name = NormalizeText(input.Name);
         if (string.IsNullOrWhiteSpace(name) || name.Length > 100)
             return ValidationFailure<RoomDto>("name", "required, max 100 chars");
 
-        if (await ScopedRooms().AnyAsync(
+        if (await ScopedRooms(TenantPermissions.FacilityWrite).AnyAsync(
                 room => room.WardId == wardId && room.Name == name,
                 ct))
         {
@@ -90,7 +91,7 @@ public sealed partial class FacilityService
         NamedInput input,
         CancellationToken ct)
     {
-        var room = await ScopedRooms().FirstOrDefaultAsync(
+        var room = await ScopedRooms(TenantPermissions.FacilityWrite).FirstOrDefaultAsync(
             room => room.WardId == wardId && room.Id == id,
             ct);
 
@@ -101,7 +102,7 @@ public sealed partial class FacilityService
         if (string.IsNullOrWhiteSpace(name) || name.Length > 100)
             return ValidationFailure<RoomDto>("name", "required, max 100 chars");
 
-        if (await ScopedRooms().AnyAsync(
+        if (await ScopedRooms(TenantPermissions.FacilityWrite).AnyAsync(
                 candidate => candidate.WardId == wardId &&
                     candidate.Id != id &&
                     candidate.Name == name,
@@ -132,7 +133,7 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        var room = await ScopedRooms().FirstOrDefaultAsync(
+        var room = await ScopedRooms(TenantPermissions.FacilityDelete).FirstOrDefaultAsync(
             room => room.WardId == wardId && room.Id == id,
             ct);
 

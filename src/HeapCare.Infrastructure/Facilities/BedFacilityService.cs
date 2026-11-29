@@ -1,4 +1,5 @@
 using HeapCare.Application.Facilities;
+using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,7 @@ public sealed partial class FacilityService
         PageRequest page,
         CancellationToken ct)
     {
-        var query = ScopedBeds()
+        var query = ScopedBeds(TenantPermissions.FacilityRead)
             .AsNoTracking()
             .Where(bed => bed.RoomId == roomId);
 
@@ -32,7 +33,7 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        var bed = await ScopedBeds()
+        var bed = await ScopedBeds(TenantPermissions.FacilityRead)
             .AsNoTracking()
             .FirstOrDefaultAsync(bed => bed.RoomId == roomId && bed.Id == id, ct);
 
@@ -46,14 +47,14 @@ public sealed partial class FacilityService
         BedInput input,
         CancellationToken ct)
     {
-        if (!await ScopedRooms().AnyAsync(room => room.Id == roomId, ct))
+        if (!await ScopedRooms(TenantPermissions.FacilityWrite).AnyAsync(room => room.Id == roomId, ct))
             return NotFound<BedDto>();
 
         var number = NormalizeText(input.Number);
         if (string.IsNullOrWhiteSpace(number) || number.Length > 50)
             return ValidationFailure<BedDto>("number", "required, max 50 chars");
 
-        if (await ScopedBeds().AnyAsync(
+        if (await ScopedBeds(TenantPermissions.FacilityWrite).AnyAsync(
                 bed => bed.RoomId == roomId && bed.Number == number,
                 ct))
         {
@@ -91,7 +92,7 @@ public sealed partial class FacilityService
         BedInput input,
         CancellationToken ct)
     {
-        var bed = await ScopedBeds().FirstOrDefaultAsync(
+        var bed = await ScopedBeds(TenantPermissions.FacilityWrite).FirstOrDefaultAsync(
             bed => bed.RoomId == roomId && bed.Id == id,
             ct);
 
@@ -102,7 +103,7 @@ public sealed partial class FacilityService
         if (string.IsNullOrWhiteSpace(number) || number.Length > 50)
             return ValidationFailure<BedDto>("number", "required, max 50 chars");
 
-        if (await ScopedBeds().AnyAsync(
+        if (await ScopedBeds(TenantPermissions.FacilityWrite).AnyAsync(
                 candidate => candidate.RoomId == roomId &&
                     candidate.Id != id &&
                     candidate.Number == number,
@@ -134,7 +135,7 @@ public sealed partial class FacilityService
         Guid id,
         CancellationToken ct)
     {
-        var bed = await ScopedBeds().FirstOrDefaultAsync(
+        var bed = await ScopedBeds(TenantPermissions.FacilityDelete).FirstOrDefaultAsync(
             bed => bed.RoomId == roomId && bed.Id == id,
             ct);
 
