@@ -710,15 +710,29 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             "/api/v1/tenant/roles",
             new
             {
-                name = "Facility Reader",
-                description = "Has only facility read authority.",
-                permissionCodes = new[] { TenantPermissions.FacilityRead },
-                reason = "Create a separate facility read grant."
+                name = "Membership and Facility Reader",
+                description = "Has membership management and facility read authority on this assignment.",
+                permissionCodes = new[] { TenantPermissions.MembershipManage, TenantPermissions.FacilityRead },
+                reason = "Create a membership and facility read assignment."
             });
         Assert.Equal(HttpStatusCode.Created, facilityReaderResponse.StatusCode);
         var facilityReaderRole =
             await facilityReaderResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
         Assert.NotNull(facilityReaderRole);
+
+        var patientReaderResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Membership and Patient Reader",
+                description = "Has membership management and patient read authority on this assignment.",
+                permissionCodes = new[] { TenantPermissions.MembershipManage, PatientPermissions.Read },
+                reason = "Create a separate membership and patient read assignment."
+            });
+        Assert.Equal(HttpStatusCode.Created, patientReaderResponse.StatusCode);
+        var patientReaderRole =
+            await patientReaderResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(patientReaderRole);
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -766,9 +780,26 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                 ScopeType = OrganizationScopeTypes.Tenant
             });
 
+            var patientReadAssignment = new MembershipRoleAssignment
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                RoleId = patientReaderRole!.Id,
+                Status = MembershipRoleAssignmentStatuses.Active,
+                EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                Reason = "Separate patient.read assignment"
+            };
+            patientReadAssignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = patientReadAssignment.Id,
+                ScopeType = OrganizationScopeTypes.Tenant
+            });
+
             db.MembershipRoleAssignments.AddRange(
                 membershipManagerAssignment,
-                facilityReadAssignment);
+                facilityReadAssignment,
+                patientReadAssignment);
             await db.SaveChangesAsync();
         }
 
@@ -778,21 +809,24 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         Assert.NotNull(availablePermissions);
         Assert.Contains(availablePermissions!, permission =>
             permission.Code == TenantPermissions.MembershipManage);
-        Assert.DoesNotContain(availablePermissions!, permission =>
+        Assert.Contains(availablePermissions!, permission =>
             permission.Code == TenantPermissions.FacilityRead);
+        Assert.Contains(availablePermissions!, permission =>
+            permission.Code == PatientPermissions.Read);
 
-        // Legacy membership claims still expose both permissions, so this
-        // request reaches the service. Neither active assignment owns both
-        // membership.manage and facility.read, and the service must not combine
-        // those permissions merely because both assignments are Tenant-scoped.
+        // Legacy membership claims expose both permissions, so the request
+        // reaches the service. Each active Tenant-scoped assignment carries
+        // membership.manage and only one additional permission. The requested
+        // combination must be rejected because no single assignment carries
+        // membership.manage, facility.read and patient.read together.
         var escalationAttempt = await delegatedAdmin.PostAsJsonAsync(
             "/api/v1/tenant/roles",
             new
             {
                 name = "Cross Assignment Escalation",
                 description = "Must not combine permissions from distinct assignments.",
-                permissionCodes = new[] { TenantPermissions.FacilityRead },
-                reason = "Attempt to borrow facility.read from a separate assignment."
+                permissionCodes = new[] { TenantPermissions.FacilityRead, PatientPermissions.Read },
+                reason = "Attempt to combine facility.read and patient.read from separate assignments."
             });
         Assert.Equal(HttpStatusCode.Forbidden, escalationAttempt.StatusCode);
 
