@@ -46,3 +46,33 @@ This branch is intentionally limited to identity linkage and credential/clinical
 
 ## Branch status
 Planning contract only at creation. Implementation files and tests must be added in subsequent commits. Do not merge or mark complete based on this contract alone.
+
+## API surface delivered in the first increment
+
+All routes are tenant scoped under `/api/v1/staff/{staffId}/clinical`:
+
+| Operation | Route | Dedicated permission |
+|---|---|---|
+| List identity links | `GET /identity-links` | `clinician.identity.read` |
+| Request identity link | `POST /identity-links` | `clinician.identity.link.request` |
+| Approve / reject / revoke link | `POST /identity-links/{linkId}/{action}` | `clinician.identity.link.approve` |
+| List credential evidence | `GET /credentials` | `clinician.credential.read` |
+| Register / review evidence | `POST /credentials`, `POST /credentials/{evidenceId}/review` | `clinician.credential.manage` |
+| List clinical privileges | `GET /privileges` | `clinician.privilege.read` |
+| Request / review privilege | `POST /privileges`, `POST /privileges/{privilegeId}/review` | `clinician.privilege.manage` |
+
+The API routes are intentionally **fail-closed**. These new permission codes are not added to the system-role catalogue and no existing role is granted them. In addition, the underlying service requires the existing scoped `staff.read` permission for listing and `staff.manage` for mutations. The caller must cover every assignment attached to the profile; a manager scoped to one department cannot read or change a profile that also has assignments outside that scope.
+
+Credential evidence references are opaque identifiers only: 16–200 ASCII letters, digits, hyphens or underscores. URLs, paths, document content, credential numbers, and raw identity data are not accepted or returned by these APIs. The verifier timestamp/identity is populated only for successful verification; rejected evidence is not represented as verified.
+
+Denied API attempts and successful changes continue through the existing metadata-only audit middleware. Request/response bodies and credential evidence references are not written to audit records.
+
+## Current validation evidence
+
+- EF Core 10 generated the migration, designer and model snapshot; the historical `BuildModelForMigration` helper was retained for older migration classes.
+- `dotnet build HeapCare.Api.slnx` passed after snapshot generation.
+- `dotnet ef migrations has-pending-model-changes` passed.
+- PostgreSQL migration rehearsal confirmed that upgrade and fresh install apply the same migration history.
+- The fail-closed integration regression test asserts that the existing Hospital Admin role receives HTTP 403 for all clinician identity, credential and privilege routes and that no records are created.
+
+Full CI, Docker integration and PostgreSQL rehearsal must be green on the latest PR head before this draft can be considered ready for review.
