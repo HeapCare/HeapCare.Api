@@ -45,7 +45,7 @@ This branch is intentionally limited to identity linkage and credential/clinical
 - Real-Keycloak Local end-to-end coverage uses synthetic identities only.
 
 ## Branch status
-Planning contract only at creation. Implementation files and tests must be added in subsequent commits. Do not merge or mark complete based on this contract alone.
+Implemented as a draft API increment in HeapCare.Api#184. The persistence model, service layer, fail-closed endpoints, generated migrations, and security regression tests are present. This is not a clinical-authority release: no existing roles receive the new permission codes, no clinical-signing action is enabled, and no OPD/IPD authorization path consumes these metadata records.
 
 ## API surface delivered in the first increment
 
@@ -63,16 +63,23 @@ All routes are tenant scoped under `/api/v1/staff/{staffId}/clinical`:
 
 The API routes are intentionally **fail-closed**. These new permission codes are not added to the system-role catalogue and no existing role is granted them. In addition, the underlying service requires the existing scoped `staff.read` permission for listing and `staff.manage` for mutations. The caller must cover every assignment attached to the profile; a manager scoped to one department cannot read or change a profile that also has assignments outside that scope.
 
-Credential evidence references are opaque identifiers only: 16–200 ASCII letters, digits, hyphens or underscores. URLs, paths, document content, credential numbers, and raw identity data are not accepted or returned by these APIs. The verifier timestamp/identity is populated only for successful verification; rejected evidence is not represented as verified.
+Credential evidence references are opaque identifiers only: 16–200 ASCII letters, digits, hyphens or underscores. URLs, paths, document content, credential numbers, and raw identity data are not accepted or returned by these APIs. The reviewer timestamp and issuer/subject are recorded for every review. The verifier timestamp/issuer/subject are populated only when the evidence is verified; rejected evidence is not represented as verified. The person registering evidence cannot review it. The person requesting a clinical privilege cannot activate it; activation must be performed by a different validated issuer/subject.
 
-Denied API attempts and successful changes continue through the existing metadata-only audit middleware. Request/response bodies and credential evidence references are not written to audit records.
+Every review endpoint requires the child record to belong to the staffId in the parent route. A link, credential, or privilege ID from another staff profile returns not found. Denied API attempts and successful changes continue through the existing metadata-only audit middleware. Request/response bodies and credential evidence references are not written to audit records.
 
-## Current validation evidence
+## Persistence and integrity guarantees
 
-- EF Core 10 generated the migration, designer and model snapshot; the historical `BuildModelForMigration` helper was retained for older migration classes.
-- `dotnet build HeapCare.Api.slnx` passed after snapshot generation.
-- `dotnet ef migrations has-pending-model-changes` passed.
-- PostgreSQL migration rehearsal confirmed that upgrade and fresh install apply the same migration history.
-- The fail-closed integration regression test asserts that the existing Hospital Admin role receives HTTP 403 for all clinician identity, credential and privilege routes and that no records are created.
+- EF Core 10 generated the clinician identity foundation migration, the dual-control attribution migration, the null-safe reviewer-constraint migration, their designer files and the model snapshot. The historical `BuildModelForMigration` helper is preserved for earlier migration classes.
+- The dual-control migration backfills pre-existing preview credential rows with explicit `system:migration` attribution before adding reviewer constraints.
+- PostgreSQL check constraints require non-null, non-empty reviewer issuer/subject and timestamps for approved/verified/revoked states. An active clinical privilege must have an independent approver distinct from the grantor.
+- The API/service require the child record to match the route's parent staff profile, and require the target identity to retain an active membership in the current tenant at link approval.
 
-Full CI, Docker integration and PostgreSQL rehearsal must be green on the latest PR head before this draft can be considered ready for review.
+## Regression coverage
+
+- API-level fail-closed regression verifies an existing Hospital Admin gets HTTP 403 across all clinician identity, credential and privilege routes and creates no business records.
+- Service-level dual-control regression verifies that a requester cannot approve their own identity link, verify their own evidence or activate their own privilege; an independent reviewer can complete those transitions.
+- Parent/child route regression verifies that a valid child ID combined with a different staffId returns 404 for link, credential and privilege reviews.
+
+## Validation evidence
+
+The earlier baseline at commit `58681852` passed `dotnet build`, EF model-drift detection, 36 unit tests, 296 integration tests, Docker integration and PostgreSQL fresh-install/upgrade rehearsal. Subsequent dual-control and nested-route changes have triggered newer CI runs; their latest results must be green before this draft is considered ready for review.
