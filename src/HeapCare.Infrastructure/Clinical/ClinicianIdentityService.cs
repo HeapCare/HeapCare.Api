@@ -164,13 +164,8 @@ public sealed class ClinicianIdentityService(
         CredentialEvidenceRegisterRequest input, CancellationToken ct)
     {
         if (!HasActor()) return Fail<CredentialEvidenceDto>("Validated actor identity is required.", 401);
-        if (string.IsNullOrWhiteSpace(input.EvidenceReference) ||
-            input.EvidenceReference.Length > 200 ||
-            input.EvidenceReference.Contains("://", StringComparison.Ordinal) ||
-            input.EvidenceReference.Contains(' ') ||
-            input.EvidenceReference.Contains('/') ||
-            input.EvidenceReference.Contains('\\'))
-            return Fail<CredentialEvidenceDto>("Evidence reference must be an opaque restricted-store identifier, not a URL or path.", 400);
+        if (!IsOpaqueEvidenceReference(input.EvidenceReference))
+            return Fail<CredentialEvidenceDto>("Evidence reference must be an opaque restricted-store identifier containing only letters, digits, hyphens or underscores.", 400);
         if (string.IsNullOrWhiteSpace(input.EvidenceType) || input.EvidenceType.Length > 64 ||
             string.IsNullOrWhiteSpace(input.IssuingAuthority) || input.IssuingAuthority.Length > 160)
             return Fail<CredentialEvidenceDto>("Evidence type and issuing authority are required.", 400);
@@ -221,9 +216,9 @@ public sealed class ClinicianIdentityService(
         evidence.Status = verified
             ? CredentialEvidenceStatuses.Verified
             : CredentialEvidenceStatuses.Rejected;
-        evidence.VerifiedAtUtc = DateTimeOffset.UtcNow;
-        evidence.VerifiedByIssuer = Issuer!;
-        evidence.VerifiedBySubject = Subject!;
+        evidence.VerifiedAtUtc = verified ? DateTimeOffset.UtcNow : null;
+        evidence.VerifiedByIssuer = verified ? Issuer : null;
+        evidence.VerifiedBySubject = verified ? Subject : null;
         evidence.ReviewReasonCode = input.ReasonCode.Trim();
         await db.SaveChangesAsync(ct);
         return Ok(ToDto(evidence));
@@ -365,7 +360,7 @@ public sealed class ClinicianIdentityService(
         Guid staffId, CancellationToken ct) =>
         await db.StaffIdentityLinks.AsNoTracking()
             .Where(x => x.StaffProfileId == staffId &&
-                        ManageableStaff(staffId).Any())
+                        ReadableStaff(staffId).Any())
             .OrderByDescending(x => x.RequestedAtUtc)
             .Select(x => new ClinicianIdentityLinkDto(
                 x.Id, x.StaffProfileId, x.UserIdentityId, x.Status,
@@ -376,7 +371,7 @@ public sealed class ClinicianIdentityService(
         Guid staffId, CancellationToken ct) =>
         await db.ProfessionalCredentialEvidence.AsNoTracking()
             .Where(x => x.StaffProfileId == staffId &&
-                        ManageableStaff(staffId).Any())
+                        ReadableStaff(staffId).Any())
             .OrderByDescending(x => x.CreatedAtUtc)
             .Select(x => new CredentialEvidenceDto(
                 x.Id, x.StaffProfileId, x.EvidenceType, x.IssuingAuthority,
@@ -387,20 +382,26 @@ public sealed class ClinicianIdentityService(
         Guid staffId, CancellationToken ct) =>
         await db.ClinicalPrivileges.AsNoTracking()
             .Where(x => x.StaffProfileId == staffId &&
-                        ManageableStaff(staffId).Any())
+                        ReadableStaff(staffId).Any())
             .OrderByDescending(x => x.EffectiveFrom)
             .Select(ToDtoProjection())
             .ToListAsync(ct);
 
-    private IQueryable<StaffProfile> ManageableStaff(Guid staffId)
+    private IQueryable<StaffProfile> ManageableStaff(Guid staffId) =>
+        StaffInAuthorizedScopes(staffId, StaffPermissions.Manage);
+
+    private IQueryable<StaffProfile> ReadableStaff(Guid staffId) =>
+        StaffInAuthorizedScopes(staffId, StaffPermissions.Read);
+
+    private IQueryable<StaffProfile> StaffInAuthorizedScopes(Guid staffId, string permissionCode)
     {
-        var scopes = roleAssignments.GetAuthorizedScopes(StaffPermissions.Manage);
+        var scopes = roleAssignments.GetAuthorizedScopes(permissionCode);
         if (scopes.Any(x => x.ScopeType == OrganizationScopeTypes.Tenant))
             return db.StaffProfiles.Where(x => x.Id == staffId);
 
-        // Identity links and credentials are profile-wide, not assignment-wide.
-        // A scoped administrator may manage them only when every assignment on
-        // the profile is inside that same caller's authorized scope set.
+        // Identity links, credential evidence and privileges are profile-wide,
+        // not assignment-wide. A scoped reader/manager may access these records
+        // only when every assignment on the profile is within the same scope set.
         var authorizedAssignments = db.StaffAssignments.Where(_ => false);
         foreach (var scope in scopes)
         {
@@ -453,7 +454,14 @@ public sealed class ClinicianIdentityService(
         string.Equals(subject, Subject, StringComparison.Ordinal);
 
     private static bool ValidReason(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= 200;
+        !string.IsNullOrWhiteSpace(value) && value.Length <= 64;
+
+    private static bool IsOpaqueEvidenceReference(string? value) =>
+        !string.IsNullOrWhiteSpace(value) &&
+        value.Length is >= 16 and <= 200 &&
+        value.All(character =>
+            char.IsAsciiLetterOrDigit(character) ||
+            character is '-' or '_');
 
     private static ClinicianIdentityResult<T> Ok<T>(T value) =>
         ClinicianIdentityResult<T>.Success(value);
