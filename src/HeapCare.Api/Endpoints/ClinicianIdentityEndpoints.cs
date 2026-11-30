@@ -171,6 +171,31 @@ public static class ClinicianIdentityEndpoints
         .WithName("ReviewProfessionalCredentialEvidence")
         .RequireAuthorization(AuthorizationPolicies.ClinicianCredentialManage);
 
+        group.MapPost("/credentials/{evidenceId:guid}/revoke", async (
+            Guid staffId,
+            Guid evidenceId,
+            CredentialEvidenceRevokeInput request,
+            HttpContext httpContext,
+            IClinicianIdentityService service,
+            CancellationToken ct) =>
+        {
+            var result = await service.RevokeEvidenceAsync(
+                staffId,
+                evidenceId,
+                new CredentialEvidenceReviewRequest(request.ReasonCode),
+                ct);
+            if (!result.IsSuccess)
+                return Results.Problem(
+                    title: "Professional credential evidence revocation failed",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+
+            httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = evidenceId;
+            return Results.Ok(result.Value);
+        })
+        .WithName("RevokeProfessionalCredentialEvidence")
+        .RequireAuthorization(AuthorizationPolicies.ClinicianCredentialManage);
+
         group.MapGet("/privileges", async (
             Guid staffId,
             IClinicianIdentityService service,
