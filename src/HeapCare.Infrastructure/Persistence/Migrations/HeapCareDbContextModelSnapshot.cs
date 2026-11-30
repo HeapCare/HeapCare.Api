@@ -13,6 +13,9 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
     [DbContext(typeof(HeapCareDbContext))]
     partial class HeapCareDbContextModelSnapshot : ModelSnapshot
     {
+        internal static void BuildModelForMigration(ModelBuilder modelBuilder) =>
+            new HeapCareDbContextModelSnapshot().BuildModel(modelBuilder);
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
