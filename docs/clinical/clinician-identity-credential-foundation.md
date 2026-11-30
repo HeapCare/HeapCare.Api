@@ -69,17 +69,19 @@ Every review endpoint requires the child record to belong to the staffId in the 
 
 ## Persistence and integrity guarantees
 
-- EF Core 10 generated the clinician identity foundation migration, the dual-control attribution migration, the null-safe reviewer-constraint migration, their designer files and the model snapshot. The historical `BuildModelForMigration` helper is preserved for earlier migration classes.
+- EF Core 10 generated the clinician identity foundation migration, the dual-control attribution migration, the null-safe reviewer-constraint migration, and the final reviewer-separation migration, with designer files and model snapshot. The historical `BuildModelForMigration` helper is preserved for earlier migration classes.
 - The dual-control migration backfills pre-existing preview credential rows with explicit `system:migration` attribution before adding reviewer constraints.
-- PostgreSQL check constraints require non-null, non-empty reviewer issuer/subject and timestamps for approved/verified/revoked states. An active clinical privilege must have an independent approver distinct from the grantor.
-- The API/service require the child record to match the route's parent staff profile, and require the target identity to retain an active membership in the current tenant at link approval.
+- The final migration returns any legacy self-approved active identity link or self-reviewed credential evidence to Pending. It preserves the original requester/registrant and requires an independent review rather than fabricating a reviewer identity.
+- PostgreSQL check constraints require non-null, non-empty reviewer issuer/subject and timestamps for approved/verified/revoked states. Active identity links and reviewed credential evidence must have a reviewer distinct from the requester/registrant. An active clinical privilege must have an independent approver distinct from its grantor.
+- The API/service require the child record to match the route's parent staff profile, and require the target identity to retain an active membership in the current tenant at link request and approval.
+- New identity-link requests return a conflict when the staff profile or identity already has an active link.
 
 ## Regression coverage
 
-- API-level fail-closed regression verifies an existing Hospital Admin gets HTTP 403 across all clinician identity, credential and privilege routes and creates no business records.
+- API-level fail-closed regression verifies an existing Hospital Admin gets HTTP 403 across all 11 clinician identity, credential and privilege routes and creates no business records.
 - Service-level dual-control regression verifies that a requester cannot approve their own identity link, verify their own evidence or activate their own privilege; an independent reviewer can complete those transitions.
 - Parent/child route regression verifies that a valid child ID combined with a different staffId returns 404 for link, credential and privilege reviews.
 
 ## Validation evidence
 
-The earlier baseline at commit `58681852` passed `dotnet build`, EF model-drift detection, 36 unit tests, 296 integration tests, Docker integration and PostgreSQL fresh-install/upgrade rehearsal. Subsequent dual-control and nested-route changes have triggered newer CI runs; their latest results must be green before this draft is considered ready for review.
+At commit `6bfc594` the final branch passed `dotnet build HeapCare.Api.slnx`, `dotnet ef migrations has-pending-model-changes`, all 36 unit tests and all 297 integration tests. Docker integration verification and the PostgreSQL migration rehearsal also passed, including fresh-install and upgrade paths.
