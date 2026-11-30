@@ -66,6 +66,34 @@ public sealed class RateLimitingApiTests
         Assert.True(problem.RootElement.TryGetProperty("traceId", out _));
     }
 
+    [Fact]
+    public async Task LivenessAndReadinessProbesAreExemptFromGlobalRateLimiting()
+    {
+        using var factory = new RateLimitedApiFactory();
+        using var client = factory.CreateClient();
+
+        // The configured anonymous permit limit is two per minute. Repeated
+        // probes must not consume that budget or receive HTTP 429 responses.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            using var liveness = await client.GetAsync("/health/live");
+            Assert.Equal(HttpStatusCode.OK, liveness.StatusCode);
+
+            using var readiness = await client.GetAsync("/health/ready");
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, readiness.StatusCode);
+        }
+
+        // The exemption is deliberately narrow: ordinary anonymous API
+        // traffic still uses the configured global limiter.
+        var first = await client.GetAsync("/");
+        var second = await client.GetAsync("/");
+        var third = await client.GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+    }
+
     private sealed class RateLimitedApiFactory : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
