@@ -20,6 +20,7 @@ public sealed record CredentialEvidenceCreateInput(
     DateOnly? ValidFrom,
     DateOnly? ValidUntil);
 public sealed record CredentialEvidenceReviewInput(bool Verified, string ReasonCode);
+public sealed record CredentialEvidenceRevokeInput(string ReasonCode);
 public sealed record ClinicalPrivilegeCreateInput(
     Guid HospitalId,
     Guid? DepartmentId,
@@ -76,6 +77,7 @@ public interface IClinicianIdentityService
     Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RevokeLinkAsync(Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
     Task<ClinicianIdentityResult<CredentialEvidenceDto>> RegisterEvidenceAsync(CredentialEvidenceRegisterRequest input, CancellationToken ct);
     Task<ClinicianIdentityResult<CredentialEvidenceDto>> ReviewEvidenceAsync(Guid staffId, Guid evidenceId, bool verified, CredentialEvidenceReviewRequest input, CancellationToken ct);
+    Task<ClinicianIdentityResult<CredentialEvidenceDto>> RevokeEvidenceAsync(Guid staffId, Guid evidenceId, CredentialEvidenceReviewRequest input, CancellationToken ct);
     Task<ClinicianIdentityResult<ClinicalPrivilegeDto>> RequestPrivilegeAsync(ClinicalPrivilegeRequest input, CancellationToken ct);
     Task<ClinicianIdentityResult<ClinicalPrivilegeDto>> ReviewPrivilegeAsync(Guid staffId, Guid privilegeId, string status, ClinicalPrivilegeReviewRequest input, CancellationToken ct);
     Task<IReadOnlyList<ClinicianIdentityLinkDto>> ListLinksAsync(Guid staffId, CancellationToken ct);
