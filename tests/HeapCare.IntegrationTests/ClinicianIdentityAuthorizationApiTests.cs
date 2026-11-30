@@ -63,6 +63,9 @@ public sealed class ClinicianIdentityAuthorizationApiTests
             await client.PostAsJsonAsync(
                 $"{prefix}/credentials/{evidenceId:D}/review",
                 new CredentialEvidenceReviewInput(true, "test-credential")),
+            await client.PostAsJsonAsync(
+                $"{prefix}/credentials/{evidenceId:D}/revoke",
+                new CredentialEvidenceRevokeInput("test-credential-revocation")),
             await client.GetAsync($"{prefix}/privileges"),
             await client.PostAsJsonAsync(
                 $"{prefix}/privileges",
