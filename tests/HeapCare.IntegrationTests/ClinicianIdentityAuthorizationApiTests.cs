@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Tenancy;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace HeapCare.IntegrationTests;
