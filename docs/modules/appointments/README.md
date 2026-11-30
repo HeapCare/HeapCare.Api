@@ -12,6 +12,8 @@ All routes are tenant-scoped and hospital-scoped under `/api/v1/hospitals/{hospi
 | GET | `/availability-sessions?date=YYYY-MM-DD&departmentId=...` | `availability.read` |
 | GET | `/availability-sessions/{sessionId}/slots` | `availability.read` |
 | POST | `/appointments` | `appointment.manage` |
+| GET | `/appointments?departmentId=...&date=YYYY-MM-DD` (legacy single-date listing) | `appointment.read` |
+| GET | `/appointments?departmentId=...&fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD&providerStaffId=...` (bounded search) | `appointment.read` |
 | GET | `/appointments/{appointmentId}` | `appointment.read` |
 | POST | `/appointments/{appointmentId}/cancel` | `appointment.manage` |
 | POST | `/appointments/{appointmentId}/reschedule` | `appointment.manage` |
@@ -30,6 +32,7 @@ Queue actions are `call`, `recall`, `start`, `complete`, `cancel` and `noshow`. 
 - Session duration is limited to 12 hours; slot duration is 5–120 minutes and must divide the session evenly.
 - PostgreSQL exclusion constraints prevent overlapping sessions for the same tenant/provider and prevent overlapping active appointments for the same tenant/patient. A filtered unique index independently protects one active booking per provider slot.
 - Booking requires an existing patient registration for the same tenant and hospital. It does not create a patient or silently associate one across facilities.
+- Appointment listing accepts the legacy single local date or an inclusive `fromDate`/`toDate` range (maximum 31 local calendar days). An optional `providerStaffId` filter narrows results further. Both forms remain hospital/department scoped under the same `appointment.read` permission; invalid, reversed, mixed or overlong ranges are rejected. Appointment list rows include the session's time-zone identifier so the UI renders local scheduling time correctly.
 - Appointment states are `Booked`, `Cancelled`, `Completed` and `NoShow`. Only booked appointments can be cancelled or rescheduled. Rescheduling retains the patient and is rejected after check-in. Appointment check-in is idempotent and is allowed from 60 minutes before until 30 minutes after the slot start. The early/late window is a provisional pilot default and should be validated by each hospital.
 - Appointment reason is optional, limited to 250 characters. Rescheduling atomically cancels the original booking, creates its replacement and persists a tenant-scoped `RescheduledFromAppointmentId` link on the new appointment; the appointment response exposes that link for history navigation. and intended for short operational context only. Do not put diagnoses, symptoms, triage notes or clinical instructions here.
 

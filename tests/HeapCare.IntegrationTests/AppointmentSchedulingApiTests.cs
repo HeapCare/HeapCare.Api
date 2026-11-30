@@ -78,6 +78,106 @@ public sealed class AppointmentSchedulingApiTests
         Assert.Empty(wrongDate!.Items);
     }
 
+    [Fact]
+    public async Task AppointmentListSupportsBoundedDateRangeAndProviderFilterWithoutCrossDepartmentExposure()
+    {
+        var tenantId = Guid.NewGuid();
+        var (hospitalId, departmentId, providerId, patientId) = await SeedSchedulingDataAsync(tenantId);
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)]);
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.PatientRegistrar,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
+            subject: "appointment-range-registrar");
+
+        Guid secondProviderId;
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            seedScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var secondProvider = new StaffProfile
+            {
+                StaffCode = "PROVIDER-02",
+                GivenName = "Neha",
+                FamilyName = "Kulkarni",
+                ProviderDesignation = "Consultant"
+            };
+            seedDb.StaffProfiles.Add(secondProvider);
+            seedDb.StaffAssignments.Add(new StaffAssignment
+            {
+                StaffProfileId = secondProvider.Id,
+                HospitalId = hospitalId,
+                DepartmentId = departmentId,
+                EffectiveFrom = new DateOnly(2026, 1, 1)
+            });
+            await seedDb.SaveChangesAsync();
+            secondProviderId = secondProvider.Id;
+        }
+
+        using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
+        using var registrar = CreateClient(tenantId, "appointment-range-registrar");
+        var firstDate = new DateOnly(2026, 12, 12);
+        var secondDate = firstDate.AddDays(1);
+
+        async Task<Guid> BookOneAsync(DateOnly localDate, Guid assignedProviderId, string reason)
+        {
+            var sessionResponse = await admin.PostAsJsonAsync(
+                $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
+                new AvailabilitySessionCreateInput(
+                    departmentId, assignedProviderId, localDate,
+                    new TimeOnly(9, 0), new TimeOnly(9, 30), 30, "Asia/Kolkata"));
+            Assert.Equal(HttpStatusCode.Created, sessionResponse.StatusCode);
+            var session = await sessionResponse.Content.ReadFromJsonAsync<AvailabilitySessionDto>();
+            Assert.NotNull(session);
+
+            var slots = await registrar.GetFromJsonAsync<List<AppointmentSlotDto>>(
+                $"/api/v1/hospitals/{hospitalId:D}/availability-sessions/{session!.Id:D}/slots");
+            Assert.NotNull(slots);
+            var booking = await registrar.PostAsJsonAsync(
+                $"/api/v1/hospitals/{hospitalId:D}/appointments",
+                new AppointmentBookInput(session.Id, patientId, slots![0].StartsAtUtc, reason));
+            Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+            var appointment = await booking.Content.ReadFromJsonAsync<AppointmentDto>();
+            Assert.NotNull(appointment);
+            return appointment!.Id;
+        }
+
+        var firstAppointmentId = await BookOneAsync(firstDate, providerId, "First day");
+        await BookOneAsync(secondDate, secondProviderId, "Second day");
+
+        var range = await registrar.GetFromJsonAsync<AppointmentPage>(
+            $"/api/v1/hospitals/{hospitalId:D}/appointments?departmentId={departmentId:D}&fromDate={firstDate:yyyy-MM-dd}&toDate={secondDate:yyyy-MM-dd}");
+        Assert.NotNull(range);
+        Assert.Equal(2, range!.TotalCount);
+        Assert.Equal(2, range.Items.Count);
+        Assert.All(range.Items, item => Assert.Equal("Asia/Kolkata", item.TimeZoneId));
+
+        var firstProviderOnly = await registrar.GetFromJsonAsync<AppointmentPage>(
+            $"/api/v1/hospitals/{hospitalId:D}/appointments?departmentId={departmentId:D}&fromDate={firstDate:yyyy-MM-dd}&toDate={secondDate:yyyy-MM-dd}&providerStaffId={providerId:D}");
+        Assert.NotNull(firstProviderOnly);
+        Assert.Single(firstProviderOnly!.Items);
+        Assert.Equal(firstAppointmentId, firstProviderOnly.Items[0].Id);
+        Assert.Equal(providerId, firstProviderOnly.Items[0].ProviderStaffId);
+
+        var legacySingleDate = await registrar.GetFromJsonAsync<AppointmentPage>(
+            $"/api/v1/hospitals/{hospitalId:D}/appointments?departmentId={departmentId:D}&date={firstDate:yyyy-MM-dd}");
+        Assert.NotNull(legacySingleDate);
+        Assert.Single(legacySingleDate!.Items);
+
+        var reversedRange = await registrar.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/appointments?departmentId={departmentId:D}&fromDate={secondDate:yyyy-MM-dd}&toDate={firstDate:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.BadRequest, reversedRange.StatusCode);
+
+        var excessiveRange = await registrar.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/appointments?departmentId={departmentId:D}&fromDate={firstDate:yyyy-MM-dd}&toDate={firstDate.AddDays(31):yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.BadRequest, excessiveRange.StatusCode);
+
+        var mixedDateFilters = await registrar.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/appointments?departmentId={departmentId:D}&date={firstDate:yyyy-MM-dd}&fromDate={firstDate:yyyy-MM-dd}&toDate={secondDate:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.BadRequest, mixedDateFilters.StatusCode);
+    }
+
     [Theory]
     [InlineData(TenantRoles.FacilityManager)]
     [InlineData(TenantRoles.FacilityViewer)]
