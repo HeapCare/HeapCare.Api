@@ -80,7 +80,7 @@ public sealed class ClinicianIdentityService(
         Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
     {
         var found = await GetManageableLinkAsync(linkId, ct);
-        if (!found.IsSuccess) return found;
+        if (!found.IsSuccess) return Fail<ClinicianIdentityLinkDto>(found.Error!, found.StatusCode);
         var link = found.Value!;
         if (link.Status != StaffIdentityLinkStatuses.Pending)
             return Fail<ClinicianIdentityLinkDto>("Only pending links can be approved.", 409);
@@ -118,7 +118,7 @@ public sealed class ClinicianIdentityService(
         Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
     {
         var found = await GetManageableLinkAsync(linkId, ct);
-        if (!found.IsSuccess) return found;
+        if (!found.IsSuccess) return Fail<ClinicianIdentityLinkDto>(found.Error!, found.StatusCode);
         var link = found.Value!;
         if (link.Status != StaffIdentityLinkStatuses.Pending)
             return Fail<ClinicianIdentityLinkDto>("Only pending links can be rejected.", 409);
@@ -140,7 +140,7 @@ public sealed class ClinicianIdentityService(
         Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
     {
         var found = await GetManageableLinkAsync(linkId, ct);
-        if (!found.IsSuccess) return found;
+        if (!found.IsSuccess) return Fail<ClinicianIdentityLinkDto>(found.Error!, found.StatusCode);
         var link = found.Value!;
         if (link.Status != StaffIdentityLinkStatuses.Active)
             return Fail<ClinicianIdentityLinkDto>("Only active links can be revoked.", 409);
