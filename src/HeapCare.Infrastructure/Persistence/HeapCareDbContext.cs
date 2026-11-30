@@ -51,6 +51,9 @@ public sealed class HeapCareDbContext(
     public DbSet<TenantRole> TenantRoles => Set<TenantRole>();
     public DbSet<TenantRolePermission> TenantRolePermissions => Set<TenantRolePermission>();
     public DbSet<TenantRoleChangeAudit> TenantRoleChangeAudits => Set<TenantRoleChangeAudit>();
+    public DbSet<StaffIdentityLink> StaffIdentityLinks => Set<StaffIdentityLink>();
+    public DbSet<ProfessionalCredentialEvidence> ProfessionalCredentialEvidence => Set<ProfessionalCredentialEvidence>();
+    public DbSet<ClinicalPrivilege> ClinicalPrivileges => Set<ClinicalPrivilege>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -137,6 +140,12 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<InpatientAdmission>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<InpatientBedPlacement>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<StaffIdentityLink>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProfessionalCredentialEvidence>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ClinicalPrivilege>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
 
         TenantModelConfiguration.ApplyTenantFilters(modelBuilder, this);
