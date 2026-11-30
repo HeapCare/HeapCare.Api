@@ -71,13 +71,13 @@ public sealed record ClinicianIdentityResult<T>(T? Value, string? Error, int Sta
 public interface IClinicianIdentityService
 {
     Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RequestLinkAsync(ClinicianIdentityLinkRequest input, CancellationToken ct);
-    Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> ApproveLinkAsync(Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
-    Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RejectLinkAsync(Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
-    Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RevokeLinkAsync(Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
+    Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> ApproveLinkAsync(Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
+    Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RejectLinkAsync(Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
+    Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RevokeLinkAsync(Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
     Task<ClinicianIdentityResult<CredentialEvidenceDto>> RegisterEvidenceAsync(CredentialEvidenceRegisterRequest input, CancellationToken ct);
-    Task<ClinicianIdentityResult<CredentialEvidenceDto>> ReviewEvidenceAsync(Guid evidenceId, bool verified, CredentialEvidenceReviewRequest input, CancellationToken ct);
+    Task<ClinicianIdentityResult<CredentialEvidenceDto>> ReviewEvidenceAsync(Guid staffId, Guid evidenceId, bool verified, CredentialEvidenceReviewRequest input, CancellationToken ct);
     Task<ClinicianIdentityResult<ClinicalPrivilegeDto>> RequestPrivilegeAsync(ClinicalPrivilegeRequest input, CancellationToken ct);
-    Task<ClinicianIdentityResult<ClinicalPrivilegeDto>> ReviewPrivilegeAsync(Guid privilegeId, string status, ClinicalPrivilegeReviewRequest input, CancellationToken ct);
+    Task<ClinicianIdentityResult<ClinicalPrivilegeDto>> ReviewPrivilegeAsync(Guid staffId, Guid privilegeId, string status, ClinicalPrivilegeReviewRequest input, CancellationToken ct);
     Task<IReadOnlyList<ClinicianIdentityLinkDto>> ListLinksAsync(Guid staffId, CancellationToken ct);
     Task<IReadOnlyList<CredentialEvidenceDto>> ListEvidenceAsync(Guid staffId, CancellationToken ct);
     Task<IReadOnlyList<ClinicalPrivilegeDto>> ListPrivilegesAsync(Guid staffId, CancellationToken ct);
