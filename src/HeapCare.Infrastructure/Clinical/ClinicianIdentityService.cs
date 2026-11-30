@@ -47,6 +47,13 @@ public sealed class ClinicianIdentityService(
         if (!activeMembership)
             return Fail<ClinicianIdentityLinkDto>("Identity has no active membership in this tenant.", 409);
 
+        var activeLinkExists = await db.StaffIdentityLinks.AnyAsync(
+            x => x.Status == StaffIdentityLinkStatuses.Active &&
+                 (x.StaffProfileId == staff.Id || x.UserIdentityId == identity.Id), ct);
+        if (activeLinkExists)
+            return Fail<ClinicianIdentityLinkDto>(
+                "The staff profile or identity already has an active link.", 409);
+
         if (await db.StaffIdentityLinks.AnyAsync(
                 x => x.StaffProfileId == staff.Id &&
                      x.Status == StaffIdentityLinkStatuses.Pending, ct) ||
