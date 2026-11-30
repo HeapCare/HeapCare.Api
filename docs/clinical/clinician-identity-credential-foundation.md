@@ -84,4 +84,4 @@ Every review endpoint requires the child record to belong to the staffId in the 
 
 ## Validation evidence
 
-At commit `6bfc594` the final branch passed `dotnet build HeapCare.Api.slnx`, `dotnet ef migrations has-pending-model-changes`, all 36 unit tests and all 297 integration tests. Docker integration verification and the PostgreSQL migration rehearsal also passed, including fresh-install and upgrade paths.
+At commit `bdc7f2d` the latest clinician implementation, including independent credential evidence revocation, passed `dotnet build HeapCare.Api.slnx`, `dotnet ef migrations has-pending-model-changes`, all 36 unit tests and all 297 integration tests. The PR-triggered CI, Docker integration verification and PostgreSQL migration rehearsal all passed on that same head, including fresh-install and upgrade paths.
