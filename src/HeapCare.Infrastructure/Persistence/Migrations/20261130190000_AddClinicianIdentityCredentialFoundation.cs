@@ -1,9 +1,12 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace HeapCare.Infrastructure.Persistence.Migrations;
 
+[DbContext(typeof(HeapCareDbContext))]
+[Migration("20261130190000_AddClinicianIdentityCredentialFoundation")]
 public partial class AddClinicianIdentityCredentialFoundation : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
