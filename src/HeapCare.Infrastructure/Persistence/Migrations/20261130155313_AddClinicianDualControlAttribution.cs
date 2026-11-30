@@ -78,6 +78,25 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                 maxLength: 255,
                 nullable: true);
 
+            // Preserve rows created by an earlier local preview of this feature.
+            // Such rows predate the dual-control attribution fields; identify their
+            // legacy origin explicitly instead of blocking a populated upgrade.
+            migrationBuilder.Sql("""
+                UPDATE professional_credential_evidence
+                SET "RegisteredAtUtc" = "CreatedAtUtc",
+                    "RegisteredByIssuer" = 'system:migration',
+                    "RegisteredBySubject" = 'system:migration'
+                WHERE "RegisteredByIssuer" = ''
+                   OR "RegisteredBySubject" = ''
+                   OR "RegisteredAtUtc" < "CreatedAtUtc";
+
+                UPDATE professional_credential_evidence
+                SET "ReviewedAtUtc" = COALESCE("VerifiedAtUtc", "CreatedAtUtc"),
+                    "ReviewedByIssuer" = COALESCE(NULLIF("VerifiedByIssuer", ''), 'system:migration'),
+                    "ReviewedBySubject" = COALESCE(NULLIF("VerifiedBySubject", ''), 'system:migration')
+                WHERE "Status" <> 'Pending';
+                """);
+
             migrationBuilder.AddCheckConstraint(
                 name: "CK_professional_credential_evidence_registered",
                 table: "professional_credential_evidence",
