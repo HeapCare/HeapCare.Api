@@ -229,6 +229,43 @@ public sealed class KeycloakIdentityProviderAdministrationTests
     }
 
     [Fact]
+    public async Task SetIdentityEnabled_WhenProviderAppliesChangeButResponseIsLost_RetryReconcilesWithoutDuplicateMutation()
+    {
+        var enabled = false;
+        var updateCount = 0;
+        var handler = new StubHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/realms/master/protocol/openid-connect/token", StringComparison.Ordinal))
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"admin-access-token","expires_in":300}"""));
+
+            if (request.Method == HttpMethod.Get)
+                return Task.FromResult(Json(HttpStatusCode.OK, $"""{"id":"external-subject-1","enabled":{{enabled.ToString().ToLowerInvariant()}}}"""));
+
+            Assert.Equal(HttpMethod.Put, request.Method);
+            updateCount++;
+            enabled = true;
+
+            // Simulate Keycloak applying the requested state but the caller
+            // losing the response. A safe retry must re-read current state.
+            if (updateCount == 1)
+                return Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, """{"error":"response_lost"}"""));
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        var provider = CreateProvider(handler);
+
+        var firstAttempt = await provider.SetIdentityEnabledAsync(Identity, enabled: true, CancellationToken.None);
+        var retry = await provider.SetIdentityEnabledAsync(Identity, enabled: true, CancellationToken.None);
+
+        Assert.Equal(IdentityProviderOperationOutcomes.Failed, firstAttempt.Outcome);
+        Assert.Equal("provider_unavailable", firstAttempt.ErrorCode);
+        Assert.Equal(IdentityProviderOperationOutcomes.AlreadyInDesiredState, retry.Outcome);
+        Assert.Equal(1, updateCount);
+        Assert.Equal(4, handler.RequestCount);
+    }
+
+    [Fact]
     public async Task AdminAccessToken_IsReusedAcrossProviderOperationsUntilItExpires()
     {
         var handler = new StubHandler((request, _) =>
