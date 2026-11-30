@@ -14,7 +14,7 @@ public sealed class StaffIdentityLinkConfiguration : IEntityTypeConfiguration<St
             table.HasCheckConstraint("CK_staff_identity_links_actor",
                 "\"RequestedByIssuer\" <> '' AND \"RequestedBySubject\" <> ''");
             table.HasCheckConstraint("CK_staff_identity_links_approval",
-                "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" IS NOT NULL AND \"ApprovedBySubject\" <> '')");
+                "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" IS NOT NULL AND \"ApprovedBySubject\" <> '' AND (\"RequestedByIssuer\" <> \"ApprovedByIssuer\" OR \"RequestedBySubject\" <> \"ApprovedBySubject\"))");
         });
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
         builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
@@ -53,7 +53,7 @@ public sealed class ProfessionalCredentialEvidenceConfiguration : IEntityTypeCon
             table.HasCheckConstraint("CK_professional_credential_evidence_registered",
                 "\"RegisteredAtUtc\" IS NOT NULL AND \"RegisteredByIssuer\" <> '' AND \"RegisteredBySubject\" <> ''");
             table.HasCheckConstraint("CK_professional_credential_evidence_review",
-                "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" IS NOT NULL AND \"ReviewedBySubject\" <> '')");
+                "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" IS NOT NULL AND \"ReviewedBySubject\" <> '' AND (\"RegisteredByIssuer\" <> \"ReviewedByIssuer\" OR \"RegisteredBySubject\" <> \"ReviewedBySubject\"))");
             table.HasCheckConstraint("CK_professional_credential_evidence_verified",
                 "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" IS NOT NULL AND \"VerifiedBySubject\" <> '' AND \"ReviewedByIssuer\" IS NOT NULL AND \"ReviewedByIssuer\" = \"VerifiedByIssuer\" AND \"ReviewedBySubject\" IS NOT NULL AND \"ReviewedBySubject\" = \"VerifiedBySubject\")");
         });
