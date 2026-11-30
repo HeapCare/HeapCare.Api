@@ -262,12 +262,24 @@ public sealed class AppointmentSchedulingService(
         return AppointmentResult<AppointmentDto>.Success(ToDto(appointment));
     }
 
-    public async Task<AppointmentResult<AppointmentPage>> ListAppointmentsAsync(
+    public Task<AppointmentResult<AppointmentPage>> ListAppointmentsAsync(
         Guid hospitalId, Guid departmentId, DateOnly localDate, string? status, int page, int pageSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        ListAppointmentsAsync(hospitalId, departmentId, localDate, localDate, status, null, page, pageSize, cancellationToken);
+
+    public async Task<AppointmentResult<AppointmentPage>> ListAppointmentsAsync(
+        Guid hospitalId, Guid departmentId, DateOnly fromDate, DateOnly toDate, string? status,
+        Guid? providerStaffId, int page, int pageSize, CancellationToken cancellationToken)
     {
         if (!CanReadHospital(AppointmentPermissions.AppointmentRead, hospitalId, departmentId))
             return AppointmentResult<AppointmentPage>.Failure("Appointments not found.", 404);
+
+        if (toDate < fromDate)
+            return AppointmentResult<AppointmentPage>.Failure("The appointment date range end must be on or after its start.", 400);
+        if (toDate.DayNumber - fromDate.DayNumber + 1 > 31)
+            return AppointmentResult<AppointmentPage>.Failure("Appointment searches are limited to 31 inclusive local calendar days.", 400);
+        if (providerStaffId == Guid.Empty)
+            return AppointmentResult<AppointmentPage>.Failure("The provider filter is invalid.", 400);
 
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -279,22 +291,46 @@ public sealed class AppointmentSchedulingService(
 
         page = page < 1 ? 1 : Math.Min(page, 2_000_000);
         pageSize = pageSize < 1 ? 25 : Math.Min(pageSize, 100);
-        var sessionIds = db.ProviderAvailabilitySessions.AsNoTracking()
-            .Where(x => x.HospitalId == hospitalId && x.DepartmentId == departmentId && x.LocalDate == localDate)
-            .Select(x => x.Id);
-        var query = db.Appointments.AsNoTracking().Where(x =>
-            x.HospitalId == hospitalId && x.DepartmentId == departmentId && sessionIds.Contains(x.AvailabilitySessionId));
+
+        var query =
+            from appointment in db.Appointments.AsNoTracking()
+            join session in db.ProviderAvailabilitySessions.AsNoTracking()
+                on appointment.AvailabilitySessionId equals session.Id
+            where appointment.HospitalId == hospitalId &&
+                  appointment.DepartmentId == departmentId &&
+                  session.HospitalId == hospitalId &&
+                  session.DepartmentId == departmentId &&
+                  session.LocalDate >= fromDate &&
+                  session.LocalDate <= toDate
+            select new { Appointment = appointment, Session = session };
+
         if (!string.IsNullOrWhiteSpace(status))
-            query = query.Where(x => x.Status == status);
+            query = query.Where(x => x.Appointment.Status == status);
+        if (providerStaffId.HasValue)
+            query = query.Where(x => x.Appointment.ProviderStaffId == providerStaffId.Value);
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderBy(x => x.SlotStartsAtUtc).ThenBy(x => x.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize)
+        var items = await query
+            .OrderBy(x => x.Appointment.SlotStartsAtUtc)
+            .ThenBy(x => x.Appointment.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .Select(x => new AppointmentDto(
-                x.Id, x.HospitalId, x.DepartmentId, x.PatientId, x.ProviderStaffId,
-                x.AvailabilitySessionId, x.SlotStartsAtUtc, x.SlotEndsAtUtc,
-                x.Status, x.Reason, x.CreatedAtUtc, x.RescheduledFromAppointmentId))
+                x.Appointment.Id,
+                x.Appointment.HospitalId,
+                x.Appointment.DepartmentId,
+                x.Appointment.PatientId,
+                x.Appointment.ProviderStaffId,
+                x.Appointment.AvailabilitySessionId,
+                x.Appointment.SlotStartsAtUtc,
+                x.Appointment.SlotEndsAtUtc,
+                x.Appointment.Status,
+                x.Appointment.Reason,
+                x.Appointment.CreatedAtUtc,
+                x.Appointment.RescheduledFromAppointmentId,
+                x.Session.TimeZoneId))
             .ToListAsync(cancellationToken);
+
         return AppointmentResult<AppointmentPage>.Success(new(items, page, pageSize, total));
     }
 
