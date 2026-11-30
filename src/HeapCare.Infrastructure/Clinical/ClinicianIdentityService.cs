@@ -395,16 +395,16 @@ public sealed class ClinicianIdentityService(
                      scope.DepartmentId == a.DepartmentId))));
     }
 
-    private async Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> GetManageableLinkAsync(
+    private async Task<ClinicianIdentityResult<StaffIdentityLink>> GetManageableLinkAsync(
         Guid linkId, CancellationToken ct)
     {
         var link = await db.StaffIdentityLinks
             .FirstOrDefaultAsync(x => x.Id == linkId, ct);
         if (link is null || !await ManageableStaff(link.StaffProfileId).AnyAsync(ct))
-            return Fail<ClinicianIdentityLinkDto>("Identity link not found.", 404);
+            return Fail<StaffIdentityLink>("Identity link not found.", 404);
         if (!HasActor())
-            return Fail<ClinicianIdentityLinkDto>("Validated actor identity is required.", 401);
-        return Ok(ToDto(link));
+            return Fail<StaffIdentityLink>("Validated actor identity is required.", 401);
+        return Ok(link);
     }
 
     private bool HasActor() =>
