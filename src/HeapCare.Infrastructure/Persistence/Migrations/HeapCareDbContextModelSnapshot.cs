@@ -576,11 +576,11 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.ToTable("clinical_privileges", null, t =>
                         {
-                            t.HasCheckConstraint("CK_clinical_privileges_approval", "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" <> '' AND (\"GrantedByIssuer\" <> \"ApprovedByIssuer\" OR \"GrantedBySubject\" <> \"ApprovedBySubject\"))");
+                            t.HasCheckConstraint("CK_clinical_privileges_approval", "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" IS NOT NULL AND \"ApprovedBySubject\" <> '' AND (\"GrantedByIssuer\" <> \"ApprovedByIssuer\" OR \"GrantedBySubject\" <> \"ApprovedBySubject\"))");
 
                             t.HasCheckConstraint("CK_clinical_privileges_grantor", "\"GrantedByIssuer\" <> '' AND \"GrantedBySubject\" <> ''");
 
-                            t.HasCheckConstraint("CK_clinical_privileges_revocation", "\"Status\" <> 'Revoked' OR (\"RevokedAtUtc\" IS NOT NULL AND \"RevokedByIssuer\" <> '' AND \"RevokedBySubject\" <> '')");
+                            t.HasCheckConstraint("CK_clinical_privileges_revocation", "\"Status\" <> 'Revoked' OR (\"RevokedAtUtc\" IS NOT NULL AND \"RevokedByIssuer\" IS NOT NULL AND \"RevokedByIssuer\" <> '' AND \"RevokedBySubject\" IS NOT NULL AND \"RevokedBySubject\" <> '')");
 
                             t.HasCheckConstraint("CK_clinical_privileges_scope", "\"DepartmentId\" IS NULL OR \"HospitalId\" IS NOT NULL");
 
@@ -1528,13 +1528,13 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_professional_credential_evidence_registered", "\"RegisteredAtUtc\" IS NOT NULL AND \"RegisteredByIssuer\" <> '' AND \"RegisteredBySubject\" <> ''");
 
-                            t.HasCheckConstraint("CK_professional_credential_evidence_review", "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" <> '')");
+                            t.HasCheckConstraint("CK_professional_credential_evidence_review", "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" IS NOT NULL AND \"ReviewedBySubject\" <> '')");
 
                             t.HasCheckConstraint("CK_professional_credential_evidence_status", "\"Status\" IN ('Pending', 'Verified', 'Rejected', 'Expired', 'Revoked')");
 
                             t.HasCheckConstraint("CK_professional_credential_evidence_validity", "\"ValidUntil\" IS NULL OR \"ValidFrom\" IS NULL OR \"ValidUntil\" >= \"ValidFrom\" ");
 
-                            t.HasCheckConstraint("CK_professional_credential_evidence_verified", "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" <> '' AND \"ReviewedByIssuer\" = \"VerifiedByIssuer\" AND \"ReviewedBySubject\" = \"VerifiedBySubject\")");
+                            t.HasCheckConstraint("CK_professional_credential_evidence_verified", "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" IS NOT NULL AND \"VerifiedBySubject\" <> '' AND \"ReviewedByIssuer\" IS NOT NULL AND \"ReviewedByIssuer\" = \"VerifiedByIssuer\" AND \"ReviewedBySubject\" IS NOT NULL AND \"ReviewedBySubject\" = \"VerifiedBySubject\")");
                         });
                 });
 
@@ -1866,7 +1866,7 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_staff_identity_links_actor", "\"RequestedByIssuer\" <> '' AND \"RequestedBySubject\" <> ''");
 
-                            t.HasCheckConstraint("CK_staff_identity_links_approval", "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" <> '')");
+                            t.HasCheckConstraint("CK_staff_identity_links_approval", "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" IS NOT NULL AND \"ApprovedBySubject\" <> '')");
 
                             t.HasCheckConstraint("CK_staff_identity_links_status", "\"Status\" IN ('Pending', 'Active', 'Revoked', 'Rejected')");
                         });
