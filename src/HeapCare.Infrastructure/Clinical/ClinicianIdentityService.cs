@@ -241,6 +241,38 @@ public sealed class ClinicianIdentityService(
         return Ok(ToDto(evidence));
     }
 
+    public async Task<ClinicianIdentityResult<CredentialEvidenceDto>> RevokeEvidenceAsync(
+        Guid staffId, Guid evidenceId, CredentialEvidenceReviewRequest input, CancellationToken ct)
+    {
+        if (!HasActor()) return Fail<CredentialEvidenceDto>("Validated actor identity is required.", 401);
+        if (!ValidReason(input.ReasonCode))
+            return Fail<CredentialEvidenceDto>("A reason code is required.", 400);
+
+        var evidence = await db.ProfessionalCredentialEvidence
+            .FirstOrDefaultAsync(x => x.Id == evidenceId && x.StaffProfileId == staffId, ct);
+        if (evidence is null ||
+            !await ManageableStaff(staffId).AnyAsync(ct))
+            return Fail<CredentialEvidenceDto>("Credential evidence not found.", 404);
+        if (evidence.Status != CredentialEvidenceStatuses.Verified)
+            return Fail<CredentialEvidenceDto>("Only verified credential evidence can be revoked.", 409);
+        if (SameActor(evidence.RegisteredByIssuer, evidence.RegisteredBySubject))
+            return Fail<CredentialEvidenceDto>("The evidence registrant cannot revoke their own credential evidence.", 403);
+
+        // Revocation is a reviewed terminal state for this evidence record.
+        // Clearing the verification attribution ensures the evidence cannot
+        // satisfy the verified-and-in-date prerequisite for privilege activation.
+        evidence.Status = CredentialEvidenceStatuses.Revoked;
+        evidence.ReviewedAtUtc = DateTimeOffset.UtcNow;
+        evidence.ReviewedByIssuer = Issuer!;
+        evidence.ReviewedBySubject = Subject!;
+        evidence.VerifiedAtUtc = null;
+        evidence.VerifiedByIssuer = null;
+        evidence.VerifiedBySubject = null;
+        evidence.ReviewReasonCode = input.ReasonCode.Trim();
+        await db.SaveChangesAsync(ct);
+        return Ok(ToDto(evidence));
+    }
+
     public async Task<ClinicianIdentityResult<ClinicalPrivilegeDto>> RequestPrivilegeAsync(
         ClinicalPrivilegeRequest input, CancellationToken ct)
     {
