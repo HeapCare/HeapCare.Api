@@ -50,14 +50,22 @@ public sealed class ProfessionalCredentialEvidenceConfiguration : IEntityTypeCon
                 "\"Status\" IN ('Pending', 'Verified', 'Rejected', 'Expired', 'Revoked')");
             table.HasCheckConstraint("CK_professional_credential_evidence_validity",
                 "\"ValidUntil\" IS NULL OR \"ValidFrom\" IS NULL OR \"ValidUntil\" >= \"ValidFrom\" ");
+            table.HasCheckConstraint("CK_professional_credential_evidence_registered",
+                "\"RegisteredAtUtc\" IS NOT NULL AND \"RegisteredByIssuer\" <> '' AND \"RegisteredBySubject\" <> ''");
+            table.HasCheckConstraint("CK_professional_credential_evidence_review",
+                "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" <> '')");
             table.HasCheckConstraint("CK_professional_credential_evidence_verified",
-                "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" <> '')");
+                "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" <> '' AND \"ReviewedByIssuer\" = \"VerifiedByIssuer\" AND \"ReviewedBySubject\" = \"VerifiedBySubject\")");
         });
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
         builder.Property(x => x.EvidenceReference).HasMaxLength(200).IsRequired();
         builder.Property(x => x.EvidenceType).HasMaxLength(64).IsRequired();
         builder.Property(x => x.IssuingAuthority).HasMaxLength(160).IsRequired();
         builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.RegisteredByIssuer).HasMaxLength(255).IsRequired();
+        builder.Property(x => x.RegisteredBySubject).HasMaxLength(255).IsRequired();
+        builder.Property(x => x.ReviewedByIssuer).HasMaxLength(255);
+        builder.Property(x => x.ReviewedBySubject).HasMaxLength(255);
         builder.Property(x => x.VerifiedByIssuer).HasMaxLength(255);
         builder.Property(x => x.VerifiedBySubject).HasMaxLength(255);
         builder.Property(x => x.ReviewReasonCode).HasMaxLength(64);
@@ -84,6 +92,8 @@ public sealed class ClinicalPrivilegeConfiguration : IEntityTypeConfiguration<Cl
                 "\"DepartmentId\" IS NULL OR \"HospitalId\" IS NOT NULL");
             table.HasCheckConstraint("CK_clinical_privileges_grantor",
                 "\"GrantedByIssuer\" <> '' AND \"GrantedBySubject\" <> ''");
+            table.HasCheckConstraint("CK_clinical_privileges_approval",
+                "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" <> '' AND (\"GrantedByIssuer\" <> \"ApprovedByIssuer\" OR \"GrantedBySubject\" <> \"ApprovedBySubject\"))");
             table.HasCheckConstraint("CK_clinical_privileges_revocation",
                 "\"Status\" <> 'Revoked' OR (\"RevokedAtUtc\" IS NOT NULL AND \"RevokedByIssuer\" <> '' AND \"RevokedBySubject\" <> '')");
         });
@@ -92,6 +102,8 @@ public sealed class ClinicalPrivilegeConfiguration : IEntityTypeConfiguration<Cl
         builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
         builder.Property(x => x.GrantedByIssuer).HasMaxLength(255).IsRequired();
         builder.Property(x => x.GrantedBySubject).HasMaxLength(255).IsRequired();
+        builder.Property(x => x.ApprovedByIssuer).HasMaxLength(255);
+        builder.Property(x => x.ApprovedBySubject).HasMaxLength(255);
         builder.Property(x => x.RevokedByIssuer).HasMaxLength(255);
         builder.Property(x => x.RevokedBySubject).HasMaxLength(255);
         builder.Property(x => x.ReasonCode).HasMaxLength(64);
