@@ -41,7 +41,9 @@ public sealed class ClinicianIdentityService(
             return Fail<ClinicianIdentityLinkDto>("Identity not found.", 404);
 
         var activeMembership = await db.TenantMemberships.AnyAsync(
-            x => x.UserIdentityId == identity.Id && x.IsActive, ct);
+            x => x.TenantId == db.CurrentTenantId &&
+                 x.UserIdentityId == identity.Id &&
+                 x.IsActive, ct);
         if (!activeMembership)
             return Fail<ClinicianIdentityLinkDto>("Identity has no active membership in this tenant.", 409);
 
@@ -263,6 +265,19 @@ public sealed class ClinicianIdentityService(
                 return Fail<ClinicalPrivilegeDto>("Department not found.", 404);
         }
 
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hasCurrentAssignment = await db.StaffAssignments.AnyAsync(x =>
+            x.StaffProfileId == staff.Id &&
+            x.HospitalId == input.HospitalId &&
+            x.IsActive &&
+            x.EffectiveFrom <= today &&
+            (!x.EffectiveTo.HasValue || x.EffectiveTo >= today) &&
+            (!input.DepartmentId.HasValue || x.DepartmentId == null || x.DepartmentId == input.DepartmentId),
+            ct);
+        if (!hasCurrentAssignment)
+            return Fail<ClinicalPrivilegeDto>(
+                "Staff member must have a current assignment at the requested hospital and department scope.", 409);
+
         var entity = new ClinicalPrivilege
         {
             StaffProfileId = staff.Id,
@@ -305,9 +320,14 @@ public sealed class ClinicianIdentityService(
 
         if (status == ClinicalPrivilegeStatuses.Active)
         {
-            var activeLink = await db.StaffIdentityLinks.AnyAsync(
-                x => x.StaffProfileId == privilege.StaffProfileId &&
-                     x.Status == StaffIdentityLinkStatuses.Active, ct);
+            var activeLink = await db.StaffIdentityLinks
+                .Where(x => x.StaffProfileId == privilege.StaffProfileId &&
+                            x.Status == StaffIdentityLinkStatuses.Active)
+                .Select(x => x.UserIdentityId)
+                .AnyAsync(identityId => db.TenantMemberships.Any(membership =>
+                    membership.TenantId == db.CurrentTenantId &&
+                    membership.UserIdentityId == identityId &&
+                    membership.IsActive), ct);
             var verifiedEvidence = await db.ProfessionalCredentialEvidence.AnyAsync(
                 x => x.StaffProfileId == privilege.StaffProfileId &&
                      x.Status == CredentialEvidenceStatuses.Verified &&
@@ -321,7 +341,9 @@ public sealed class ClinicianIdentityService(
                 x.IsActive &&
                 x.EffectiveFrom <= DateOnly.FromDateTime(DateTime.UtcNow) &&
                 (!x.EffectiveTo.HasValue || x.EffectiveTo >= DateOnly.FromDateTime(DateTime.UtcNow)) &&
-                (!privilege.DepartmentId.HasValue || x.DepartmentId == privilege.DepartmentId), ct);
+                (!privilege.DepartmentId.HasValue ||
+                 x.DepartmentId == null ||
+                 x.DepartmentId == privilege.DepartmentId), ct);
             if (!activeLink || !verifiedEvidence || !activeStaff || !activeAssignment)
                 return Fail<ClinicalPrivilegeDto>(
                     "Privilege cannot become active until the identity link, verified credential and matching active staff assignment exist.", 409);
@@ -376,23 +398,38 @@ public sealed class ClinicianIdentityService(
         if (scopes.Any(x => x.ScopeType == OrganizationScopeTypes.Tenant))
             return db.StaffProfiles.Where(x => x.Id == staffId);
 
-        var hospitalIds = scopes
-            .Where(x => x.ScopeType == OrganizationScopeTypes.Hospital)
-            .Select(x => x.HospitalId)
-            .Distinct()
-            .ToArray();
-        var departmentScopes = scopes
-            .Where(x => x.ScopeType == OrganizationScopeTypes.Department)
-            .ToArray();
+        // Identity links and credentials are profile-wide, not assignment-wide.
+        // A scoped administrator may manage them only when every assignment on
+        // the profile is inside that same caller's authorized scope set.
+        var authorizedAssignments = db.StaffAssignments.Where(_ => false);
+        foreach (var scope in scopes)
+        {
+            if (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+                scope.HospitalId is Guid hospitalId)
+            {
+                authorizedAssignments = authorizedAssignments.Union(
+                    db.StaffAssignments.Where(assignment =>
+                        assignment.HospitalId == hospitalId));
+            }
+            else if (scope.ScopeType == OrganizationScopeTypes.Department &&
+                     scope.HospitalId is Guid departmentHospitalId &&
+                     scope.DepartmentId is Guid departmentId)
+            {
+                authorizedAssignments = authorizedAssignments.Union(
+                    db.StaffAssignments.Where(assignment =>
+                        assignment.HospitalId == departmentHospitalId &&
+                        assignment.DepartmentId == departmentId));
+            }
+        }
 
-        return db.StaffProfiles.Where(x =>
-            x.Id == staffId &&
-            db.StaffAssignments.Any(a =>
-                a.StaffProfileId == x.Id &&
-                (hospitalIds.Contains(a.HospitalId) ||
-                 departmentScopes.Any(scope =>
-                     scope.HospitalId == a.HospitalId &&
-                     scope.DepartmentId == a.DepartmentId))));
+        return db.StaffProfiles.Where(profile =>
+            profile.Id == staffId &&
+            authorizedAssignments.Any(assignment =>
+                assignment.StaffProfileId == profile.Id) &&
+            !db.StaffAssignments.Any(assignment =>
+                assignment.StaffProfileId == profile.Id &&
+                !authorizedAssignments.Any(allowed =>
+                    allowed.Id == assignment.Id)));
     }
 
     private async Task<ClinicianIdentityResult<StaffIdentityLink>> GetManageableLinkAsync(
