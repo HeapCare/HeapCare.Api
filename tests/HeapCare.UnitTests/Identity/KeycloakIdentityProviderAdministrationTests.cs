@@ -240,7 +240,11 @@ public sealed class KeycloakIdentityProviderAdministrationTests
                 return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"admin-access-token","expires_in":300}"""));
 
             if (request.Method == HttpMethod.Get)
-                return Task.FromResult(Json(HttpStatusCode.OK, $"""{"id":"external-subject-1","enabled":{{enabled.ToString().ToLowerInvariant()}}}"""));
+                return Task.FromResult(Json(
+                    HttpStatusCode.OK,
+                    enabled
+                        ? """{"id":"external-subject-1","enabled":true}"""
+                        : """{"id":"external-subject-1","enabled":false}"""));
 
             Assert.Equal(HttpMethod.Put, request.Method);
             updateCount++;
