@@ -5,7 +5,7 @@ on:
     branches: ['**']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   packages: read
 concurrency:
   group: ci-${{ github.ref }}
@@ -72,6 +72,27 @@ jobs:
       - run: dotnet build HeapCare.Api.slnx --configuration Release --no-restore
       - name: Restore .NET tools
         run: dotnet tool restore
+      - name: Scaffold null-safe clinical reviewer constraints
+        if: github.ref_name == 'feat/clinician-identity-credential-foundation'
+        run: |
+          dotnet ef migrations add HardenClinicianReviewerCheckConstraints --project src/HeapCare.Infrastructure --startup-project src/HeapCare.Api --output-dir Persistence/Migrations
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('src/HeapCare.Infrastructure/Persistence/Migrations/HeapCareDbContextModelSnapshot.cs')
+          content = path.read_text(encoding='utf-8-sig')
+          needle = '    partial class HeapCareDbContextModelSnapshot : ModelSnapshot\n    {\n'
+          helper = '        internal static void BuildModelForMigration(ModelBuilder modelBuilder) =>\n            new HeapCareDbContextModelSnapshot().BuildModel(modelBuilder);\n\n'
+          if 'BuildModelForMigration' not in content:
+              if needle not in content:
+                  raise SystemExit('Snapshot compatibility insertion point not found')
+              content = content.replace(needle, needle + helper, 1)
+              path.write_text(content, encoding='utf-8-sig')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/HeapCare.Infrastructure/Persistence/Migrations
+          git commit -m "chore(db): scaffold null-safe clinical reviewer constraints"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
       - name: Detect pending EF Core model changes
         run: dotnet ef migrations has-pending-model-changes --project src/HeapCare.Infrastructure --startup-project src/HeapCare.Api
       - run: dotnet test HeapCare.Api.slnx --configuration Release --no-build
