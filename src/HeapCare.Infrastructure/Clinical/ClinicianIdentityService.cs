@@ -125,13 +125,15 @@ public sealed class ClinicianIdentityService(
         if (!ValidReason(input.ReasonCode))
             return Fail<ClinicianIdentityLinkDto>("A reason code is required.", 400);
 
-        link.Status = StaffIdentityLinkStatuses.Rejected;
-        link.RevokedAtUtc = DateTimeOffset.UtcNow;
-        link.RevokedByIssuer = Issuer!;
-        link.RevokedBySubject = Subject!;
-        link.ReasonCode = input.ReasonCode.Trim();
+        var entity = await db.StaffIdentityLinks
+            .FirstAsync(x => x.Id == link.Id, ct);
+        entity.Status = StaffIdentityLinkStatuses.Rejected;
+        entity.RevokedAtUtc = DateTimeOffset.UtcNow;
+        entity.RevokedByIssuer = Issuer!;
+        entity.RevokedBySubject = Subject!;
+        entity.ReasonCode = input.ReasonCode.Trim();
         await db.SaveChangesAsync(ct);
-        return Ok(ToDto(link));
+        return Ok(ToDto(entity));
     }
 
     public async Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RevokeLinkAsync(
@@ -145,13 +147,15 @@ public sealed class ClinicianIdentityService(
         if (!ValidReason(input.ReasonCode))
             return Fail<ClinicianIdentityLinkDto>("A reason code is required.", 400);
 
-        link.Status = StaffIdentityLinkStatuses.Revoked;
-        link.RevokedAtUtc = DateTimeOffset.UtcNow;
-        link.RevokedByIssuer = Issuer!;
-        link.RevokedBySubject = Subject!;
-        link.ReasonCode = input.ReasonCode.Trim();
+        var entity = await db.StaffIdentityLinks
+            .FirstAsync(x => x.Id == link.Id, ct);
+        entity.Status = StaffIdentityLinkStatuses.Revoked;
+        entity.RevokedAtUtc = DateTimeOffset.UtcNow;
+        entity.RevokedByIssuer = Issuer!;
+        entity.RevokedBySubject = Subject!;
+        entity.ReasonCode = input.ReasonCode.Trim();
         await db.SaveChangesAsync(ct);
-        return Ok(ToDto(link));
+        return Ok(ToDto(entity));
     }
 
     public async Task<ClinicianIdentityResult<CredentialEvidenceDto>> RegisterEvidenceAsync(
