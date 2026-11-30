@@ -204,6 +204,32 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.Equal(CredentialEvidenceStatuses.Verified, verification.Value!.Status);
         }
 
+        using (var selfRevokeScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
+        {
+            var service = selfRevokeScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
+            var selfRevoke = await service.RevokeEvidenceAsync(
+                staffId,
+                evidenceId,
+                new CredentialEvidenceReviewRequest("self-revocation"),
+                CancellationToken.None);
+
+            Assert.False(selfRevoke.IsSuccess);
+            Assert.Equal((int)HttpStatusCode.Forbidden, selfRevoke.StatusCode);
+        }
+
+        using (var mismatchedEvidenceRevokeScope = CreateAuthorizedActorScope(tenantId, reviewerSubject))
+        {
+            var service = mismatchedEvidenceRevokeScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
+            var mismatchedParent = await service.RevokeEvidenceAsync(
+                Guid.NewGuid(),
+                evidenceId,
+                new CredentialEvidenceReviewRequest("wrong-parent"),
+                CancellationToken.None);
+
+            Assert.False(mismatchedParent.IsSuccess);
+            Assert.Equal(404, mismatchedParent.StatusCode);
+        }
+
         Guid privilegeId;
         using (var requesterScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
         {
@@ -265,6 +291,49 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.Equal(ClinicalPrivilegeStatuses.Active, activation.Value!.Status);
         }
 
+        Guid secondPrivilegeId;
+        using (var requesterScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
+        {
+            var service = requesterScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
+            var requested = await service.RequestPrivilegeAsync(
+                new ClinicalPrivilegeRequest(
+                    staffId,
+                    hospitalId,
+                    departmentId,
+                    "opd.encounter.amend",
+                    today,
+                    today.AddYears(1),
+                    "privilege-after-revocation"),
+                CancellationToken.None);
+
+            Assert.True(requested.IsSuccess, requested.Error);
+            secondPrivilegeId = requested.Value!.Id;
+        }
+
+        using (var reviewerScope = CreateAuthorizedActorScope(tenantId, reviewerSubject))
+        {
+            var service = reviewerScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
+            var revoked = await service.RevokeEvidenceAsync(
+                staffId,
+                evidenceId,
+                new CredentialEvidenceReviewRequest("registration-suspended-by-authority"),
+                CancellationToken.None);
+
+            Assert.True(revoked.IsSuccess, revoked.Error);
+            Assert.Equal(CredentialEvidenceStatuses.Revoked, revoked.Value!.Status);
+            Assert.Null(revoked.Value.VerifiedAtUtc);
+
+            var activationAfterRevocation = await service.ReviewPrivilegeAsync(
+                staffId,
+                secondPrivilegeId,
+                ClinicalPrivilegeStatuses.Active,
+                new ClinicalPrivilegeReviewRequest("must-fail-after-credential-revocation"),
+                CancellationToken.None);
+
+            Assert.False(activationAfterRevocation.IsSuccess);
+            Assert.Equal(409, activationAfterRevocation.StatusCode);
+        }
+
         using (var verifyScope = _factory.Services.CreateScope())
         {
             verifyScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
@@ -275,7 +344,11 @@ public sealed class ClinicianIdentityDualControlServiceTests
                 .SingleAsync(value => value.Id == evidenceId);
             Assert.Equal(requesterSubject, evidence.RegisteredBySubject);
             Assert.Equal(reviewerSubject, evidence.ReviewedBySubject);
-            Assert.Equal(reviewerSubject, evidence.VerifiedBySubject);
+            Assert.Equal(CredentialEvidenceStatuses.Revoked, evidence.Status);
+            Assert.Equal(reviewerSubject, evidence.ReviewedBySubject);
+            Assert.Null(evidence.VerifiedBySubject);
+            Assert.Null(evidence.VerifiedAtUtc);
+            Assert.Equal("registration-suspended-by-authority", evidence.ReviewReasonCode);
 
             var privilege = await db.ClinicalPrivileges
                 .AsNoTracking()
