@@ -92,7 +92,9 @@ public sealed class ClinicianIdentityService(
             return Fail<ClinicianIdentityLinkDto>("The requester cannot approve their own identity link.", 403);
 
         var identityStillMember = await db.TenantMemberships.AnyAsync(
-            x => x.UserIdentityId == link.UserIdentityId && x.IsActive, ct);
+            x => x.TenantId == db.CurrentTenantId &&
+                 x.UserIdentityId == link.UserIdentityId &&
+                 x.IsActive, ct);
         var staffStillActive = await ManageableStaff(link.StaffProfileId)
             .AnyAsync(x => x.IsActive, ct);
         if (!identityStillMember || !staffStillActive)
