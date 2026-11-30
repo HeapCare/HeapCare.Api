@@ -28,6 +28,12 @@ public static class RateLimitingServiceCollectionExtensions
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
             {
+                // Kubernetes/load-balancer probes must remain reliable during
+                // load or recovery. Exempt only the two explicit health routes;
+                // ordinary API traffic and invitation acceptance stay limited.
+                if (IsHealthProbe(context.Request.Path))
+                    return RateLimitPartition.GetNoLimiter("health-probes");
+
                 var subject = context.User.FindFirst("sub")?.Value;
                 var isAuthenticated = context.User.Identity?.IsAuthenticated == true &&
                     !string.IsNullOrWhiteSpace(subject);
@@ -89,4 +95,8 @@ public static class RateLimitingServiceCollectionExtensions
 
         return services;
     }
+
+    private static bool IsHealthProbe(PathString path) =>
+        string.Equals(path.Value, "/health/live", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(path.Value, "/health/ready", StringComparison.OrdinalIgnoreCase);
 }
