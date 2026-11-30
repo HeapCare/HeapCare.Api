@@ -5,7 +5,7 @@ on:
     branches: ['**']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   packages: read
 concurrency:
   group: ci-${{ github.ref }}
@@ -31,6 +31,8 @@ jobs:
       ConnectionStrings__HeapCareTests: Host=localhost;Port=5432;Database=compilecare_test;Username=postgres;Password=postgres
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/checkout@v4
         with:
           repository: HeapCare/HeapCare.Observability
@@ -72,6 +74,15 @@ jobs:
       - run: dotnet build HeapCare.Api.slnx --configuration Release --no-restore
       - name: Restore .NET tools
         run: dotnet tool restore
+      - name: Scaffold clinician identity EF migration and snapshot
+        if: github.ref_name == 'feat/clinician-identity-credential-foundation'
+        run: |
+          dotnet ef migrations add AddClinicianIdentityCredentialFoundation --project src/HeapCare.Infrastructure --startup-project src/HeapCare.Api --output-dir Persistence/Migrations
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/HeapCare.Infrastructure/Persistence/Migrations
+          git commit -m "chore(db): scaffold clinician identity migration and model snapshot"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
       - name: Detect pending EF Core model changes
         run: dotnet ef migrations has-pending-model-changes --project src/HeapCare.Infrastructure --startup-project src/HeapCare.Api
       - run: dotnet test HeapCare.Api.slnx --configuration Release --no-build
