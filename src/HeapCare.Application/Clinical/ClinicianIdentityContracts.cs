@@ -12,6 +12,23 @@ public static class ClinicianIdentityPermissions
     public const string PrivilegeManage = "clinician.privilege.manage";
 }
 
+public sealed record ClinicianIdentityLinkCreateInput(Guid UserIdentityId, string ReasonCode);
+public sealed record CredentialEvidenceCreateInput(
+    string EvidenceReference,
+    string EvidenceType,
+    string IssuingAuthority,
+    DateOnly? ValidFrom,
+    DateOnly? ValidUntil);
+public sealed record CredentialEvidenceReviewInput(bool Verified, string ReasonCode);
+public sealed record ClinicalPrivilegeCreateInput(
+    Guid HospitalId,
+    Guid? DepartmentId,
+    string CapabilityCode,
+    DateOnly EffectiveFrom,
+    DateOnly? EffectiveUntil,
+    string ReasonCode);
+public sealed record ClinicalPrivilegeReviewInput(string Status, string ReasonCode);
+
 public sealed record ClinicianIdentityLinkRequest(Guid StaffProfileId, Guid UserIdentityId, string ReasonCode);
 public sealed record ClinicianIdentityLinkReview(string ReasonCode);
 public sealed record CredentialEvidenceRegisterRequest(
