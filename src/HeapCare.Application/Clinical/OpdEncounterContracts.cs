@@ -58,6 +58,40 @@ public sealed record OpdEncounterDto(
     string? CancellationReason,
     IReadOnlyList<OpdEncounterAmendmentDto> Amendments);
 
+public sealed record OpdEncounterHistoryQuery(
+    Guid? DepartmentId = null,
+    int Page = 1,
+    int PageSize = 25)
+{
+    public int SafePageSize => PageSize < 1 ? 25 : Math.Min(PageSize, 100);
+    public int SafePage => Page < 1 ? 1 : Math.Min(Page, int.MaxValue / SafePageSize);
+    public int Skip => (SafePage - 1) * SafePageSize;
+}
+
+/// <summary>
+/// A minimum-metadata view of a prior OPD visit for the clinical Patient Chart.
+/// Clinical note text, patient demographics, internal patient IDs and author
+/// identities are deliberately excluded from this timeline contract.
+/// </summary>
+public sealed record OpdEncounterHistoryItemDto(
+    Guid Id,
+    Guid DepartmentId,
+    string DepartmentName,
+    string Status,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? SignedAtUtc,
+    DateTimeOffset? ClosedAtUtc,
+    bool HasAmendments);
+
+public sealed record OpdEncounterHistoryPage(
+    IReadOnlyList<OpdEncounterHistoryItemDto> Items,
+    int Page,
+    int PageSize,
+    int TotalCount)
+{
+    public int TotalPages => TotalCount == 0 ? 0 : (int)Math.Ceiling((double)TotalCount / PageSize);
+}
+
 public sealed record OpdEncounterResult<T>(T? Value, string? Error, int StatusCode)
 {
     public bool IsSuccess => Error is null;
@@ -73,6 +107,8 @@ public interface IOpdEncounterService
         Guid hospitalId, Guid encounterId, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterDto>> GetByQueueEntryAsync(
         Guid hospitalId, Guid queueEntryId, CancellationToken cancellationToken);
+    Task<OpdEncounterResult<OpdEncounterHistoryPage>> ListPatientHistoryAsync(
+        Guid hospitalId, Guid patientId, OpdEncounterHistoryQuery query, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterDto>> UpdateNoteAsync(
         Guid hospitalId, Guid encounterId, OpdEncounterNoteInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterDto>> SignAsync(

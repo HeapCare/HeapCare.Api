@@ -19,6 +19,7 @@ All routes are tenant-scoped and hospital-scoped under `/api/v1/hospitals/{hospi
 | POST | `/queue/{queueEntryId}/encounter` | `encounter.manage` |
 | GET | `/queue/{queueEntryId}/encounter` | `encounter.read` |
 | GET | `/encounters/{encounterId}` | `encounter.read` |
+| GET | `/patients/{patientId}/clinical-history` | `patient.identity.read` + `encounter.read` |
 | PUT | `/encounters/{encounterId}/note` | `encounter.manage` |
 | POST | `/encounters/{encounterId}/sign` | `encounter.sign` |
 | POST | `/encounters/{encounterId}/amendments` | `encounter.amend` |
@@ -26,6 +27,18 @@ All routes are tenant-scoped and hospital-scoped under `/api/v1/hospitals/{hospi
 | POST | `/encounters/{encounterId}/cancel` | `encounter.manage` |
 
 The initial role mapping is the explicitly provisioned `ClinicalUser` membership role. It receives `patient.identity.read` to retrieve hospital-scoped patient identity details by known patient ID for encounter verification (without general patient-search access), read-only `facility.read` to load its assigned hospital's department context, read-only `queue.read` to discover operational queue tokens, and the four encounter permissions. It does not receive `queue.manage`; clinical users cannot call, cancel, mark no-show or otherwise transition queue entries. All access still requires a matching hospital/department scope. This role is an administrative authorization assertion; it does not prove a professional qualification, licence or clinical privilege. Queue permissions do not grant access to clinical notes.
+
+## Clinical Patient Chart — first history slice
+
+The read-only prior-visit timeline is available at:
+
+`GET /api/v1/hospitals/{hospitalId}/opd/patients/{patientId}/clinical-history`
+
+Optional query parameters are `departmentId`, `page` (default 1) and `pageSize` (default 25, maximum 100). Results are ordered newest first with a stable encounter-ID tie-breaker. The response contains encounter ID, department ID/name, status, start/sign/close timestamps and a boolean indicating whether amendments exist.
+
+This endpoint is deliberately not a complete Patient Chart. It returns no patient demographics, MRN/identifiers, encounter note sections, amendment reason/content, author identity, billing data or cross-hospital history. It requires both `patient.identity.read` and `encounter.read` from the **same active role assignment**. A department-scoped caller is limited to that department's encounters and must have an existing queue relationship with the patient in that department; a hospital registration by itself does not disclose a patient to another department. A supplied department filter outside the caller's authorized scope returns the same non-disclosing 404 as an unavailable patient chart.
+
+The tenant-scoped audit middleware records the read using route/resource metadata only; it does not store the patient payload or clinical note text. This slice uses existing permissions only and does not grant new access to reception, billing, or IPD roles. Clinical stakeholder review is still required before adding section-level clinical content, observations, diagnoses, prescriptions or broader history visibility.
 
 ## Encounter lifecycle
 

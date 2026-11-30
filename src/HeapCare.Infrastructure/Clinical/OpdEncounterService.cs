@@ -1,4 +1,5 @@
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Patients;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -91,6 +92,136 @@ public sealed class OpdEncounterService(
         return encounterId.HasValue
             ? await GetAsync(hospitalId, encounterId.Value, cancellationToken)
             : OpdEncounterResult<OpdEncounterDto>.Failure("Encounter not found.", 404);
+    }
+
+    public async Task<OpdEncounterResult<OpdEncounterHistoryPage>> ListPatientHistoryAsync(
+        Guid hospitalId,
+        Guid patientId,
+        OpdEncounterHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty)
+            return OpdEncounterResult<OpdEncounterHistoryPage>.Failure("Patient not found.", 404);
+
+        // Both permissions must come from the same active role assignment. A
+        // caller cannot combine patient identity from one assignment with
+        // clinical encounter access from another assignment or hospital scope.
+        var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(
+            PatientPermissions.IdentityRead,
+            OpdEncounterPermissions.Read);
+
+        var hasHospitalWideAccess = authorizedScopes.Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+             scope.HospitalId == hospitalId));
+
+        var permittedDepartmentIds = authorizedScopes
+            .Where(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Department &&
+                scope.HospitalId == hospitalId &&
+                scope.DepartmentId.HasValue)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
+        if (!hasHospitalWideAccess && permittedDepartmentIds.Length == 0)
+            return OpdEncounterResult<OpdEncounterHistoryPage>.Failure("Patient not found.", 404);
+
+        if (query.DepartmentId is Guid requestedDepartmentId)
+        {
+            if (requestedDepartmentId == Guid.Empty ||
+                (!hasHospitalWideAccess && !permittedDepartmentIds.Contains(requestedDepartmentId)))
+            {
+                return OpdEncounterResult<OpdEncounterHistoryPage>.Failure("Patient not found.", 404);
+            }
+
+            var departmentExists = await db.Departments.AsNoTracking().AnyAsync(
+                department =>
+                    department.Id == requestedDepartmentId &&
+                    department.HospitalId == hospitalId,
+                cancellationToken);
+            if (!departmentExists)
+                return OpdEncounterResult<OpdEncounterHistoryPage>.Failure("Patient not found.", 404);
+        }
+
+        var registrationExists = await db.HospitalPatientRegistrations.AsNoTracking().AnyAsync(
+            registration =>
+                registration.HospitalId == hospitalId &&
+                registration.PatientId == patientId,
+            cancellationToken);
+        if (!registrationExists)
+            return OpdEncounterResult<OpdEncounterHistoryPage>.Failure("Patient not found.", 404);
+
+        if (!hasHospitalWideAccess)
+        {
+            // Department-scoped identity access is relationship-based: a
+            // hospital registration alone must not disclose that the patient
+            // exists to an unrelated department. Match the established
+            // GetDepartmentPatient rule before returning history (including an
+            // empty timeline).
+            var hasDepartmentQueueHistory = await db.QueueEntries.AsNoTracking().AnyAsync(
+                queue =>
+                    queue.HospitalId == hospitalId &&
+                    queue.PatientId == patientId &&
+                    (query.DepartmentId.HasValue
+                        ? queue.DepartmentId == query.DepartmentId.Value
+                        : permittedDepartmentIds.Contains(queue.DepartmentId)),
+                cancellationToken);
+            if (!hasDepartmentQueueHistory)
+                return OpdEncounterResult<OpdEncounterHistoryPage>.Failure("Patient not found.", 404);
+        }
+
+        var filtered = db.OpdEncounters.AsNoTracking()
+            .Where(encounter =>
+                encounter.HospitalId == hospitalId &&
+                encounter.PatientId == patientId);
+
+        if (query.DepartmentId is Guid departmentId)
+        {
+            filtered = filtered.Where(encounter => encounter.DepartmentId == departmentId);
+        }
+        else if (!hasHospitalWideAccess)
+        {
+            filtered = filtered.Where(encounter =>
+                permittedDepartmentIds.Contains(encounter.DepartmentId));
+        }
+
+        var page = query.SafePage;
+        var pageSize = query.SafePageSize;
+        var totalCount = await filtered.CountAsync(cancellationToken);
+
+        var items = await (
+            from encounter in filtered
+            join department in db.Departments.AsNoTracking()
+                on new
+                {
+                    encounter.TenantId,
+                    encounter.HospitalId,
+                    DepartmentId = encounter.DepartmentId
+                }
+                equals new
+                {
+                    department.TenantId,
+                    department.HospitalId,
+                    DepartmentId = department.Id
+                }
+            orderby encounter.StartedAtUtc descending, encounter.Id descending
+            select new OpdEncounterHistoryItemDto(
+                encounter.Id,
+                encounter.DepartmentId,
+                department.Name,
+                encounter.Status,
+                encounter.StartedAtUtc,
+                encounter.SignedAtUtc,
+                encounter.ClosedAtUtc,
+                db.OpdEncounterAmendments.AsNoTracking()
+                    .Any(amendment => amendment.EncounterId == encounter.Id)))
+            .Skip(query.Skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return OpdEncounterResult<OpdEncounterHistoryPage>.Success(
+            new OpdEncounterHistoryPage(items, page, pageSize, totalCount));
     }
 
     public async Task<OpdEncounterResult<OpdEncounterDto>> UpdateNoteAsync(
