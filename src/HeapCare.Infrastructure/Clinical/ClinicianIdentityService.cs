@@ -79,9 +79,9 @@ public sealed class ClinicianIdentityService(
     }
 
     public async Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> ApproveLinkAsync(
-        Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
+        Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
     {
-        var found = await GetManageableLinkAsync(linkId, ct);
+        var found = await GetManageableLinkAsync(staffId, linkId, ct);
         if (!found.IsSuccess) return Fail<ClinicianIdentityLinkDto>(found.Error!, found.StatusCode);
         var link = found.Value!;
         if (link.Status != StaffIdentityLinkStatuses.Pending)
@@ -117,9 +117,9 @@ public sealed class ClinicianIdentityService(
     }
 
     public async Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RejectLinkAsync(
-        Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
+        Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
     {
-        var found = await GetManageableLinkAsync(linkId, ct);
+        var found = await GetManageableLinkAsync(staffId, linkId, ct);
         if (!found.IsSuccess) return Fail<ClinicianIdentityLinkDto>(found.Error!, found.StatusCode);
         var link = found.Value!;
         if (link.Status != StaffIdentityLinkStatuses.Pending)
@@ -128,7 +128,7 @@ public sealed class ClinicianIdentityService(
             return Fail<ClinicianIdentityLinkDto>("A reason code is required.", 400);
 
         var entity = await db.StaffIdentityLinks
-            .FirstAsync(x => x.Id == link.Id, ct);
+            .FirstAsync(x => x.Id == link.Id && x.StaffProfileId == staffId, ct);
         entity.Status = StaffIdentityLinkStatuses.Rejected;
         entity.RevokedAtUtc = DateTimeOffset.UtcNow;
         entity.RevokedByIssuer = Issuer!;
@@ -139,9 +139,9 @@ public sealed class ClinicianIdentityService(
     }
 
     public async Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RevokeLinkAsync(
-        Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
+        Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct)
     {
-        var found = await GetManageableLinkAsync(linkId, ct);
+        var found = await GetManageableLinkAsync(staffId, linkId, ct);
         if (!found.IsSuccess) return Fail<ClinicianIdentityLinkDto>(found.Error!, found.StatusCode);
         var link = found.Value!;
         if (link.Status != StaffIdentityLinkStatuses.Active)
@@ -202,16 +202,16 @@ public sealed class ClinicianIdentityService(
     }
 
     public async Task<ClinicianIdentityResult<CredentialEvidenceDto>> ReviewEvidenceAsync(
-        Guid evidenceId, bool verified, CredentialEvidenceReviewRequest input, CancellationToken ct)
+        Guid staffId, Guid evidenceId, bool verified, CredentialEvidenceReviewRequest input, CancellationToken ct)
     {
         if (!HasActor()) return Fail<CredentialEvidenceDto>("Validated actor identity is required.", 401);
         if (!ValidReason(input.ReasonCode))
             return Fail<CredentialEvidenceDto>("A reason code is required.", 400);
 
         var evidence = await db.ProfessionalCredentialEvidence
-            .FirstOrDefaultAsync(x => x.Id == evidenceId, ct);
+            .FirstOrDefaultAsync(x => x.Id == evidenceId && x.StaffProfileId == staffId, ct);
         if (evidence is null ||
-            !await ManageableStaff(evidence.StaffProfileId).AnyAsync(ct))
+            !await ManageableStaff(staffId).AnyAsync(ct))
             return Fail<CredentialEvidenceDto>("Credential evidence not found.", 404);
         if (evidence.Status != CredentialEvidenceStatuses.Pending)
             return Fail<CredentialEvidenceDto>("Only pending evidence can be reviewed.", 409);
@@ -300,7 +300,7 @@ public sealed class ClinicianIdentityService(
     }
 
     public async Task<ClinicianIdentityResult<ClinicalPrivilegeDto>> ReviewPrivilegeAsync(
-        Guid privilegeId, string status, ClinicalPrivilegeReviewRequest input, CancellationToken ct)
+        Guid staffId, Guid privilegeId, string status, ClinicalPrivilegeReviewRequest input, CancellationToken ct)
     {
         if (!HasActor()) return Fail<ClinicalPrivilegeDto>("Validated actor identity is required.", 401);
         if (!ValidReason(input.ReasonCode))
@@ -310,8 +310,9 @@ public sealed class ClinicianIdentityService(
             return Fail<ClinicalPrivilegeDto>("Unsupported privilege state.", 400);
 
         var privilege = await db.ClinicalPrivileges
-            .FirstOrDefaultAsync(x => x.Id == privilegeId, ct);
+            .FirstOrDefaultAsync(x => x.Id == privilegeId && x.StaffProfileId == staffId, ct);
         if (privilege is null ||
+            !await ManageableStaff(staffId).AnyAsync(ct) ||
             !roleAssignments.CanManageHospital(StaffPermissions.Manage, privilege.HospitalId) ||
             (privilege.DepartmentId.HasValue &&
              !roleAssignments.CanManageDepartment(
@@ -451,11 +452,11 @@ public sealed class ClinicianIdentityService(
     }
 
     private async Task<ClinicianIdentityResult<StaffIdentityLink>> GetManageableLinkAsync(
-        Guid linkId, CancellationToken ct)
+        Guid staffId, Guid linkId, CancellationToken ct)
     {
         var link = await db.StaffIdentityLinks
-            .FirstOrDefaultAsync(x => x.Id == linkId, ct);
-        if (link is null || !await ManageableStaff(link.StaffProfileId).AnyAsync(ct))
+            .FirstOrDefaultAsync(x => x.Id == linkId && x.StaffProfileId == staffId, ct);
+        if (link is null || !await ManageableStaff(staffId).AnyAsync(ct))
             return Fail<StaffIdentityLink>("Identity link not found.", 404);
         if (!HasActor())
             return Fail<StaffIdentityLink>("Validated actor identity is required.", 401);
