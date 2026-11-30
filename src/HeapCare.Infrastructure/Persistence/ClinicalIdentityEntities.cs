@@ -39,6 +39,12 @@ public sealed class ProfessionalCredentialEvidence : TenantOwnedEntity
     public string Status { get; set; } = CredentialEvidenceStatuses.Pending;
     public DateOnly? ValidFrom { get; set; }
     public DateOnly? ValidUntil { get; set; }
+    public DateTimeOffset RegisteredAtUtc { get; set; }
+    public string RegisteredByIssuer { get; set; } = string.Empty;
+    public string RegisteredBySubject { get; set; } = string.Empty;
+    public DateTimeOffset? ReviewedAtUtc { get; set; }
+    public string? ReviewedByIssuer { get; set; }
+    public string? ReviewedBySubject { get; set; }
     public DateTimeOffset? VerifiedAtUtc { get; set; }
     public string? VerifiedByIssuer { get; set; }
     public string? VerifiedBySubject { get; set; }
@@ -70,6 +76,9 @@ public sealed class ClinicalPrivilege : TenantOwnedEntity
     public DateOnly? EffectiveUntil { get; set; }
     public string GrantedByIssuer { get; set; } = string.Empty;
     public string GrantedBySubject { get; set; } = string.Empty;
+    public DateTimeOffset? ApprovedAtUtc { get; set; }
+    public string? ApprovedByIssuer { get; set; }
+    public string? ApprovedBySubject { get; set; }
     public string? RevokedByIssuer { get; set; }
     public string? RevokedBySubject { get; set; }
     public DateTimeOffset? RevokedAtUtc { get; set; }
