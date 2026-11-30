@@ -154,6 +154,149 @@ public sealed class KeycloakIdentityProviderAdministrationTests
         Assert.Equal(0, handler.RequestCount);
     }
 
+    [Fact]
+    public async Task GetIdentityStatus_WhenProviderAdminAuthenticationIsRejected_ReportsAuthenticationFailure()
+    {
+        var handler = new StubHandler((request, _) =>
+        {
+            Assert.EndsWith("/realms/master/protocol/openid-connect/token", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(Json(HttpStatusCode.Unauthorized, """{"error":"invalid_client"}"""));
+        });
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GetIdentityStatusAsync(Identity, CancellationToken.None);
+
+        Assert.Equal(IdentityProviderOperationOutcomes.Failed, result.Outcome);
+        Assert.Equal("provider_admin_authentication_failed", result.ErrorCode);
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task GetIdentityStatus_WhenProviderIsUnavailable_ReportsStableUnavailableCode()
+    {
+        var handler = new StubHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/realms/master/protocol/openid-connect/token", StringComparison.Ordinal))
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"admin-access-token","expires_in":300}"""));
+
+            return Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, """{"error":"temporarily_unavailable"}"""));
+        });
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GetIdentityStatusAsync(Identity, CancellationToken.None);
+
+        Assert.Equal(IdentityProviderOperationOutcomes.Failed, result.Outcome);
+        Assert.Equal("provider_unavailable", result.ErrorCode);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task GetIdentityStatus_WhenProviderRateLimitsTheRequest_ReportsRateLimitedCode()
+    {
+        var handler = new StubHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/realms/master/protocol/openid-connect/token", StringComparison.Ordinal))
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"admin-access-token","expires_in":300}"""));
+
+            return Task.FromResult(Json(HttpStatusCode.TooManyRequests, """{"error":"slow_down"}"""));
+        });
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GetIdentityStatusAsync(Identity, CancellationToken.None);
+
+        Assert.Equal(IdentityProviderOperationOutcomes.Failed, result.Outcome);
+        Assert.Equal("provider_rate_limited", result.ErrorCode);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task GetIdentityStatus_WhenProviderRequestTimesOut_ReportsTimeoutCode()
+    {
+        var handler = new StubHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/realms/master/protocol/openid-connect/token", StringComparison.Ordinal))
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"admin-access-token","expires_in":300}"""));
+
+            throw new TaskCanceledException("The provider request timed out.");
+        });
+        var provider = CreateProvider(handler);
+
+        var result = await provider.GetIdentityStatusAsync(Identity, CancellationToken.None);
+
+        Assert.Equal(IdentityProviderOperationOutcomes.Failed, result.Outcome);
+        Assert.Equal("provider_timeout", result.ErrorCode);
+        Assert.Equal(2, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task SetIdentityEnabled_WhenProviderAppliesChangeButResponseIsLost_RetryReconcilesWithoutDuplicateMutation()
+    {
+        var enabled = false;
+        var updateCount = 0;
+        var handler = new StubHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/realms/master/protocol/openid-connect/token", StringComparison.Ordinal))
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"admin-access-token","expires_in":300}"""));
+
+            if (request.Method == HttpMethod.Get)
+                return Task.FromResult(Json(
+                    HttpStatusCode.OK,
+                    enabled
+                        ? """{"id":"external-subject-1","enabled":true}"""
+                        : """{"id":"external-subject-1","enabled":false}"""));
+
+            Assert.Equal(HttpMethod.Put, request.Method);
+            updateCount++;
+            enabled = true;
+
+            // Simulate Keycloak applying the requested state but the caller
+            // losing the response. A safe retry must re-read current state.
+            if (updateCount == 1)
+                return Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, """{"error":"response_lost"}"""));
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        var provider = CreateProvider(handler);
+
+        var firstAttempt = await provider.SetIdentityEnabledAsync(Identity, enabled: true, CancellationToken.None);
+        var retry = await provider.SetIdentityEnabledAsync(Identity, enabled: true, CancellationToken.None);
+
+        Assert.Equal(IdentityProviderOperationOutcomes.Failed, firstAttempt.Outcome);
+        Assert.Equal("provider_unavailable", firstAttempt.ErrorCode);
+        Assert.Equal(IdentityProviderOperationOutcomes.AlreadyInDesiredState, retry.Outcome);
+        Assert.Equal(1, updateCount);
+        Assert.Equal(4, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task AdminAccessToken_IsReusedAcrossProviderOperationsUntilItExpires()
+    {
+        var handler = new StubHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/realms/master/protocol/openid-connect/token", StringComparison.Ordinal))
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"access_token":"admin-access-token","expires_in":300}"""));
+
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            Assert.Equal("admin-access-token", request.Headers.Authorization?.Parameter);
+            if (request.Method == HttpMethod.Get && path.EndsWith("/admin/realms/heapcare/users/external-subject-1", StringComparison.Ordinal))
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"id":"external-subject-1","enabled":true}"""));
+
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.EndsWith("/admin/realms/heapcare/users/external-subject-1/logout", path);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        var provider = CreateProvider(handler);
+
+        var status = await provider.GetIdentityStatusAsync(Identity, CancellationToken.None);
+        var revoke = await provider.RevokeSessionsAsync(Identity, CancellationToken.None);
+
+        Assert.Equal(IdentityProviderOperationOutcomes.Succeeded, status.Outcome);
+        Assert.Equal(IdentityProviderOperationOutcomes.Succeeded, revoke.Outcome);
+        Assert.Equal(3, handler.RequestCount);
+    }
+
     private static KeycloakIdentityProviderAdministration CreateProvider(
         StubHandler handler,
         bool enabled = true)
