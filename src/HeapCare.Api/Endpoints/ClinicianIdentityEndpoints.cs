@@ -45,13 +45,14 @@ public static class ClinicianIdentityEndpoints
         .RequireAuthorization(AuthorizationPolicies.ClinicianIdentityLinkRequest);
 
         group.MapPost("/identity-links/{linkId:guid}/approve", async (
+            Guid staffId,
             Guid linkId,
             ClinicianIdentityLinkReview request,
             HttpContext httpContext,
             IClinicianIdentityService service,
             CancellationToken ct) =>
         {
-            var result = await service.ApproveLinkAsync(linkId, request, ct);
+            var result = await service.ApproveLinkAsync(staffId, linkId, request, ct);
             if (!result.IsSuccess)
                 return Results.Problem(
                     title: "Clinician identity link approval failed",
@@ -65,13 +66,14 @@ public static class ClinicianIdentityEndpoints
         .RequireAuthorization(AuthorizationPolicies.ClinicianIdentityLinkApprove);
 
         group.MapPost("/identity-links/{linkId:guid}/reject", async (
+            Guid staffId,
             Guid linkId,
             ClinicianIdentityLinkReview request,
             HttpContext httpContext,
             IClinicianIdentityService service,
             CancellationToken ct) =>
         {
-            var result = await service.RejectLinkAsync(linkId, request, ct);
+            var result = await service.RejectLinkAsync(staffId, linkId, request, ct);
             if (!result.IsSuccess)
                 return Results.Problem(
                     title: "Clinician identity link rejection failed",
@@ -85,13 +87,14 @@ public static class ClinicianIdentityEndpoints
         .RequireAuthorization(AuthorizationPolicies.ClinicianIdentityLinkApprove);
 
         group.MapPost("/identity-links/{linkId:guid}/revoke", async (
+            Guid staffId,
             Guid linkId,
             ClinicianIdentityLinkReview request,
             HttpContext httpContext,
             IClinicianIdentityService service,
             CancellationToken ct) =>
         {
-            var result = await service.RevokeLinkAsync(linkId, request, ct);
+            var result = await service.RevokeLinkAsync(staffId, linkId, request, ct);
             if (!result.IsSuccess)
                 return Results.Problem(
                     title: "Clinician identity link revocation failed",
@@ -143,6 +146,7 @@ public static class ClinicianIdentityEndpoints
         .RequireAuthorization(AuthorizationPolicies.ClinicianCredentialManage);
 
         group.MapPost("/credentials/{evidenceId:guid}/review", async (
+            Guid staffId,
             Guid evidenceId,
             CredentialEvidenceReviewInput request,
             HttpContext httpContext,
@@ -150,6 +154,7 @@ public static class ClinicianIdentityEndpoints
             CancellationToken ct) =>
         {
             var result = await service.ReviewEvidenceAsync(
+                staffId,
                 evidenceId,
                 request.Verified,
                 new CredentialEvidenceReviewRequest(request.ReasonCode),
@@ -206,6 +211,7 @@ public static class ClinicianIdentityEndpoints
         .RequireAuthorization(AuthorizationPolicies.ClinicianPrivilegeManage);
 
         group.MapPost("/privileges/{privilegeId:guid}/review", async (
+            Guid staffId,
             Guid privilegeId,
             ClinicalPrivilegeReviewInput request,
             HttpContext httpContext,
@@ -213,6 +219,7 @@ public static class ClinicianIdentityEndpoints
             CancellationToken ct) =>
         {
             var result = await service.ReviewPrivilegeAsync(
+                staffId,
                 privilegeId,
                 request.Status,
                 new ClinicalPrivilegeReviewRequest(request.ReasonCode),
