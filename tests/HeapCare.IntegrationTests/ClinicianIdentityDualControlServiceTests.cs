@@ -111,6 +111,7 @@ public sealed class ClinicianIdentityDualControlServiceTests
         {
             var service = selfApprovalScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
             var selfApproval = await service.ApproveLinkAsync(
+                staffId,
                 linkId,
                 new ClinicianIdentityLinkReview("self-approval"),
                 CancellationToken.None);
@@ -123,6 +124,7 @@ public sealed class ClinicianIdentityDualControlServiceTests
         {
             var service = reviewerScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
             var approval = await service.ApproveLinkAsync(
+                staffId,
                 linkId,
                 new ClinicianIdentityLinkReview("independent-approval"),
                 CancellationToken.None);
@@ -153,6 +155,7 @@ public sealed class ClinicianIdentityDualControlServiceTests
         {
             var service = selfReviewScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
             var selfReview = await service.ReviewEvidenceAsync(
+                staffId,
                 evidenceId,
                 true,
                 new CredentialEvidenceReviewRequest("self-verification"),
@@ -166,6 +169,7 @@ public sealed class ClinicianIdentityDualControlServiceTests
         {
             var service = reviewerScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
             var verification = await service.ReviewEvidenceAsync(
+                staffId,
                 evidenceId,
                 true,
                 new CredentialEvidenceReviewRequest("independent-verification"),
@@ -199,6 +203,7 @@ public sealed class ClinicianIdentityDualControlServiceTests
         {
             var service = selfApprovalScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
             var selfApproval = await service.ReviewPrivilegeAsync(
+                staffId,
                 privilegeId,
                 ClinicalPrivilegeStatuses.Active,
                 new ClinicalPrivilegeReviewRequest("self-activation"),
@@ -212,6 +217,7 @@ public sealed class ClinicianIdentityDualControlServiceTests
         {
             var service = reviewerScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
             var activation = await service.ReviewPrivilegeAsync(
+                staffId,
                 privilegeId,
                 ClinicalPrivilegeStatuses.Active,
                 new ClinicalPrivilegeReviewRequest("independent-activation"),
