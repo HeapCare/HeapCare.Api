@@ -18,6 +18,35 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                 name: "CK_professional_credential_evidence_review",
                 table: "professional_credential_evidence");
 
+            // Legacy preview rows that were self-approved or self-reviewed
+            // are not allowed to retain approval/verification under the new
+            // dual-control policy. Preserve their request/registration record
+            // and return the item to the queue for an independent reviewer.
+            migrationBuilder.Sql("""
+                UPDATE staff_identity_links
+                SET "Status" = 'Pending',
+                    "ApprovedAtUtc" = NULL,
+                    "ApprovedByIssuer" = NULL,
+                    "ApprovedBySubject" = NULL,
+                    "ReasonCode" = 'independent_reapproval_required'
+                WHERE "Status" = 'Active'
+                  AND "RequestedByIssuer" = "ApprovedByIssuer"
+                  AND "RequestedBySubject" = "ApprovedBySubject";
+
+                UPDATE professional_credential_evidence
+                SET "Status" = 'Pending',
+                    "ReviewedAtUtc" = NULL,
+                    "ReviewedByIssuer" = NULL,
+                    "ReviewedBySubject" = NULL,
+                    "VerifiedAtUtc" = NULL,
+                    "VerifiedByIssuer" = NULL,
+                    "VerifiedBySubject" = NULL,
+                    "ReviewReasonCode" = 'independent_review_required'
+                WHERE "Status" <> 'Pending'
+                  AND "RegisteredByIssuer" = "ReviewedByIssuer"
+                  AND "RegisteredBySubject" = "ReviewedBySubject";
+                """);
+
             migrationBuilder.AddCheckConstraint(
                 name: "CK_staff_identity_links_approval",
                 table: "staff_identity_links",
