@@ -184,7 +184,10 @@ public sealed class ClinicianIdentityService(
             IssuingAuthority = input.IssuingAuthority.Trim(),
             Status = CredentialEvidenceStatuses.Pending,
             ValidFrom = input.ValidFrom,
-            ValidUntil = input.ValidUntil
+            ValidUntil = input.ValidUntil,
+            RegisteredAtUtc = DateTimeOffset.UtcNow,
+            RegisteredByIssuer = Issuer!,
+            RegisteredBySubject = Subject!
         };
         db.ProfessionalCredentialEvidence.Add(evidence);
         try
@@ -212,11 +215,16 @@ public sealed class ClinicianIdentityService(
             return Fail<CredentialEvidenceDto>("Credential evidence not found.", 404);
         if (evidence.Status != CredentialEvidenceStatuses.Pending)
             return Fail<CredentialEvidenceDto>("Only pending evidence can be reviewed.", 409);
+        if (SameActor(evidence.RegisteredByIssuer, evidence.RegisteredBySubject))
+            return Fail<CredentialEvidenceDto>("The evidence registrant cannot review or verify their own evidence.", 403);
 
         evidence.Status = verified
             ? CredentialEvidenceStatuses.Verified
             : CredentialEvidenceStatuses.Rejected;
-        evidence.VerifiedAtUtc = verified ? DateTimeOffset.UtcNow : null;
+        evidence.ReviewedAtUtc = DateTimeOffset.UtcNow;
+        evidence.ReviewedByIssuer = Issuer!;
+        evidence.ReviewedBySubject = Subject!;
+        evidence.VerifiedAtUtc = verified ? evidence.ReviewedAtUtc : null;
         evidence.VerifiedByIssuer = verified ? Issuer : null;
         evidence.VerifiedBySubject = verified ? Subject : null;
         evidence.ReviewReasonCode = input.ReasonCode.Trim();
@@ -315,6 +323,9 @@ public sealed class ClinicianIdentityService(
 
         if (status == ClinicalPrivilegeStatuses.Active)
         {
+            if (SameActor(privilege.GrantedByIssuer, privilege.GrantedBySubject))
+                return Fail<ClinicalPrivilegeDto>("The privilege requester cannot approve their own clinical privilege.", 403);
+
             var activeLink = await db.StaffIdentityLinks
                 .Where(x => x.StaffProfileId == privilege.StaffProfileId &&
                             x.Status == StaffIdentityLinkStatuses.Active)
@@ -346,6 +357,12 @@ public sealed class ClinicianIdentityService(
 
         privilege.Status = status;
         privilege.ReasonCode = input.ReasonCode.Trim();
+        if (status == ClinicalPrivilegeStatuses.Active)
+        {
+            privilege.ApprovedAtUtc = DateTimeOffset.UtcNow;
+            privilege.ApprovedByIssuer = Issuer!;
+            privilege.ApprovedBySubject = Subject!;
+        }
         if (status == ClinicalPrivilegeStatuses.Revoked)
         {
             privilege.RevokedAtUtc = DateTimeOffset.UtcNow;
