@@ -14,7 +14,7 @@ public sealed class StaffIdentityLinkConfiguration : IEntityTypeConfiguration<St
             table.HasCheckConstraint("CK_staff_identity_links_actor",
                 "\"RequestedByIssuer\" <> '' AND \"RequestedBySubject\" <> ''");
             table.HasCheckConstraint("CK_staff_identity_links_approval",
-                "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" <> '')");
+                "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" IS NOT NULL AND \"ApprovedBySubject\" <> '')");
         });
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
         builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
@@ -53,9 +53,9 @@ public sealed class ProfessionalCredentialEvidenceConfiguration : IEntityTypeCon
             table.HasCheckConstraint("CK_professional_credential_evidence_registered",
                 "\"RegisteredAtUtc\" IS NOT NULL AND \"RegisteredByIssuer\" <> '' AND \"RegisteredBySubject\" <> ''");
             table.HasCheckConstraint("CK_professional_credential_evidence_review",
-                "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" <> '')");
+                "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" IS NOT NULL AND \"ReviewedBySubject\" <> '')");
             table.HasCheckConstraint("CK_professional_credential_evidence_verified",
-                "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" <> '' AND \"ReviewedByIssuer\" = \"VerifiedByIssuer\" AND \"ReviewedBySubject\" = \"VerifiedBySubject\")");
+                "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" IS NOT NULL AND \"VerifiedBySubject\" <> '' AND \"ReviewedByIssuer\" IS NOT NULL AND \"ReviewedByIssuer\" = \"VerifiedByIssuer\" AND \"ReviewedBySubject\" IS NOT NULL AND \"ReviewedBySubject\" = \"VerifiedBySubject\")");
         });
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
         builder.Property(x => x.EvidenceReference).HasMaxLength(200).IsRequired();
@@ -93,9 +93,9 @@ public sealed class ClinicalPrivilegeConfiguration : IEntityTypeConfiguration<Cl
             table.HasCheckConstraint("CK_clinical_privileges_grantor",
                 "\"GrantedByIssuer\" <> '' AND \"GrantedBySubject\" <> ''");
             table.HasCheckConstraint("CK_clinical_privileges_approval",
-                "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" <> '' AND (\"GrantedByIssuer\" <> \"ApprovedByIssuer\" OR \"GrantedBySubject\" <> \"ApprovedBySubject\"))");
+                "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" IS NOT NULL AND \"ApprovedBySubject\" <> '' AND (\"GrantedByIssuer\" <> \"ApprovedByIssuer\" OR \"GrantedBySubject\" <> \"ApprovedBySubject\"))");
             table.HasCheckConstraint("CK_clinical_privileges_revocation",
-                "\"Status\" <> 'Revoked' OR (\"RevokedAtUtc\" IS NOT NULL AND \"RevokedByIssuer\" <> '' AND \"RevokedBySubject\" <> '')");
+                "\"Status\" <> 'Revoked' OR (\"RevokedAtUtc\" IS NOT NULL AND \"RevokedByIssuer\" IS NOT NULL AND \"RevokedByIssuer\" <> '' AND \"RevokedBySubject\" IS NOT NULL AND \"RevokedBySubject\" <> '')");
         });
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
         builder.Property(x => x.CapabilityCode).HasMaxLength(100).IsRequired();
