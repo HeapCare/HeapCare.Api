@@ -57,13 +57,13 @@ All routes are tenant scoped under `/api/v1/staff/{staffId}/clinical`:
 | Request identity link | `POST /identity-links` | `clinician.identity.link.request` |
 | Approve / reject / revoke link | `POST /identity-links/{linkId}/{action}` | `clinician.identity.link.approve` |
 | List credential evidence | `GET /credentials` | `clinician.credential.read` |
-| Register / review evidence | `POST /credentials`, `POST /credentials/{evidenceId}/review` | `clinician.credential.manage` |
+| Register / review / revoke evidence | `POST /credentials`, `POST /credentials/{evidenceId}/review`, `POST /credentials/{evidenceId}/revoke` | `clinician.credential.manage` |
 | List clinical privileges | `GET /privileges` | `clinician.privilege.read` |
 | Request / review privilege | `POST /privileges`, `POST /privileges/{privilegeId}/review` | `clinician.privilege.manage` |
 
 The API routes are intentionally **fail-closed**. These new permission codes are not added to the system-role catalogue and no existing role is granted them. In addition, the underlying service requires the existing scoped `staff.read` permission for listing and `staff.manage` for mutations. The caller must cover every assignment attached to the profile; a manager scoped to one department cannot read or change a profile that also has assignments outside that scope.
 
-Credential evidence references are opaque identifiers only: 16–200 ASCII letters, digits, hyphens or underscores. URLs, paths, document content, credential numbers, and raw identity data are not accepted or returned by these APIs. The reviewer timestamp and issuer/subject are recorded for every review. The verifier timestamp/issuer/subject are populated only when the evidence is verified; rejected evidence is not represented as verified. The person registering evidence cannot review it. The person requesting a clinical privilege cannot activate it; activation must be performed by a different validated issuer/subject.
+Credential evidence references are opaque identifiers only: 16–200 ASCII letters, digits, hyphens or underscores. URLs, paths, document content, credential numbers, and raw identity data are not accepted or returned by these APIs. The reviewer timestamp and issuer/subject are recorded for every review. The verifier timestamp/issuer/subject are populated only when the evidence is verified; rejected or revoked evidence is not represented as verified. Only verified evidence can be revoked; revocation clears verification attribution and prevents the evidence from satisfying the verified-and-in-date prerequisite for future privilege activation. The person registering evidence cannot review, verify or revoke it. The person requesting a clinical privilege cannot activate it; activation must be performed by a different validated issuer/subject.
 
 Every review endpoint requires the child record to belong to the staffId in the parent route. A link, credential, or privilege ID from another staff profile returns not found. Denied API attempts and successful changes continue through the existing metadata-only audit middleware. Request/response bodies and credential evidence references are not written to audit records.
 
@@ -78,8 +78,8 @@ Every review endpoint requires the child record to belong to the staffId in the 
 
 ## Regression coverage
 
-- API-level fail-closed regression verifies an existing Hospital Admin gets HTTP 403 across all 11 clinician identity, credential and privilege routes and creates no business records.
-- Service-level dual-control regression verifies that a requester cannot approve their own identity link, verify their own evidence or activate their own privilege; an independent reviewer can complete those transitions.
+- API-level fail-closed regression verifies an existing Hospital Admin gets HTTP 403 across all 12 clinician identity, credential and privilege routes, including credential revocation, and creates no business records.
+- Service-level dual-control regression verifies that a requester cannot approve their own identity link, verify or revoke their own evidence, or activate their own privilege; an independent reviewer can complete those transitions. It also verifies that revoking verified evidence blocks later privilege activation.
 - Parent/child route regression verifies that a valid child ID combined with a different staffId returns 404 for link, credential and privilege reviews.
 
 ## Validation evidence
