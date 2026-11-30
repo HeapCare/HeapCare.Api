@@ -13,9 +13,6 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
     [DbContext(typeof(HeapCareDbContext))]
     partial class HeapCareDbContextModelSnapshot : ModelSnapshot
     {
-        internal static void BuildModelForMigration(ModelBuilder modelBuilder) =>
-            new HeapCareDbContextModelSnapshot().BuildModel(modelBuilder);
-
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
@@ -492,6 +489,17 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ApprovedByIssuer")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ApprovedBySubject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<string>("CapabilityCode")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -565,6 +573,8 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.ToTable("clinical_privileges", null, t =>
                         {
+                            t.HasCheckConstraint("CK_clinical_privileges_approval", "\"Status\" <> 'Active' OR (\"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" <> '' AND \"ApprovedBySubject\" <> '' AND (\"GrantedByIssuer\" <> \"ApprovedByIssuer\" OR \"GrantedBySubject\" <> \"ApprovedBySubject\"))");
+
                             t.HasCheckConstraint("CK_clinical_privileges_grantor", "\"GrantedByIssuer\" <> '' AND \"GrantedBySubject\" <> ''");
 
                             t.HasCheckConstraint("CK_clinical_privileges_revocation", "\"Status\" <> 'Revoked' OR (\"RevokedAtUtc\" IS NOT NULL AND \"RevokedByIssuer\" <> '' AND \"RevokedBySubject\" <> '')");
@@ -1439,9 +1449,33 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<DateTimeOffset>("RegisteredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RegisteredByIssuer")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("RegisteredBySubject")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<string>("ReviewReasonCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReviewedByIssuer")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ReviewedBySubject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<Guid>("StaffProfileId")
                         .HasColumnType("uuid");
@@ -1489,11 +1523,15 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.ToTable("professional_credential_evidence", null, t =>
                         {
+                            t.HasCheckConstraint("CK_professional_credential_evidence_registered", "\"RegisteredAtUtc\" IS NOT NULL AND \"RegisteredByIssuer\" <> '' AND \"RegisteredBySubject\" <> ''");
+
+                            t.HasCheckConstraint("CK_professional_credential_evidence_review", "\"Status\" = 'Pending' OR (\"ReviewedAtUtc\" IS NOT NULL AND \"ReviewedByIssuer\" <> '' AND \"ReviewedBySubject\" <> '')");
+
                             t.HasCheckConstraint("CK_professional_credential_evidence_status", "\"Status\" IN ('Pending', 'Verified', 'Rejected', 'Expired', 'Revoked')");
 
                             t.HasCheckConstraint("CK_professional_credential_evidence_validity", "\"ValidUntil\" IS NULL OR \"ValidFrom\" IS NULL OR \"ValidUntil\" >= \"ValidFrom\" ");
 
-                            t.HasCheckConstraint("CK_professional_credential_evidence_verified", "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" <> '')");
+                            t.HasCheckConstraint("CK_professional_credential_evidence_verified", "\"Status\" <> 'Verified' OR (\"VerifiedAtUtc\" IS NOT NULL AND \"VerifiedByIssuer\" <> '' AND \"VerifiedBySubject\" <> '' AND \"ReviewedByIssuer\" = \"VerifiedByIssuer\" AND \"ReviewedBySubject\" = \"VerifiedBySubject\")");
                         });
                 });
 
