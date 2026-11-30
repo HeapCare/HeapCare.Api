@@ -72,10 +72,24 @@ public static class AppointmentEndpoints
         .RequireAuthorization(AuthorizationPolicies.AppointmentManage);
 
         group.MapGet("/appointments", async (
-            Guid hospitalId, Guid departmentId, DateOnly date, IAppointmentSchedulingService service,
-            CancellationToken ct, string? status = null, int page = 1, int pageSize = 25) =>
+            Guid hospitalId, Guid departmentId, IAppointmentSchedulingService service, CancellationToken ct,
+            DateOnly? date = null, DateOnly? fromDate = null, DateOnly? toDate = null,
+            Guid? providerStaffId = null, string? status = null, int page = 1, int pageSize = 25) =>
         {
-            var result = await service.ListAppointmentsAsync(hospitalId, departmentId, date, status, page, pageSize, ct);
+            if (date.HasValue && (fromDate.HasValue || toDate.HasValue))
+                return Results.Problem(title: "Appointment listing failed", detail: "Use either the legacy date filter or a fromDate/toDate range, not both.", statusCode: 400);
+            if (date.HasValue)
+            {
+                fromDate = date;
+                toDate = date;
+            }
+            else if (!fromDate.HasValue || !toDate.HasValue)
+            {
+                return Results.Problem(title: "Appointment listing failed", detail: "Supply date or both fromDate and toDate filters.", statusCode: 400);
+            }
+
+            var result = await service.ListAppointmentsAsync(
+                hospitalId, departmentId, fromDate!.Value, toDate!.Value, status, providerStaffId, page, pageSize, ct);
             return result.IsSuccess ? Results.Ok(result.Value) :
                 Results.Problem(title: "Appointment listing failed", detail: result.Error, statusCode: result.StatusCode);
         })
