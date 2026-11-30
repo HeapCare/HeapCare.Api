@@ -62,7 +62,8 @@ public sealed record AppointmentDto(
     string Status,
     string? Reason,
     DateTimeOffset CreatedAtUtc,
-    Guid? RescheduledFromAppointmentId);
+    Guid? RescheduledFromAppointmentId,
+    string? TimeZoneId = null);
 
 public sealed record AvailabilitySessionPage(
     IReadOnlyList<AvailabilitySessionDto> Items,
@@ -103,6 +104,9 @@ public interface IAppointmentSchedulingService
         Guid? rescheduledFromAppointmentId = null);
     Task<AppointmentResult<AppointmentPage>> ListAppointmentsAsync(
         Guid hospitalId, Guid departmentId, DateOnly localDate, string? status, int page, int pageSize, CancellationToken cancellationToken);
+    Task<AppointmentResult<AppointmentPage>> ListAppointmentsAsync(
+        Guid hospitalId, Guid departmentId, DateOnly fromDate, DateOnly toDate, string? status,
+        Guid? providerStaffId, int page, int pageSize, CancellationToken cancellationToken);
     Task<AppointmentResult<AppointmentDto>> GetAppointmentAsync(
         Guid hospitalId, Guid appointmentId, CancellationToken cancellationToken);
     Task<AppointmentResult<AppointmentDto>> CancelAsync(
