@@ -107,6 +107,18 @@ public sealed class ClinicianIdentityDualControlServiceTests
             linkId = requested.Value!.Id;
         }
 
+        using (var mismatchedLinkParentScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
+        {
+            var service = mismatchedLinkParentScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
+            var mismatchedParent = await service.ApproveLinkAsync(
+                Guid.NewGuid(),
+                linkId,
+                new ClinicianIdentityLinkReview("wrong-parent"),
+                CancellationToken.None);
+            Assert.False(mismatchedParent.IsSuccess);
+            Assert.Equal(404, mismatchedParent.StatusCode);
+        }
+
         using (var selfApprovalScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
         {
             var service = selfApprovalScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
@@ -149,6 +161,19 @@ public sealed class ClinicianIdentityDualControlServiceTests
 
             Assert.True(registered.IsSuccess, registered.Error);
             evidenceId = registered.Value!.Id;
+        }
+
+        using (var mismatchedEvidenceParentScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
+        {
+            var service = mismatchedEvidenceParentScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
+            var mismatchedParent = await service.ReviewEvidenceAsync(
+                Guid.NewGuid(),
+                evidenceId,
+                true,
+                new CredentialEvidenceReviewRequest("wrong-parent"),
+                CancellationToken.None);
+            Assert.False(mismatchedParent.IsSuccess);
+            Assert.Equal(404, mismatchedParent.StatusCode);
         }
 
         using (var selfReviewScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
@@ -197,6 +222,19 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.True(requested.IsSuccess, requested.Error);
             Assert.Equal(ClinicalPrivilegeStatuses.Pending, requested.Value!.Status);
             privilegeId = requested.Value.Id;
+        }
+
+        using (var mismatchedPrivilegeParentScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
+        {
+            var service = mismatchedPrivilegeParentScope.ServiceProvider.GetRequiredService<IClinicianIdentityService>();
+            var mismatchedParent = await service.ReviewPrivilegeAsync(
+                Guid.NewGuid(),
+                privilegeId,
+                ClinicalPrivilegeStatuses.Active,
+                new ClinicalPrivilegeReviewRequest("wrong-parent"),
+                CancellationToken.None);
+            Assert.False(mismatchedParent.IsSuccess);
+            Assert.Equal(404, mismatchedParent.StatusCode);
         }
 
         using (var selfApprovalScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
