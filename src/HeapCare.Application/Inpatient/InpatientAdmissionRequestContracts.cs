@@ -85,11 +85,13 @@ public interface IInpatientAdmissionRequestService
     Task<InpatientAdmissionRequestResult<InpatientAdmissionRequestPage>> ListAsync(
         Guid hospitalId,
         InpatientAdmissionRequestPageRequest request,
+        InpatientActor actor,
         CancellationToken cancellationToken);
 
     Task<InpatientAdmissionRequestResult<InpatientAdmissionRequestDto>> GetAsync(
         Guid hospitalId,
         Guid requestId,
+        InpatientActor actor,
         CancellationToken cancellationToken);
 
     Task<InpatientAdmissionRequestResult<InpatientAdmissionRequestDto>> ApproveAsync(
