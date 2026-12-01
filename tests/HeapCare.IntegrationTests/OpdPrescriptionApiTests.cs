@@ -104,6 +104,18 @@ public sealed class OpdPrescriptionApiTests
         Assert.Single(draft.Items);
         Assert.Empty(draft.PharmacyHandoffs);
 
+        var updateResponse = await clinician.PutAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/prescriptions/{draft.Id:D}",
+            CreateDraftUpdateInput(medication.Id));
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        var updatedDraft = await updateResponse.Content.ReadFromJsonAsync<OpdPrescriptionDto>();
+        Assert.NotNull(updatedDraft);
+        Assert.Equal(PrescriptionStatuses.Draft, updatedDraft!.Status);
+        var activeUpdatedItem = Assert.Single(updatedDraft.Items);
+        Assert.Equal("Replacement synthetic test dose", activeUpdatedItem.Dose);
+        Assert.Equal("Synthetic test update", activeUpdatedItem.Instructions);
+        Assert.True(activeUpdatedItem.SortOrder > draft.Items[0].SortOrder);
+
         var signResponse = await clinician.PostAsync(
             $"/api/v1/hospitals/{hospitalId:D}/opd/prescriptions/{draft.Id:D}/sign",
             content: null);
