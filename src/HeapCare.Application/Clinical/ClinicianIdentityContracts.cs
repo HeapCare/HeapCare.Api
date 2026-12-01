@@ -12,6 +12,12 @@ public static class ClinicianIdentityPermissions
     public const string PrivilegeManage = "clinician.privilege.manage";
 }
 
+public static class ClinicianCapabilityCodes
+{
+    public const string OpdEncounterSign = "opd.encounter.sign";
+    public const string OpdEncounterAmend = "opd.encounter.amend";
+}
+
 public sealed record ClinicianIdentityLinkCreateInput(Guid UserIdentityId, string ReasonCode);
 public sealed record CredentialEvidenceCreateInput(
     string EvidenceReference,
