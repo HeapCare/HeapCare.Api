@@ -125,7 +125,7 @@ jobs:
       - name: Generate migration from the committed EF model
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || 'AddTenantInvitations') }}
+          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           dotnet ef migrations add "$MIGRATION_NAME" \
             --project src/HeapCare.Infrastructure \
@@ -157,7 +157,7 @@ jobs:
       - name: Ensure migration ID follows existing migration history
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || 'AddTenantInvitations') }}
+          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"
@@ -192,7 +192,7 @@ jobs:
       - name: Commit and push generated migration
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || 'AddTenantInvitations') }}
+          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"
