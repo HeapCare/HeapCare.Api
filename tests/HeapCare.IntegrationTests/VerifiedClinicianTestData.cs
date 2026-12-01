@@ -1,4 +1,5 @@
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,8 +86,8 @@ public static class VerifiedClinicianTestData
             ReviewReasonCode = "integration-test-verified"
         });
 
-        var approvedCapabilities = capabilities.Length == 0
-            ? [ClinicianCapabilityCodes.OpdEncounterSign, ClinicianCapabilityCodes.OpdEncounterAmend]
+        string[] approvedCapabilities = capabilities.Length == 0
+            ? new[] { ClinicianCapabilityCodes.OpdEncounterSign, ClinicianCapabilityCodes.OpdEncounterAmend }
             : capabilities.Distinct(StringComparer.Ordinal).ToArray();
 
         foreach (var capability in approvedCapabilities)
