@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Clinical;
 using HeapCare.Application.Patients;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -287,6 +288,150 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
     }
 
     [Fact]
+    public async Task TenantWideHospitalAdmin_CanCreateAndAssignGovernedPrescriptionRoles()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            subject: "rbac-prescription-admin");
+
+        using var admin = CreateClient("rbac-prescription-admin", tenantId);
+        var availablePermissions = await admin.GetFromJsonAsync<PermissionDefinitionResponse[]>(
+            "/api/v1/tenant/roles/permissions");
+        Assert.NotNull(availablePermissions);
+        var assignableCodes = availablePermissions!.Select(item => item.Code).ToHashSet(StringComparer.Ordinal);
+        foreach (var code in new[]
+        {
+            PrescriptionPermissions.Read,
+            PrescriptionPermissions.Manage,
+            PrescriptionPermissions.Sign,
+            PrescriptionPermissions.Cancel,
+            PrescriptionPermissions.CatalogueRead,
+            PrescriptionPermissions.CatalogueManage
+        })
+        {
+            Assert.Contains(code, assignableCodes);
+        }
+
+        var clinicalRolePermissions = new[]
+        {
+            PrescriptionPermissions.Read,
+            PrescriptionPermissions.Manage,
+            PrescriptionPermissions.Sign,
+            PrescriptionPermissions.Cancel
+        };
+        var clinicalRoleResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "OPD Prescription Clinician",
+                description = "Department/hospital-scoped prescription operations; signing and cancellation still require verified clinical privileges.",
+                permissionCodes = clinicalRolePermissions,
+                reason = "Create governed OPD prescription custom role."
+            });
+        Assert.Equal(HttpStatusCode.Created, clinicalRoleResponse.StatusCode);
+        var clinicalRole = await clinicalRoleResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(clinicalRole);
+        Assert.False(clinicalRole!.IsSystem);
+        Assert.Equal(
+            clinicalRolePermissions.OrderBy(code => code, StringComparer.Ordinal),
+            clinicalRole.PermissionCodes.OrderBy(code => code, StringComparer.Ordinal));
+
+        var catalogueRolePermissions = new[]
+        {
+            PrescriptionPermissions.CatalogueRead,
+            PrescriptionPermissions.CatalogueManage
+        };
+        var catalogueRoleResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Hospital Medication Catalogue Manager",
+                description = "Manages the hospital-owned medication catalogue.",
+                permissionCodes = catalogueRolePermissions,
+                reason = "Create governed medication catalogue custom role."
+            });
+        Assert.Equal(HttpStatusCode.Created, catalogueRoleResponse.StatusCode);
+        var catalogueRole = await catalogueRoleResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(catalogueRole);
+        Assert.False(catalogueRole!.IsSystem);
+        Assert.Equal(
+            catalogueRolePermissions.OrderBy(code => code, StringComparer.Ordinal),
+            catalogueRole.PermissionCodes.OrderBy(code => code, StringComparer.Ordinal));
+
+        var clinicianMembershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-prescription-clinician",
+                role = TenantRoles.ClinicalUser,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, clinicianMembershipResponse.StatusCode);
+        var clinicianMembership = await clinicianMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(clinicianMembership);
+
+        var assignClinicalRole = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{clinicianMembership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = clinicalRole!.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Assign the governed clinical prescription role to a synthetic clinician."
+            });
+        Assert.Equal(HttpStatusCode.Created, assignClinicalRole.StatusCode);
+
+        var pharmacyMembershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-prescription-pharmacy",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, pharmacyMembershipResponse.StatusCode);
+        var pharmacyMembership = await pharmacyMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(pharmacyMembership);
+
+        var assignCatalogueRole = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{pharmacyMembership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = catalogueRole!.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Assign the governed catalogue role to a synthetic pharmacy user."
+            });
+        Assert.Equal(HttpStatusCode.Created, assignCatalogueRole.StatusCode);
+
+        var roles = await admin.GetFromJsonAsync<TenantRoleResponse[]>("/api/v1/tenant/roles");
+        Assert.NotNull(roles);
+        foreach (var baselineRoleCode in new[]
+        {
+            TenantRoles.HospitalAdmin,
+            TenantRoles.FacilityManager,
+            TenantRoles.FacilityViewer,
+            TenantRoles.PatientRegistrar,
+            TenantRoles.ClinicalUser
+        })
+        {
+            var baselineRole = Assert.Single(roles!, role =>
+                role.IsSystem && role.Code == baselineRoleCode);
+            Assert.DoesNotContain(baselineRole.PermissionCodes, code =>
+                clinicalRolePermissions.Contains(code, StringComparer.Ordinal));
+            Assert.DoesNotContain(baselineRole.PermissionCodes, code =>
+                catalogueRolePermissions.Contains(code, StringComparer.Ordinal));
+        }
+    }
+
+    [Fact]
     public async Task DelegatedMembershipAdministrator_CannotAssignPermissionsBeyondTheirOwnGrantSet()
     {
         factory.ResetDatabase();
@@ -327,6 +472,68 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         Assert.NotNull(availablePermissions);
         var delegatedPermission = Assert.Single(availablePermissions!);
         Assert.Equal(TenantPermissions.MembershipManage, delegatedPermission.Code);
+        foreach (var prescriptionPermission in new[]
+        {
+            PrescriptionPermissions.Read,
+            PrescriptionPermissions.Manage,
+            PrescriptionPermissions.Sign,
+            PrescriptionPermissions.Cancel,
+            PrescriptionPermissions.CatalogueRead,
+            PrescriptionPermissions.CatalogueManage
+        })
+        {
+            Assert.DoesNotContain(availablePermissions!, permission =>
+                permission.Code == prescriptionPermission);
+        }
+
+        var prescriptionRoleResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Governed Prescription Role",
+                description = "A role to verify restricted delegation.",
+                permissionCodes = new[] { PrescriptionPermissions.Sign },
+                reason = "Create a prescription role before testing restricted assignment."
+            });
+        Assert.Equal(HttpStatusCode.Created, prescriptionRoleResponse.StatusCode);
+        var prescriptionRole = await prescriptionRoleResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(prescriptionRole);
+
+        var prescriptionTargetResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-prescription-restricted-target",
+                role = TenantRoles.ClinicalUser,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, prescriptionTargetResponse.StatusCode);
+        var prescriptionTarget = await prescriptionTargetResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(prescriptionTarget);
+
+        var createPrescriptionRoleAttempt = await delegatedAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Restricted Prescription Role",
+                description = "A restricted delegator cannot create a role with prescription grants.",
+                permissionCodes = new[] { PrescriptionPermissions.Sign },
+                reason = "Verify restricted prescription role creation is denied."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, createPrescriptionRoleAttempt.StatusCode);
+
+        var assignPrescriptionRoleAttempt = await delegatedAdmin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{prescriptionTarget!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = prescriptionRole!.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "A restricted delegator must not assign prescription capabilities."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, assignPrescriptionRoleAttempt.StatusCode);
 
         var escalationAttempt = await delegatedAdmin.PostAsJsonAsync(
             "/api/v1/tenant/memberships",
