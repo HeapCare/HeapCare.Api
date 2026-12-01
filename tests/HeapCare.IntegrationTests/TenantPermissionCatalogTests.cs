@@ -212,3 +212,4 @@ public sealed class TenantPermissionCatalogTests
             Assert.DoesNotContain(permissionCode, systemRoleGrants);
         }
     }
+}
