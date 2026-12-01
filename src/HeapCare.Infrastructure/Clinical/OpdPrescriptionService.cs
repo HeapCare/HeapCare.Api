@@ -608,9 +608,7 @@ public sealed class OpdPrescriptionService(
     }
 
     private bool CanAccessHospital(string permission, Guid hospitalId) =>
-        roleAssignmentContext.GetAuthorizedScopes(permission).Any(scope =>
-            scope.ScopeType == OrganizationScopeTypes.Tenant ||
-            (scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
+        roleAssignmentContext.CanAccessHospital(permission, hospitalId);
 
     private static MedicationCatalogueItemDto ToCatalogueDto(MedicationCatalogueItem item) =>
         new(item.Id, item.HospitalId, item.Code, item.DisplayName, item.GenericName,
