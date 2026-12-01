@@ -67,6 +67,28 @@ Credential evidence references are opaque identifiers only: 16–200 ASCII lette
 
 Every review endpoint requires the child record to belong to the staffId in the parent route. A link, credential, or privilege ID from another staff profile returns not found. Denied API attempts and successful changes continue through the existing metadata-only audit middleware. Request/response bodies and credential evidence references are not written to audit records.
 
+## Governed custom-role delegation (API follow-up)
+
+The clinician governance permission codes are now registered in the canonical permission metadata catalogue and are marked assignable through tenant custom roles:
+
+- `clinician.identity.read`
+- `clinician.identity.link.request`
+- `clinician.identity.link.approve`
+- `clinician.credential.read`
+- `clinician.credential.manage`
+- `clinician.privilege.read`
+- `clinician.privilege.manage`
+
+This does **not** grant any of these permissions to an existing system role. The five baseline role grant sets remain unchanged. In particular, a Hospital Administrator does not receive clinician identity, credential verification or clinical privilege permissions merely by holding the HospitalAdmin role.
+
+Delegation is limited to an explicitly created custom role configured by a validated HospitalAdmin whose active assignment includes tenant-wide `membership.manage`. If the custom role also contains ordinary permissions such as `staff.read` or `staff.manage`, the same active tenant-wide HospitalAdmin assignment must hold those ordinary permissions. The new allow-list is limited to the seven clinician governance codes; it does not create a general bypass of the custom-role delegation checks.
+
+The custom role must then be separately assigned to an appropriate user and organization scope. The clinician APIs still enforce the underlying scoped `staff.read` permission for reads and `staff.manage` for mutations, plus the existing tenant and target-profile checks. Role configuration alone does not create an identity link, verify a credential, activate a clinical privilege, or authorize signing.
+
+Dual-control remains enforced by the domain service: the identity-link requester cannot approve their own link; the credential registrant cannot review, verify or revoke their own evidence; and the clinical-privilege requester cannot activate their own privilege. The actual signing authorization continues to require a uniquely linked active clinician, active staff assignment, in-date verified credential, and effective hospital/department-scoped clinical capability. Pending or unreviewed records remain non-authorizing.
+
+Regression tests now assert that every clinician governance permission is present and assignable in the metadata catalogue, absent from all five baseline system-role grant sets, and can be persisted and audited in a custom role created by a tenant-wide HospitalAdmin. The API CI run for this follow-up branch remains the acceptance gate.
+
 ## Persistence and integrity guarantees
 
 - EF Core 10 generated the clinician identity foundation migration, the dual-control attribution migration, the null-safe reviewer-constraint migration, and the final reviewer-separation migration, with designer files and model snapshot. The historical `BuildModelForMigration` helper is preserved for earlier migration classes.
