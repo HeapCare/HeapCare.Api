@@ -42,6 +42,8 @@ public sealed class PatientClinicalHistoryApiTests
             TenantRoles.ClinicalUser,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
             subject: clinicianSubject);
+        await VerifiedClinicianTestData.SeedAsync(
+            _factory, tenantId, hospitalId, departmentId, clinicianSubject);
 
         using var registrar = CreateClient(tenantId, registrarSubject);
         using var clinician = CreateClient(tenantId, clinicianSubject);
