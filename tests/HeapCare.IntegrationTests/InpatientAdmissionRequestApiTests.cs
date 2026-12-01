@@ -236,7 +236,7 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
             await factory.SeedTenantMembershipAsync(
                 data.TenantId, TenantRoles.ClinicalUser,
                 scopes: [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentId)],
-                subject);
+                subject: subject);
             await SeedScopedPermissionsAsync(
                 data.TenantId, data.HospitalId, $"ipd-request-{subject}",
                 [InpatientPermissions.AdmissionRequest], subject);
