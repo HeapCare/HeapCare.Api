@@ -584,10 +584,9 @@ public sealed class AppointmentSchedulingApiTests
         using var clinicalUser = CreateClient(tenantId, clinicalSubject);
 
         var appointmentZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-        var localStart = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, appointmentZone)
-            .DateTime.AddMinutes(10);
-        var start = new TimeOnly(localStart.Hour, localStart.Minute, localStart.Second);
-        var date = DateOnly.FromDateTime(localStart);
+        var localTomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow.AddDays(1), appointmentZone).Date;
+        var start = new TimeOnly(10, 0);
+        var date = DateOnly.FromDateTime(localTomorrow);
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -733,9 +732,9 @@ public sealed class AppointmentSchedulingApiTests
         using var registrar = CreateClient(tenantId, registrarSubject);
 
         var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-        var localStart = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime.AddMinutes(10);
-        var start = new TimeOnly(localStart.Hour, localStart.Minute, localStart.Second);
-        var date = DateOnly.FromDateTime(localStart);
+        var localTomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow.AddDays(1), zone).Date;
+        var start = new TimeOnly(10, 0);
+        var date = DateOnly.FromDateTime(localTomorrow);
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -882,9 +881,9 @@ public sealed class AppointmentSchedulingApiTests
         using var registrar = CreateClient(tenantId, registrarSubject);
 
         var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-        var localStart = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime.AddMinutes(10);
-        var start = new TimeOnly(localStart.Hour, localStart.Minute, localStart.Second);
-        var date = DateOnly.FromDateTime(localStart);
+        var localTomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow.AddDays(1), zone).Date;
+        var start = new TimeOnly(10, 0);
+        var date = DateOnly.FromDateTime(localTomorrow);
         var sessionResponse = await registrar.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(departmentId, providerId, date, start, start.AddMinutes(5), 5, "Asia/Kolkata"));
