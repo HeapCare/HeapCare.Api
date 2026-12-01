@@ -48,8 +48,11 @@ public sealed class AppointmentSchedulingService(
         if (duration > 12 * 60 || duration % input.SlotDurationMinutes != 0)
             return AppointmentResult<AvailabilitySessionDto>.Failure("The session must be at most 12 hours and evenly divisible by its slot duration.", 400);
 
-        var startsAtUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localStart, timeZone));
-        var endsAtUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localEnd, timeZone));
+        // PostgreSQL timestamps have microsecond precision. Canonicalize before
+        // persisting and returning the session so a round-trip through the database
+        // cannot shift the slot start by sub-microsecond ticks.
+        var startsAtUtc = ToPostgresPrecisionUtc(TimeZoneInfo.ConvertTimeToUtc(localStart, timeZone));
+        var endsAtUtc = ToPostgresPrecisionUtc(TimeZoneInfo.ConvertTimeToUtc(localEnd, timeZone));
         if ((endsAtUtc - startsAtUtc).TotalMinutes != duration)
             return AppointmentResult<AvailabilitySessionDto>.Failure(
                 "Availability sessions cannot cross a time-zone offset transition; publish separate sessions instead.", 400);
@@ -198,9 +201,10 @@ public sealed class AppointmentSchedulingService(
         var slotEnd = slotStart.AddMinutes(session.SlotDurationMinutes);
         if (slotStart <= DateTimeOffset.UtcNow)
             return AppointmentResult<AppointmentDto>.Failure("Appointments must be booked for a future time.", 400);
-        var offset = (slotStart - session.StartsAtUtc).TotalMinutes;
+        var offsetTicks = (slotStart - session.StartsAtUtc).Ticks;
+        var slotDurationTicks = TimeSpan.FromMinutes(session.SlotDurationMinutes).Ticks;
         if (slotStart < session.StartsAtUtc || slotEnd > session.EndsAtUtc ||
-            offset < 0 || offset % session.SlotDurationMinutes != 0)
+            offsetTicks < 0 || offsetTicks % slotDurationTicks != 0)
             return AppointmentResult<AppointmentDto>.Failure("The selected start time is not a slot in this availability session.", 400);
 
         var registered = await db.HospitalPatientRegistrations.AnyAsync(
@@ -418,6 +422,12 @@ public sealed class AppointmentSchedulingService(
             session.CreatedAtUtc,
             ProviderDisplayName(provider.GivenName, provider.MiddleName, provider.FamilyName),
             provider.ProviderDesignation);
+    }
+
+    private static DateTimeOffset ToPostgresPrecisionUtc(DateTime utcDateTime)
+    {
+        var ticks = utcDateTime.Ticks - (utcDateTime.Ticks % 10);
+        return new DateTimeOffset(ticks, TimeSpan.Zero);
     }
 
     private static string ProviderDisplayName(
