@@ -36,6 +36,8 @@ public sealed class OpdEncounterSecurityTests
             tenantId, TenantRoles.ClinicalUser,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
             subject: "audit-clinician");
+        await VerifiedClinicianTestData.SeedAsync(
+            _factory, tenantId, hospitalId, departmentId, "audit-clinician");
 
         using var registrar = CreateClient(tenantId, "audit-frontdesk");
         using var clinician = CreateClient(tenantId, "audit-clinician");
