@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HeapCare.Application.Inpatient;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -381,6 +382,30 @@ public sealed class TenantRoleAdministrationService(
         if (permissionCodes.Count == 0)
             return false;
 
+        // These two IPD capabilities are explicitly assignable only through
+        // governed custom roles. A HospitalAdmin must be able to create those
+        // roles without already holding the clinical/approval capability being
+        // delegated; otherwise the catalogue would advertise permissions that
+        // no baseline role can ever assign. Keep the exception narrow to a
+        // tenant-wide HospitalAdmin assignment and retain same-assignment
+        // delegation for every other requested permission.
+        var includesGovernedIpdPermission = permissionCodes.Any(IsHospitalAdminDelegableIpdPermission);
+        if (includesGovernedIpdPermission)
+        {
+            var ordinaryPermissions = permissionCodes
+                .Where(permission => !IsHospitalAdminDelegableIpdPermission(permission))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            return roleAssignmentContext.Assignments.Any(assignment =>
+                assignment.RoleCode == TenantRoles.HospitalAdmin &&
+                assignment.Status == "Active" &&
+                assignment.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) &&
+                assignment.Permissions.Contains(TenantPermissions.MembershipManage, StringComparer.Ordinal) &&
+                ordinaryPermissions.All(permission =>
+                    assignment.Permissions.Contains(permission, StringComparer.Ordinal)));
+        }
+
         var requiredPermissions = new[] { TenantPermissions.MembershipManage }
             .Concat(permissionCodes)
             .Distinct(StringComparer.Ordinal)
@@ -389,6 +414,9 @@ public sealed class TenantRoleAdministrationService(
         return roleAssignmentContext.GetAuthorizedScopes(requiredPermissions)
             .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
     }
+
+    private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
+        permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
 
     private bool TryGetTenantId(out Guid tenantId)
     {
