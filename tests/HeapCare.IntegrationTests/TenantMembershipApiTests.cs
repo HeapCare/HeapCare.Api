@@ -574,6 +574,7 @@ public sealed class TenantMembershipApiTests
         Assert.NotNull(list);
         var onlyVisibleMembership = Assert.Single(list!.Items);
         Assert.Equal(memberAId, onlyVisibleMembership.Id);
+        Assert.NotEqual(Guid.Empty, onlyVisibleMembership.UserIdentityId);
         Assert.DoesNotContain(list.Items, value => value.Id == memberBId);
         Assert.DoesNotContain(list.Items, value => value.Id == scopedAdminId);
 
@@ -1519,7 +1520,7 @@ public sealed class TenantMembershipApiTests
     private sealed record TenantResponse(Guid Id, string Name, string Slug, string Status);
     private sealed record HospitalResponse(Guid Id, string Name, string? Code);
     private sealed record DepartmentResponse(Guid Id, Guid HospitalId, string Name, string? Code);
-    private sealed record MembershipResponse(Guid Id, string Role, bool IsActive);
+    private sealed record MembershipResponse(Guid Id, string Role, bool IsActive, Guid UserIdentityId);
     private sealed record TenantRoleAssignmentResponse(
         Guid Id,
         Guid RoleId,
