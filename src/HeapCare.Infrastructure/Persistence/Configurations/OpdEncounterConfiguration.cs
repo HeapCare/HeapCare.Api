@@ -30,6 +30,7 @@ public sealed class OpdEncounterConfiguration : IEntityTypeConfiguration<OpdEnco
         builder.Property(x => x.CancellationReason).HasMaxLength(250);
 
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
+        builder.HasAlternateKey(x => new { x.TenantId, x.HospitalId, x.Id, x.PatientId });
         builder.HasIndex(x => new { x.TenantId, x.QueueEntryId }).IsUnique();
         builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.DepartmentId });
         builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.PatientId, x.StartedAtUtc });
