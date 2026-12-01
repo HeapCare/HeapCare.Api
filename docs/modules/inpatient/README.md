@@ -67,7 +67,7 @@ This first request/approval increment is an additive workflow and does not repla
 
 Request statuses are `Pending`, `Approved`, `Rejected` and `Cancelled`. Request and decision history is append-only and stores actor, reason, source patient/encounter references and correlation ID. The normal metadata-only HTTP audit is also committed in the same request transaction.
 
-**Implementation status:** This request/approval slice is under integration and migration validation on a feature branch stacked on the shared clinician-privilege authorization PR. Its permission identifiers are registered as non-assignable and no existing system role receives them. Do not enable or merge it until the exact-head API CI, migration rehearsal, Docker integration and real-Keycloak acceptance checks pass, and clinical/security review accepts the hospital role matrix.
+**Implementation status:** This request/approval slice is under integration and migration validation on a feature branch stacked on the shared clinician-privilege authorization PR. Its two API permission identifiers are available for explicit custom-role assignment so a hospital can separately configure requesters and admission coordinators; neither permission is granted to any of the five existing system roles. The independent verified-clinician capability check remains mandatory for request submission. Do not enable or merge it until the exact-head API CI, migration rehearsal, Docker integration and real-Keycloak acceptance checks pass, and clinical/security review accepts the hospital role matrix.
 
 ### Create an admission
 
