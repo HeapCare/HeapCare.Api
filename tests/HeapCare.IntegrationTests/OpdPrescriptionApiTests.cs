@@ -202,6 +202,7 @@ public sealed class OpdPrescriptionApiTests
         await SeedScopedPermissionsAsync(
             tenantId,
             hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId),
             "test-catalogue-manager",
             "Test Medication Catalogue Manager",
             [PrescriptionPermissions.CatalogueRead, PrescriptionPermissions.CatalogueManage],
@@ -209,6 +210,7 @@ public sealed class OpdPrescriptionApiTests
         await SeedScopedPermissionsAsync(
             tenantId,
             hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId),
             "test-opd-prescriber",
             "Test OPD Prescriber",
             [
