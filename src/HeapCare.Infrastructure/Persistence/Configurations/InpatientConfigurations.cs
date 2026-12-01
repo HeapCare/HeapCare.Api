@@ -169,6 +169,16 @@ public sealed class InpatientAdmissionRequestConfiguration
             x.RequestedAtUtc,
             x.Id
         });
+        // Supports department-scoped coordinator lists ordered by request time.
+        b.HasIndex(x => new
+        {
+            x.TenantId,
+            x.HospitalId,
+            x.SourceDepartmentId,
+            x.Status,
+            x.RequestedAtUtc,
+            x.Id
+        });
         // The partial uniqueness rule is intentionally limited to Pending so
         // terminal requests remain queryable as immutable lifecycle history.
         // Terminal requests retain their history; only one unresolved recommendation
