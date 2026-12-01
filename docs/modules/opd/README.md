@@ -51,9 +51,46 @@ The initial note sections are chief complaint (500 characters), history (4,000),
 
 Signed notes are immutable through normal APIs. An amendment is an append-only record with reason, content, author issuer/subject and timestamp; it never overwrites the signed note. Encounter reads and mutations are covered by metadata-only request audit middleware. Clinical note text, patient names and other clinical content must not be copied into general logs, traces or metric labels.
 
+## OPD prescriptions — controlled clinical foundation
+
+The first e-prescription API increment is implemented on the feature branch with migration `20261201060052_AddOpdPrescriptions`. It is not yet merged or enabled in a production environment.
+
+### API
+
+All routes are tenant-scoped and hospital-scoped:
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/v1/hospitals/{hospitalId}/medications/catalogue` | Search the hospital-owned medication catalogue |
+| POST | `/api/v1/hospitals/{hospitalId}/medications/catalogue` | Add a catalogue item |
+| POST | `/api/v1/hospitals/{hospitalId}/medications/catalogue/{itemId}/deactivate` | Deactivate a catalogue item without deleting its history |
+| POST | `/api/v1/hospitals/{hospitalId}/opd/prescriptions` | Create a draft for an OPD encounter, optionally reissuing a cancelled prescription |
+| GET | `/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}` | Read a prescription in the caller's hospital/department scope |
+| GET | `/api/v1/hospitals/{hospitalId}/opd/encounters/{encounterId}/prescriptions` | List prescriptions for one authorized encounter |
+| PUT | `/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}` | Update an unsigned draft |
+| POST | `/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/sign` | Sign an eligible draft |
+| POST | `/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/cancel` | Cancel a signed prescription with a reason |
+
+The medication catalogue is hospital-owned and not a national drug formulary. It stores catalogue identity (code, display/generic/brand names, dosage form, strength and default route); each prescription line snapshots the catalogue values together with clinician-entered dose, route, frequency, duration, quantity and optional instructions. A prescription accepts one to twenty distinct active catalogue items.
+
+### Lifecycle and authorization
+
+- `Draft`: created against the same hospital's registered patient and an `InProgress` or signed OPD encounter. Draft edits are allowed only while unsigned.
+- `Signed`: the encounter itself must already be `Signed` or `Closed`. Only the original OIDC prescriber (issuer + subject) may sign, and the service independently verifies the active staff identity link, current hospital/department assignment, in-date professional credential and effective `opd.prescription.sign` privilege.
+- `Cancelled`: a signed prescription may be cancelled with a required reason by a clinician who has the effective `opd.prescription.cancel` privilege. Cancellation is attributed and does not delete the original prescription.
+- A replacement draft must explicitly reference the cancelled prescription from the same patient and encounter; the original remains available in its cancelled state.
+
+API membership permissions (`prescription.read`, `prescription.manage`, `prescription.sign`, `prescription.cancel`, `medication.catalogue.read`, `medication.catalogue.manage`) are separate from clinical privilege codes. Hospitals must explicitly configure custom role assignments; these permissions are not silently added to the five baseline system roles. Even with API permission, signing/cancellation cannot bypass the independent verified-clinician service.
+
+Signing and cancellation emit idempotency-keyed pharmacy hand-off events in `Pending` state. This is an outbox/audit foundation only: this increment does **not** provide pharmacy inbox acknowledgement/rejection endpoints, dispensing, stock deduction, controlled-drug registers, medication administration records (MAR), refill processing or billing integration.
+
+### Validation and rollout status
+
+The EF migration and model snapshot are committed on the feature branch. Migration generation passed solution build, model/snapshot alignment and the full integration/unit suite. A previous Docker run was on the pre-migration revision and failed the expected pending-model guard; fresh CI, PostgreSQL migration rehearsal and Docker verification have been triggered against the committed-migration revision. Do not merge or activate until all exact-head checks pass, the real-Keycloak workflow covers the final API contracts, and clinical/pharmacy stakeholders approve the role matrix and operational hand-off.
+
 ## Explicit exclusions
 
-No diagnosis catalogue/coding, allergy or medication reconciliation, prescriptions, lab/radiology orders, referrals, procedures, triage, clinical decision support, emergency/inpatient workflow, discharge summary, patient portal, document attachments or external interoperability. The API records clinician-entered information only and does not diagnose, recommend treatment or prescribe.
+No diagnosis catalogue/coding, allergy or medication reconciliation, lab/radiology orders, referrals, procedures, triage, clinical decision support, emergency/inpatient workflow, discharge summary, patient portal, document attachments or external interoperability. The prescription foundation records clinician-entered orders; it does not diagnose, recommend treatment or autonomously prescribe. Pharmacy dispensing, stock, MAR, reimbursement and national e-prescription interoperability remain separate planned slices.
 
 ## Pilot and production gate
 

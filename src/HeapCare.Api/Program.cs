@@ -143,6 +143,7 @@ app.MapClinicianIdentityEndpoints();
 app.MapPatientIdentifierEndpoints();
 app.MapAppointmentEndpoints();
 app.MapOpdEncounterEndpoints();
+app.MapOpdPrescriptionEndpoints();
 app.MapBillingEndpoints();
 app.MapInpatientEndpoints();
 app.Run();

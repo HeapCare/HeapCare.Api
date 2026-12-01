@@ -47,6 +47,12 @@ public static class AuthorizationPolicies
     public const string EncounterManage = "EncounterManage";
     public const string EncounterSign = "EncounterSign";
     public const string EncounterAmend = "EncounterAmend";
+    public const string MedicationCatalogueRead = "MedicationCatalogueRead";
+    public const string MedicationCatalogueManage = "MedicationCatalogueManage";
+    public const string PrescriptionRead = "PrescriptionRead";
+    public const string PrescriptionManage = "PrescriptionManage";
+    public const string PrescriptionSign = "PrescriptionSign";
+    public const string PrescriptionCancel = "PrescriptionCancel";
     public const string BillingCatalogueManage = "BillingCatalogueManage";
     public const string BillingInvoiceRead = "BillingInvoiceRead";
     public const string BillingInvoiceManage = "BillingInvoiceManage";
@@ -185,6 +191,24 @@ public static class AuthorizationPolicies
         options.AddPolicy(EncounterAmend, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, OpdEncounterPermissions.Amend)));
+        options.AddPolicy(MedicationCatalogueRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.CatalogueRead)));
+        options.AddPolicy(MedicationCatalogueManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.CatalogueManage)));
+        options.AddPolicy(PrescriptionRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.Read)));
+        options.AddPolicy(PrescriptionManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.Manage)));
+        options.AddPolicy(PrescriptionSign, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.Sign)));
+        options.AddPolicy(PrescriptionCancel, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.Cancel)));
         options.AddPolicy(InpatientRead, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Read)));

@@ -1,0 +1,163 @@
+namespace HeapCare.Application.Clinical;
+
+public static class PrescriptionPermissions
+{
+    public const string Read = "prescription.read";
+    public const string Manage = "prescription.manage";
+    public const string Sign = "prescription.sign";
+    public const string Cancel = "prescription.cancel";
+    public const string CatalogueRead = "medication.catalogue.read";
+    public const string CatalogueManage = "medication.catalogue.manage";
+    public const string PharmacyInboxRead = "pharmacy.prescription.read";
+}
+
+public static class PrescriptionPrivilegeCodes
+{
+    public const string Sign = "opd.prescription.sign";
+    public const string Cancel = "opd.prescription.cancel";
+}
+
+public static class PrescriptionStatuses
+{
+    public const string Draft = "Draft";
+    public const string Signed = "Signed";
+    public const string Cancelled = "Cancelled";
+}
+
+public static class PrescriptionHandoffStatuses
+{
+    public const string Pending = "Pending";
+    public const string Acknowledged = "Acknowledged";
+    public const string Rejected = "Rejected";
+}
+
+public static class PrescriptionHandoffEvents
+{
+    public const string Signed = "PrescriptionSigned";
+    public const string Cancelled = "PrescriptionCancelled";
+}
+
+public sealed record MedicationCatalogueCreateInput(
+    string Code,
+    string DisplayName,
+    string GenericName,
+    string? BrandName,
+    string DosageForm,
+    string Strength,
+    string DefaultRoute);
+
+public sealed record MedicationCatalogueItemDto(
+    Guid Id,
+    Guid HospitalId,
+    string Code,
+    string DisplayName,
+    string GenericName,
+    string? BrandName,
+    string DosageForm,
+    string Strength,
+    string DefaultRoute,
+    bool IsActive);
+
+public sealed record MedicationCataloguePage(
+    IReadOnlyList<MedicationCatalogueItemDto> Items,
+    int Page,
+    int PageSize,
+    int TotalCount)
+{
+    public int TotalPages => TotalCount == 0 ? 0 : (int)Math.Ceiling((double)TotalCount / PageSize);
+}
+
+public sealed record OpdPrescriptionItemInput(
+    Guid MedicationCatalogueItemId,
+    string Dose,
+    string Route,
+    string Frequency,
+    int DurationDays,
+    decimal Quantity,
+    string? Instructions);
+
+public sealed record OpdPrescriptionCreateInput(
+    Guid EncounterId,
+    Guid? ReissueOfPrescriptionId,
+    IReadOnlyList<OpdPrescriptionItemInput> Items);
+
+public sealed record OpdPrescriptionDraftUpdateInput(
+    IReadOnlyList<OpdPrescriptionItemInput> Items);
+
+public sealed record OpdPrescriptionCancelInput(string Reason);
+
+public sealed record OpdPrescriptionItemDto(
+    Guid Id,
+    Guid MedicationCatalogueItemId,
+    string MedicationCode,
+    string MedicationDisplayName,
+    string GenericName,
+    string? BrandName,
+    string DosageForm,
+    string Strength,
+    string Dose,
+    string Route,
+    string Frequency,
+    int DurationDays,
+    decimal Quantity,
+    string? Instructions,
+    int SortOrder);
+
+public sealed record PrescriptionPharmacyHandoffDto(
+    Guid Id,
+    string EventType,
+    string Status,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? AcknowledgedAtUtc);
+
+public sealed record OpdPrescriptionDto(
+    Guid Id,
+    Guid HospitalId,
+    Guid DepartmentId,
+    Guid PatientId,
+    Guid EncounterId,
+    string PrescriptionNumber,
+    string Status,
+    Guid? ReissueOfPrescriptionId,
+    string PrescriberIssuer,
+    string PrescriberSubject,
+    Guid? PrescriberStaffProfileId,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? SignedAtUtc,
+    string? SignedByIssuer,
+    string? SignedBySubject,
+    DateTimeOffset? CancelledAtUtc,
+    string? CancelledByIssuer,
+    string? CancelledBySubject,
+    string? CancellationReason,
+    IReadOnlyList<OpdPrescriptionItemDto> Items,
+    IReadOnlyList<PrescriptionPharmacyHandoffDto> PharmacyHandoffs);
+
+public sealed record OpdPrescriptionResult<T>(T? Value, string? Error, int StatusCode)
+{
+    public bool IsSuccess => Error is null;
+    public static OpdPrescriptionResult<T> Success(T value) => new(value, null, 200);
+    public static OpdPrescriptionResult<T> Failure(string error, int statusCode) => new(default, error, statusCode);
+}
+
+public interface IOpdPrescriptionService
+{
+    Task<OpdPrescriptionResult<MedicationCataloguePage>> ListMedicationCatalogueAsync(
+        Guid hospitalId, string? search, int page, int pageSize, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<MedicationCatalogueItemDto>> CreateMedicationCatalogueItemAsync(
+        Guid hospitalId, MedicationCatalogueCreateInput input, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<MedicationCatalogueItemDto>> DeactivateMedicationCatalogueItemAsync(
+        Guid hospitalId, Guid itemId, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionDto>> CreateDraftAsync(
+        Guid hospitalId, OpdPrescriptionCreateInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionDto>> GetAsync(
+        Guid hospitalId, Guid prescriptionId, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<IReadOnlyList<OpdPrescriptionDto>>> ListForEncounterAsync(
+        Guid hospitalId, Guid encounterId, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionDto>> UpdateDraftAsync(
+        Guid hospitalId, Guid prescriptionId, OpdPrescriptionDraftUpdateInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionDto>> SignAsync(
+        Guid hospitalId, Guid prescriptionId, OpdEncounterActor actor, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionDto>> CancelAsync(
+        Guid hospitalId, Guid prescriptionId, OpdPrescriptionCancelInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
+}
