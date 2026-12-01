@@ -162,7 +162,8 @@ public sealed class InpatientAdmissionRequestConfiguration
         // The partial uniqueness rule is intentionally limited to Pending so
         // terminal requests remain queryable as immutable lifecycle history.
         // Terminal requests retain their history; only one unresolved recommendation
-        // may exist for a source OPD encounter at a time.
+        // may exist for a source OPD encounter at a time. This is a partial unique
+        // index so a rejected/cancelled request never blocks a later recommendation.
         b.HasIndex(x => new { x.TenantId, x.HospitalId, x.EncounterId })
             .IsUnique()
             .HasFilter("\"Status\" = 'Pending'");
