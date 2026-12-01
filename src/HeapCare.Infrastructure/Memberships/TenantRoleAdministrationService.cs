@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HeapCare.Application.Clinical;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -381,6 +382,30 @@ public sealed class TenantRoleAdministrationService(
         if (permissionCodes.Count == 0)
             return false;
 
+        // These prescription/catalogue permissions are assignable through
+        // governed custom roles. The tenant-wide HospitalAdmin must be able
+        // to configure those roles without already holding the clinical or
+        // pharmacy permissions it delegates. Signing/cancellation remain
+        // independently gated by verified-clinician capability checks in the
+        // prescription service. Keep this exception limited to HospitalAdmin;
+        // any ordinary permissions in a mixed role must still be held by the
+        // same active tenant-wide assignment.
+        if (permissionCodes.Any(IsHospitalAdminDelegablePrescriptionPermission))
+        {
+            var ordinaryPermissions = permissionCodes
+                .Where(permission => !IsHospitalAdminDelegablePrescriptionPermission(permission))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            return roleAssignmentContext.Assignments.Any(assignment =>
+                assignment.RoleCode == TenantRoles.HospitalAdmin &&
+                assignment.Status == "Active" &&
+                assignment.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) &&
+                assignment.Permissions.Contains(TenantPermissions.MembershipManage, StringComparer.Ordinal) &&
+                ordinaryPermissions.All(permission =>
+                    assignment.Permissions.Contains(permission, StringComparer.Ordinal)));
+        }
+
         var requiredPermissions = new[] { TenantPermissions.MembershipManage }
             .Concat(permissionCodes)
             .Distinct(StringComparer.Ordinal)
@@ -389,6 +414,15 @@ public sealed class TenantRoleAdministrationService(
         return roleAssignmentContext.GetAuthorizedScopes(requiredPermissions)
             .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
     }
+
+    private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
+        permissionCode is
+            PrescriptionPermissions.CatalogueRead or
+            PrescriptionPermissions.CatalogueManage or
+            PrescriptionPermissions.Read or
+            PrescriptionPermissions.Manage or
+            PrescriptionPermissions.Sign or
+            PrescriptionPermissions.Cancel;
 
     private bool TryGetTenantId(out Guid tenantId)
     {
