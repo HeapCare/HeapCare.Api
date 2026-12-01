@@ -52,6 +52,7 @@ public sealed class OpdPrescriptionItem : TenantOwnedEntity
     public decimal Quantity { get; set; }
     public string? Instructions { get; set; }
     public int SortOrder { get; set; }
+    public bool IsVoided { get; set; }
 }
 
 public sealed class PrescriptionPharmacyHandoff : TenantOwnedEntity
