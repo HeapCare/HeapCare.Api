@@ -155,6 +155,88 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
     }
 
     [Fact]
+    public async Task HospitalCoordinatorCanRejectWithReasonWithoutCreatingAdmission()
+    {
+        factory.ResetDatabase();
+        var data = await SeedHospitalAsync();
+        const string registrarSubject = "ipd-rejection-frontdesk";
+        const string doctorSubject = "ipd-rejection-verified-doctor";
+        const string coordinatorSubject = "ipd-rejection-admission-coordinator";
+
+        await factory.SeedTenantMembershipAsync(
+            data.TenantId, TenantRoles.PatientRegistrar,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)],
+            subject: registrarSubject);
+        await factory.SeedTenantMembershipAsync(
+            data.TenantId, TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentId)],
+            subject: doctorSubject);
+        await factory.SeedTenantMembershipAsync(
+            data.TenantId, TenantRoles.FacilityManager,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)],
+            subject: coordinatorSubject);
+
+        await SeedScopedPermissionsAsync(
+            data.TenantId, data.HospitalId, "ipd-rejection-requester",
+            [InpatientPermissions.AdmissionRequest], doctorSubject);
+        await SeedScopedPermissionsAsync(
+            data.TenantId, data.HospitalId, "ipd-rejection-coordinator",
+            [InpatientPermissions.AdmissionApprove], coordinatorSubject);
+        await VerifiedClinicianTestData.SeedAsync(
+            factory, data.TenantId, data.HospitalId, data.DepartmentId, doctorSubject,
+            ClinicianCapabilityCodes.OpdEncounterSign,
+            ClinicianCapabilityCodes.IpdAdmissionRequest);
+
+        using var registrar = CreateClient(data.TenantId, registrarSubject);
+        using var doctor = CreateClient(data.TenantId, doctorSubject);
+        using var coordinator = CreateClient(data.TenantId, coordinatorSubject);
+        var encounter = await CreateSignedEncounterAsync(
+            data.HospitalId, data.DepartmentId, data.PatientId, registrar, doctor);
+
+        var submit = await doctor.PostAsJsonAsync(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests",
+            new InpatientAdmissionRequestInput(encounter.Id, "Synthetic recommendation requiring coordinator review."));
+        Assert.Equal(HttpStatusCode.Created, submit.StatusCode);
+        var request = await submit.Content.ReadFromJsonAsync<InpatientAdmissionRequestDto>();
+        Assert.NotNull(request);
+        Assert.Equal(InpatientAdmissionRequestStatuses.Pending, request!.Status);
+        Assert.Null(request.AdmissionId);
+
+        const string rejectionReason = "Admission criteria were not met in this synthetic scenario.";
+        var rejection = await coordinator.PostAsJsonAsync(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests/{request.Id:D}/reject",
+            new InpatientAdmissionRequestDecisionInput(rejectionReason));
+        Assert.Equal(HttpStatusCode.OK, rejection.StatusCode);
+        var rejected = await rejection.Content.ReadFromJsonAsync<InpatientAdmissionRequestDto>();
+        Assert.NotNull(rejected);
+        Assert.Equal(request.Id, rejected!.Id);
+        Assert.Equal(InpatientAdmissionRequestStatuses.Rejected, rejected.Status);
+        Assert.Equal(coordinatorSubject, rejected.RejectedBySubject);
+        Assert.Equal(rejectionReason, rejected.RejectionReason);
+        Assert.NotNull(rejected.RejectedAtUtc);
+        Assert.Null(rejected.AdmissionId);
+
+        // Rejected requests are terminal; a second decision cannot create or revive an admission.
+        var repeatedRejection = await coordinator.PostAsJsonAsync(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests/{request.Id:D}/reject",
+            new InpatientAdmissionRequestDecisionInput("Repeated rejection must conflict."));
+        Assert.Equal(HttpStatusCode.Conflict, repeatedRejection.StatusCode);
+
+        using var verifyScope = factory.Services.CreateScope();
+        verifyScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(data.TenantId);
+        var db = verifyScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        Assert.Empty(await db.InpatientAdmissions.AsNoTracking().ToListAsync());
+        var rejectedAudit = await db.InpatientAdmissionRequestAudits.AsNoTracking()
+            .SingleAsync(value =>
+                value.AdmissionRequestId == request.Id &&
+                value.EventType == InpatientAdmissionRequestAuditEvents.Rejected);
+        Assert.Equal(coordinatorSubject, rejectedAudit.ActorSubject);
+        Assert.Equal(rejectionReason, rejectedAudit.Reason);
+        Assert.Null(rejectedAudit.AdmissionId);
+        Assert.False(string.IsNullOrWhiteSpace(rejectedAudit.CorrelationId));
+    }
+
+    [Fact]
     public async Task RequesterCannotApproveOwnRequestButCanCancelWhilePending()
     {
         factory.ResetDatabase();
