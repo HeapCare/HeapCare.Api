@@ -81,8 +81,8 @@ public sealed class OpdPrescriptionConfiguration : IEntityTypeConfiguration<OpdP
             .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OpdEncounter>().WithMany()
-            .HasForeignKey(x => new { x.TenantId, x.EncounterId })
-            .HasPrincipalKey(x => new { x.TenantId, x.Id })
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.EncounterId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StaffProfile>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.PrescriberStaffProfileId })
@@ -127,6 +127,14 @@ public sealed class OpdPrescriptionItemConfiguration : IEntityTypeConfiguration<
 
         builder.HasOne<OpdPrescription>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.PrescriptionId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<HospitalPatientRegistration>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<OpdEncounter>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.EncounterId })
             .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<MedicationCatalogueItem>().WithMany()
