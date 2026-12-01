@@ -209,6 +209,14 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(
                 InpatientPermissions.Discharge, "IPD", "inpatient.admission", "discharge",
                 "Discharge inpatients", "Discharge an eligible inpatient admission with validated attribution.",
+                TenantPermissionRisk.Critical, IsAssignable: false),
+            new TenantPermissionDefinition(
+                InpatientPermissions.AdmissionRequest, "IPD", "inpatient.admission.request", "request",
+                "Request inpatient admission", "Submit an admission recommendation linked to a signed OPD encounter after independent clinician verification.",
+                TenantPermissionRisk.Critical, IsAssignable: false),
+            new TenantPermissionDefinition(
+                InpatientPermissions.AdmissionApprove, "IPD", "inpatient.admission.request", "approve",
+                "Approve inpatient admission requests", "Approve or reject a pending admission request and create its inpatient episode on approval.",
                 TenantPermissionRisk.Critical, IsAssignable: false)
         });
 
