@@ -78,6 +78,9 @@ public sealed class UserTenantContextApiTests
         await _factory.SeedTenantMembershipAsync(tenantId, TenantRoles.HospitalAdmin);
 
         using var admin = CreateAuthenticatedClient();
+        admin.DefaultRequestHeaders.Add(
+            TenantContextMiddleware.HeaderName,
+            tenantId.ToString("D"));
         var permissions = new[] { "prescription.read", "prescription.manage" };
         var createRole = await admin.PostAsJsonAsync(
             "/api/v1/tenant/roles",
@@ -89,7 +92,7 @@ public sealed class UserTenantContextApiTests
                 reason = "Verify active scoped assignments are returned to the authenticated user context."
             });
         Assert.Equal(HttpStatusCode.Created, createRole.StatusCode);
-        var role = await createRole.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        var role = await createRole.Content.ReadFromJsonAsync<TenantRoleCreateResponse>();
         Assert.NotNull(role);
 
         Guid membershipId;
@@ -181,4 +184,13 @@ public sealed class UserTenantContextApiTests
         IReadOnlyList<OrganizationScope> Scopes,
         IReadOnlyList<string> Permissions,
         IReadOnlyList<TenantRoleAssignmentAuthorization> RoleAssignments);
+
+    private sealed record TenantRoleCreateResponse(
+        Guid Id,
+        string Code,
+        string Name,
+        string Description,
+        bool IsSystem,
+        bool IsActive,
+        IReadOnlyList<string> PermissionCodes);
 }
