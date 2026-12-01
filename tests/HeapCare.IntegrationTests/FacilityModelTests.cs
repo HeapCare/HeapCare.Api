@@ -55,7 +55,14 @@ public sealed class FacilityModelTests
                     nameof(InpatientAdmission.Id)
                 ]));
 
-        var activeAdmission = Assert.Single(admission.GetIndexes(), index => index.IsUnique);
+        var activeAdmission = Assert.Single(admission.GetIndexes(), index =>
+            index.IsUnique &&
+            index.Properties.Select(property => property.Name)
+                .SequenceEqual([
+                    nameof(TenantOwnedEntity.TenantId),
+                    nameof(InpatientAdmission.HospitalId),
+                    nameof(InpatientAdmission.PatientId)
+                ]));
         Assert.Equal(
             new[] { nameof(TenantOwnedEntity.TenantId), nameof(InpatientAdmission.HospitalId), nameof(InpatientAdmission.PatientId) },
             activeAdmission.Properties.Select(property => property.Name));
