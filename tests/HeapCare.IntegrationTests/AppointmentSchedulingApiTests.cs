@@ -897,7 +897,12 @@ public sealed class AppointmentSchedulingApiTests
         var booking = await registrar.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/appointments",
             new AppointmentBookInput(session!.Id, patientId, session.StartsAtUtc, null));
-        Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+        var bookingProblem = booking.StatusCode == HttpStatusCode.Created
+            ? string.Empty
+            : await booking.Content.ReadAsStringAsync();
+        Assert.True(
+            booking.StatusCode == HttpStatusCode.Created,
+            $"Expected appointment booking to create a future slot, but received {(int)booking.StatusCode} {booking.StatusCode}. Problem details: {bookingProblem}");
         var appointment = await booking.Content.ReadFromJsonAsync<AppointmentDto>();
         Assert.NotNull(appointment);
 
