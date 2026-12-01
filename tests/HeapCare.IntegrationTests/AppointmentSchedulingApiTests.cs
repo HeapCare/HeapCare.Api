@@ -1175,7 +1175,7 @@ public sealed class AppointmentSchedulingApiTests
         int sessionDurationMinutes)
     {
         var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, timeZone).DateTime;
-        var localStart = localNow.AddMinutes(5);
+        var localStart = localNow.AddMinutes(10);
         if (localStart.AddMinutes(sessionDurationMinutes).Date != localStart.Date)
         {
             // Start at the next local midnight instead of producing a session
