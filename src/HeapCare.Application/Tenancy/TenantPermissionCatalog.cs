@@ -184,8 +184,10 @@ public static class TenantPermissionCatalog
                 "View billing reports", "Read billing collection reports within the authorized scope.",
                 TenantPermissionRisk.Sensitive),
 
-            // IPD identifiers are registered so every policy has canonical metadata, but they
-            // remain non-assignable until the separate IPD role/workflow approval is complete.
+            // The original direct-admission/bed/discharge permissions remain non-assignable
+            // pending the wider IPD role matrix. The request/approval slice below is explicit
+            // and may be granted only through a separately governed custom role; it is not
+            // included in any existing system role.
             new TenantPermissionDefinition(
                 InpatientPermissions.Read, "IPD", "inpatient.admission", "read",
                 "View inpatient admissions", "Read inpatient admissions and placement history within the assigned hospital and department scope.",
@@ -213,11 +215,11 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(
                 InpatientPermissions.AdmissionRequest, "IPD", "inpatient.admission.request", "request",
                 "Request inpatient admission", "Submit an admission recommendation linked to a signed OPD encounter after independent clinician verification.",
-                TenantPermissionRisk.Critical, IsAssignable: false),
+                TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(
                 InpatientPermissions.AdmissionApprove, "IPD", "inpatient.admission.request", "approve",
                 "Approve inpatient admission requests", "Approve or reject a pending admission request and create its inpatient episode on approval.",
-                TenantPermissionRisk.Critical, IsAssignable: false)
+                TenantPermissionRisk.Critical, IsAssignable: true)
         });
 
     private static readonly IReadOnlyList<TenantSystemRoleDefinition> SystemRoleDefinitions =
