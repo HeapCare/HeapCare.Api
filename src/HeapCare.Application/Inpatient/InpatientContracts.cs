@@ -13,6 +13,8 @@ public static class InpatientPermissions
     public const string BedTransfer = "inpatient.bed.transfer";
     public const string CancelAdmission = "inpatient.admission.cancel";
     public const string Discharge = "inpatient.admission.discharge";
+    public const string AdmissionRequest = "inpatient.admission.request";
+    public const string AdmissionApprove = "inpatient.admission.approve";
 }
 
 /// <summary>Validated OIDC actor identity supplied by the authenticated API boundary.</summary>
