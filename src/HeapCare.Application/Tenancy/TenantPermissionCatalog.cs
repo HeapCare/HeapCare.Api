@@ -271,9 +271,7 @@ public static class TenantPermissionCatalog
                     BillingPermissions.InvoiceRead,
                     BillingPermissions.InvoiceManage,
                     BillingPermissions.PaymentManage,
-                    BillingPermissions.ReportRead,
-                    PrescriptionPermissions.CatalogueRead,
-                    PrescriptionPermissions.CatalogueManage)),
+                    BillingPermissions.ReportRead)),
             new TenantSystemRoleDefinition(
                 TenantRoles.FacilityManager,
                 "Facility Manager",
@@ -316,12 +314,7 @@ public static class TenantPermissionCatalog
                     OpdEncounterPermissions.Read,
                     OpdEncounterPermissions.Manage,
                     OpdEncounterPermissions.Sign,
-                    OpdEncounterPermissions.Amend,
-                    PrescriptionPermissions.CatalogueRead,
-                    PrescriptionPermissions.Read,
-                    PrescriptionPermissions.Manage,
-                    PrescriptionPermissions.Sign,
-                    PrescriptionPermissions.Cancel))
+                    OpdEncounterPermissions.Amend))
         });
 
     private static readonly IReadOnlyDictionary<string, TenantPermissionDefinition> PermissionLookup =
