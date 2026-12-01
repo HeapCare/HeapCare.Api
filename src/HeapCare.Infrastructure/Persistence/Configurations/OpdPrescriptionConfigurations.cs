@@ -67,7 +67,7 @@ public sealed class OpdPrescriptionConfiguration : IEntityTypeConfiguration<OpdP
         builder.HasAlternateKey(x => new { x.TenantId, x.HospitalId, x.Id, x.EncounterId, x.PatientId });
         builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.PrescriptionNumber }).IsUnique();
         builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.PatientId, x.CreatedAtUtc });
-        builder.HasIndex(x => new { x.TenantId, x.EncounterId, x.CreatedAtUtc });
+        builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.EncounterId, x.CreatedAtUtc });
         builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.Status, x.CreatedAtUtc });
 
         builder.HasOne<Hospital>().WithMany()
