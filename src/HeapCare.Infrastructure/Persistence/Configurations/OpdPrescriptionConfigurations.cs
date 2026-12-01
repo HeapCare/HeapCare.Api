@@ -119,6 +119,7 @@ public sealed class OpdPrescriptionItemConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.Route).HasMaxLength(80).IsRequired();
         builder.Property(x => x.Frequency).HasMaxLength(120).IsRequired();
         builder.Property(x => x.Quantity).HasPrecision(12, 3);
+        builder.Property(x => x.IsVoided).HasDefaultValue(false);
         builder.Property(x => x.Instructions).HasMaxLength(1000);
 
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
