@@ -62,8 +62,6 @@ public static class AuthorizationPolicies
     public const string InpatientAdmissionRequest = "InpatientAdmissionRequest";
     public const string InpatientAdmissionApprove = "InpatientAdmissionApprove";
     public const string InpatientAdmissionRequestRead = "InpatientAdmissionRequestRead";
-    public const string InpatientAdmissionRequest = "InpatientAdmissionRequest";
-    public const string InpatientAdmissionApprove = "InpatientAdmissionApprove";
 
     public const string TenantIdClaim = "heapcare:tenant_id";
     public const string TenantRoleClaim = "heapcare:tenant_role";
