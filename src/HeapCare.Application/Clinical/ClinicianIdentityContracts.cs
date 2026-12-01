@@ -16,6 +16,7 @@ public static class ClinicianCapabilityCodes
 {
     public const string OpdEncounterSign = "opd.encounter.sign";
     public const string OpdEncounterAmend = "opd.encounter.amend";
+    public const string IpdAdmissionRequest = "ipd.admission.request";
 }
  
 public interface IClinicalPrivilegeAuthorizationService
