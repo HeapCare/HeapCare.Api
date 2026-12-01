@@ -47,6 +47,7 @@ public sealed class OpdPrescriptionApiTests
         await SeedScopedPermissionsAsync(
             tenantId,
             hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId),
             "test-catalogue-manager",
             "Test Medication Catalogue Manager",
             [PrescriptionPermissions.CatalogueRead, PrescriptionPermissions.CatalogueManage],
@@ -54,6 +55,7 @@ public sealed class OpdPrescriptionApiTests
         await SeedScopedPermissionsAsync(
             tenantId,
             hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId),
             "test-opd-prescriber",
             "Test OPD Prescriber",
             [
@@ -88,6 +90,16 @@ public sealed class OpdPrescriptionApiTests
         Assert.Equal(HttpStatusCode.Created, catalogueResponse.StatusCode);
         var medication = await catalogueResponse.Content.ReadFromJsonAsync<MedicationCatalogueItemDto>();
         Assert.NotNull(medication);
+
+        // The prescriber assignment is Department-scoped. It may read the
+        // parent Hospital catalogue only because the same assignment grants
+        // medication.catalogue.read and the Department is within this Hospital.
+        var departmentScopedCatalogueRead = await clinician.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/medications/catalogue?search=TEST-MED-500");
+        Assert.Equal(HttpStatusCode.OK, departmentScopedCatalogueRead.StatusCode);
+        var visibleCatalogue = await departmentScopedCatalogueRead.Content.ReadFromJsonAsync<MedicationCataloguePage>();
+        Assert.NotNull(visibleCatalogue);
+        Assert.Contains(visibleCatalogue!.Items, item => item.Id == medication!.Id);
 
         var encounter = await CreateSignedEncounterAsync(
             hospitalId, departmentId, patientId, registrar, clinician);
@@ -190,6 +202,7 @@ public sealed class OpdPrescriptionApiTests
         await SeedScopedPermissionsAsync(
             tenantId,
             hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId),
             "test-catalogue-manager",
             "Test Medication Catalogue Manager",
             [PrescriptionPermissions.CatalogueRead, PrescriptionPermissions.CatalogueManage],
@@ -197,6 +210,7 @@ public sealed class OpdPrescriptionApiTests
         await SeedScopedPermissionsAsync(
             tenantId,
             hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId),
             "test-opd-prescriber",
             "Test OPD Prescriber",
             [
@@ -313,6 +327,7 @@ public sealed class OpdPrescriptionApiTests
     private async Task SeedScopedPermissionsAsync(
         Guid tenantId,
         Guid hospitalId,
+        OrganizationScope assignmentScope,
         string roleCode,
         string roleName,
         IReadOnlyList<string> permissionCodes,
@@ -387,8 +402,9 @@ public sealed class OpdPrescriptionApiTests
             {
                 TenantId = tenantId,
                 RoleAssignmentId = assignment.Id,
-                ScopeType = OrganizationScopeTypes.Hospital,
-                HospitalId = hospitalId
+                ScopeType = assignmentScope.ScopeType,
+                HospitalId = assignmentScope.HospitalId,
+                DepartmentId = assignmentScope.DepartmentId
             });
             db.MembershipRoleAssignments.Add(assignment);
         }

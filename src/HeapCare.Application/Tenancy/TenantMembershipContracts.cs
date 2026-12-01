@@ -53,7 +53,8 @@ public sealed record UserTenantContextDto(
     string TenantSlug,
     string Role,
     IReadOnlyList<OrganizationScope> Scopes,
-    IReadOnlyList<string>? Permissions = null);
+    IReadOnlyList<string>? Permissions = null,
+    IReadOnlyList<TenantRoleAssignmentAuthorization>? RoleAssignments = null);
 
 public interface ITenantMembershipReader
 {

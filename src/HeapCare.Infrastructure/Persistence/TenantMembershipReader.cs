@@ -166,6 +166,108 @@ public sealed class TenantMembershipReader(HeapCareDbContext db) : ITenantMember
                (definition.IsAssignable || (isSystemRole && definition.IsSystemOnly));
     }
 
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<TenantRoleAssignmentAuthorization>>>
+        LoadRoleAssignmentsForMembershipsAsync(
+            IReadOnlyCollection<TenantMembership> memberships,
+            DateTimeOffset now,
+            CancellationToken cancellationToken)
+    {
+        if (memberships.Count == 0)
+            return new Dictionary<Guid, IReadOnlyList<TenantRoleAssignmentAuthorization>>();
+
+        var membershipIds = memberships.Select(value => value.Id).Distinct().ToArray();
+        var assignments = await db.MembershipRoleAssignments
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Include(value => value.Scopes)
+            .Where(value =>
+                membershipIds.Contains(value.MembershipId) &&
+                value.Status == MembershipRoleAssignmentStatuses.Active &&
+                value.EffectiveFromUtc <= now &&
+                (!value.EffectiveUntilUtc.HasValue || value.EffectiveUntilUtc > now))
+            .OrderBy(value => value.EffectiveFromUtc)
+            .ThenBy(value => value.Id)
+            .ToListAsync(cancellationToken);
+
+        if (assignments.Count == 0)
+            return new Dictionary<Guid, IReadOnlyList<TenantRoleAssignmentAuthorization>>();
+
+        var roleIds = assignments.Select(value => value.RoleId).Distinct().ToArray();
+        var tenantIds = assignments.Select(value => value.TenantId).Distinct().ToArray();
+        var roles = await db.TenantRoles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(value =>
+                tenantIds.Contains(value.TenantId) &&
+                roleIds.Contains(value.Id) &&
+                value.IsActive)
+            .Select(value => new { value.TenantId, value.Id, value.Code, value.IsSystem })
+            .ToDictionaryAsync(value => value.Id, cancellationToken);
+
+        var grants = await db.TenantRolePermissions
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(value =>
+                tenantIds.Contains(value.TenantId) &&
+                roleIds.Contains(value.RoleId))
+            .OrderBy(value => value.PermissionCode)
+            .Select(value => new { value.TenantId, value.RoleId, value.PermissionCode })
+            .ToListAsync(cancellationToken);
+
+        var grantsByRoleId = grants
+            .GroupBy(value => value.RoleId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(value => value.PermissionCode).ToArray());
+
+        var result = new Dictionary<Guid, List<TenantRoleAssignmentAuthorization>>();
+        foreach (var assignment in assignments)
+        {
+            if (!roles.TryGetValue(assignment.RoleId, out var role) ||
+                role.TenantId != assignment.TenantId ||
+                !grantsByRoleId.TryGetValue(assignment.RoleId, out var rolePermissions) ||
+                rolePermissions.Length == 0 ||
+                rolePermissions.Any(permission => !IsValidPermissionForRole(permission, role.IsSystem)))
+            {
+                // Invalid or inactive roles never contribute to the UI context.
+                // This response is informational; API authorization still checks
+                // permission and scope on the same active assignment.
+                continue;
+            }
+
+            var assignmentScopes = assignment.Scopes
+                .OrderBy(scope => scope.ScopeType, StringComparer.Ordinal)
+                .ThenBy(scope => scope.HospitalId)
+                .ThenBy(scope => scope.DepartmentId)
+                .Select(scope => new OrganizationScope(
+                    scope.ScopeType, scope.HospitalId, scope.DepartmentId))
+                .ToArray();
+
+            if (!result.TryGetValue(assignment.MembershipId, out var membershipAssignments))
+            {
+                membershipAssignments = [];
+                result.Add(assignment.MembershipId, membershipAssignments);
+            }
+
+            membershipAssignments.Add(new TenantRoleAssignmentAuthorization(
+                assignment.TenantId,
+                assignment.MembershipId,
+                assignment.Id,
+                role.Id,
+                role.Code,
+                assignment.Status,
+                assignment.EffectiveFromUtc,
+                assignment.EffectiveUntilUtc,
+                Array.AsReadOnly(assignmentScopes),
+                Array.AsReadOnly(rolePermissions)));
+        }
+
+        return result.ToDictionary(
+            pair => pair.Key,
+            pair => (IReadOnlyList<TenantRoleAssignmentAuthorization>)
+                Array.AsReadOnly(pair.Value.ToArray()));
+    }
+
     public async Task<TenantMembershipPage<UserTenantContextDto>> ListActiveTenantContextsAsync(
         string issuer,
         string subject,
@@ -242,6 +344,11 @@ public sealed class TenantMembershipReader(HeapCareDbContext db) : ITenantMember
                     .OrderBy(value => value, StringComparer.Ordinal)
                     .ToArray());
 
+        var roleAssignmentsByMembership = await LoadRoleAssignmentsForMembershipsAsync(
+            pageMemberships,
+            DateTimeOffset.UtcNow,
+            cancellationToken);
+
         var items = pageMemberships
             .Where(value => tenants.ContainsKey(value.TenantId))
             .Select(value =>
@@ -261,8 +368,12 @@ public sealed class TenantMembershipReader(HeapCareDbContext db) : ITenantMember
                         scope.ScopeType, scope.HospitalId, scope.DepartmentId))
                     .ToArray();
 
+                var roleAssignments = roleAssignmentsByMembership.TryGetValue(value.Id, out var assignmentsForMembership)
+                    ? assignmentsForMembership
+                    : Array.Empty<TenantRoleAssignmentAuthorization>();
+
                 return new UserTenantContextDto(
-                    value.TenantId, tenant.Name, tenant.Slug, value.Role, scopes, permissions);
+                    value.TenantId, tenant.Name, tenant.Slug, value.Role, scopes, permissions, roleAssignments);
             })
             .Where(value => value is not null)
             .Select(value => value!)

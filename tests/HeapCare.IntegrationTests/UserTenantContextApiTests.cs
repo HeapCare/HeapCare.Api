@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
@@ -72,6 +73,79 @@ public sealed class UserTenantContextApiTests
     }
 
     [Fact]
+    public async Task CurrentUserTenantContexts_IncludeActiveScopedCustomRoleAssignmentsWithoutChangingLegacyMembershipGrants()
+    {
+        var tenantId = Guid.NewGuid();
+        await _factory.SeedTenantMembershipAsync(tenantId, TenantRoles.HospitalAdmin);
+
+        using var admin = CreateAuthenticatedClient();
+        admin.DefaultRequestHeaders.Add(
+            TenantContextMiddleware.HeaderName,
+            tenantId.ToString("D"));
+        var permissions = new[] { "prescription.read", "prescription.manage" };
+        var createRole = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Prescription UI Context",
+                description = "Synthetic role used to verify scoped user-context projection.",
+                permissionCodes = permissions,
+                reason = "Verify active scoped assignments are returned to the authenticated user context."
+            });
+        Assert.Equal(HttpStatusCode.Created, createRole.StatusCode);
+        var role = await createRole.Content.ReadFromJsonAsync<TenantRoleCreateResponse>();
+        Assert.NotNull(role);
+
+        const string targetSubject = "scoped-role-context-clinician";
+        var createMembership = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = targetSubject,
+                role = TenantRoles.ClinicalUser,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, createMembership.StatusCode);
+        using var membershipDocument = await createMembership.Content.ReadFromJsonAsync<JsonDocument>();
+        Assert.NotNull(membershipDocument);
+        var membershipId = membershipDocument!.RootElement.GetProperty("id").GetGuid();
+
+        var assignRole = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membershipId:D}/role-assignments",
+            new
+            {
+                roleCode = role!.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Synthetic tenant-scoped prescription UI context."
+            });
+        Assert.Equal(HttpStatusCode.Created, assignRole.StatusCode);
+
+        using var clinician = _factory.CreateClient();
+        clinician.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            TestJwtTokenFactory.CreateToken(subject: targetSubject));
+        clinician.DefaultRequestHeaders.Add(
+            TenantContextMiddleware.HeaderName,
+            tenantId.ToString("D"));
+        var response = await clinician.GetAsync("/api/v1/me/tenant-contexts?page=1&pageSize=10");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<TenantContextPageResponse>();
+        Assert.NotNull(page);
+        var context = Assert.Single(page!.Items);
+        Assert.Equal(tenantId, context.TenantId);
+        Assert.DoesNotContain("prescription.manage", context.Permissions);
+
+        var assignment = Assert.Single(context.RoleAssignments, value => value.RoleCode == role.Code);
+        Assert.Equal("Active", assignment.Status);
+        Assert.Contains(permissions[0], assignment.Permissions);
+        Assert.Contains(permissions[1], assignment.Permissions);
+        Assert.Contains(assignment.Scopes, value => value.ScopeType == OrganizationScopeTypes.Tenant);
+    }
+
+    [Fact]
     public async Task AnonymousCurrentUserTenantContextRequest_IsAuditedAsDenied()
     {
         using var client = _factory.CreateClient();
@@ -103,6 +177,8 @@ public sealed class UserTenantContextApiTests
         return client;
     }
 
+    private sealed record TenantRoleResponse(string Code);
+
     private sealed record TenantContextPageResponse(
         IReadOnlyList<TenantContextResponse> Items,
         int Page,
@@ -116,5 +192,15 @@ public sealed class UserTenantContextApiTests
         string TenantSlug,
         string Role,
         IReadOnlyList<OrganizationScope> Scopes,
-        IReadOnlyList<string> Permissions);
+        IReadOnlyList<string> Permissions,
+        IReadOnlyList<TenantRoleAssignmentAuthorization> RoleAssignments);
+
+    private sealed record TenantRoleCreateResponse(
+        Guid Id,
+        string Code,
+        string Name,
+        string Description,
+        bool IsSystem,
+        bool IsActive,
+        IReadOnlyList<string> PermissionCodes);
 }

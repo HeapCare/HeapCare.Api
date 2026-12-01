@@ -44,7 +44,8 @@ public static class UserContextEndpoints
                     item.TenantSlug,
                     item.Role,
                     item.Scopes,
-                    item.Permissions ?? Array.Empty<string>())).ToArray();
+                    item.Permissions ?? Array.Empty<string>(),
+                    item.RoleAssignments ?? Array.Empty<TenantRoleAssignmentAuthorization>())).ToArray();
 
                 return Results.Ok(new TenantMembershipPage<CurrentUserTenantContextDto>(
                     items, result.Page, result.PageSize, result.TotalCount));
@@ -61,4 +62,5 @@ public sealed record CurrentUserTenantContextDto(
     string TenantSlug,
     string Role,
     IReadOnlyList<OrganizationScope> Scopes,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    IReadOnlyList<TenantRoleAssignmentAuthorization> RoleAssignments);
