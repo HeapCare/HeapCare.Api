@@ -43,7 +43,7 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
             [InpatientPermissions.AdmissionRequest], doctorSubject);
         await SeedScopedPermissionsAsync(
             data.TenantId, data.HospitalId, "ipd-admission-coordinator",
-            [InpatientPermissions.AdmissionApprove, InpatientPermissions.Read],
+            [InpatientPermissions.AdmissionApprove],
             coordinatorSubject);
         await VerifiedClinicianTestData.SeedAsync(
             factory, data.TenantId, data.HospitalId, data.DepartmentId, doctorSubject,
