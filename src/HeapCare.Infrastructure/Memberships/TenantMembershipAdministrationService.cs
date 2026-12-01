@@ -574,7 +574,7 @@ public sealed partial class TenantMembershipAdministrationService(
                 assignment.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) &&
                 assignment.Permissions.Contains(TenantPermissions.MembershipManage, StringComparer.Ordinal) &&
                 ordinaryPermissions.All(permission =>
-                    assignment.Permissions.Contains(permission, StringComparer.Ordinal));
+                    assignment.Permissions.Contains(permission, StringComparer.Ordinal)));
 
             if (!hasHospitalAdminDelegationAuthority)
                 return false;
