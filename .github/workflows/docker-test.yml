@@ -2,7 +2,9 @@ name: Docker Integration Verification
 
 on:
   pull_request:
-    branches: [main]
+    # Also validate stacked feature PRs that build on the shared clinician
+    # authorization foundation before that foundation is merged to main.
+    branches: [main, 'refactor/clinical-privilege-authorization']
   push:
     branches:
       - feature/patient-master-registration-foundation

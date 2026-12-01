@@ -17,6 +17,17 @@ public static class ClinicianCapabilityCodes
     public const string OpdEncounterSign = "opd.encounter.sign";
     public const string OpdEncounterAmend = "opd.encounter.amend";
 }
+ 
+public interface IClinicalPrivilegeAuthorizationService
+{
+    Task<bool> HasEffectivePrivilegeAsync(
+        string issuer,
+        string subject,
+        Guid hospitalId,
+        Guid departmentId,
+        string capabilityCode,
+        CancellationToken cancellationToken);
+}
 
 public sealed record ClinicianIdentityLinkCreateInput(Guid UserIdentityId, string ReasonCode);
 public sealed record CredentialEvidenceCreateInput(

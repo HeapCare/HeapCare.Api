@@ -78,6 +78,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddScoped<IStaffManagementService, StaffManagementService>();
         services.AddScoped<IClinicianIdentityService, ClinicianIdentityService>();
+        services.AddScoped<IClinicalPrivilegeAuthorizationService, ClinicalPrivilegeAuthorizationService>();
         services.AddScoped<IAppointmentSchedulingService, AppointmentSchedulingService>();
         services.AddScoped<IAuditEventQueryService, AuditEventQueryService>();
         services.AddScoped<IAppointmentQueueService, AppointmentQueueService>();
