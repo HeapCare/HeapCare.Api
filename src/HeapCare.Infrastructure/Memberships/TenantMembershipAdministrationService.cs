@@ -999,7 +999,10 @@ public sealed partial class TenantMembershipAdministrationService(
             membership.IsActive,
             membership.CreatedAtUtc,
             membership.UpdatedAtUtc,
-            scopes);
+            scopes)
+        {
+            UserIdentityId = membership.UserIdentityId
+        };
 
     private static TenantMembershipResult<T> Failure<T>(string error, int statusCode) =>
         TenantMembershipResult<T>.Failure(error, statusCode);
