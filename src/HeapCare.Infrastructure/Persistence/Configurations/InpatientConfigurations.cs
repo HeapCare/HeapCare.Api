@@ -225,5 +225,13 @@ public sealed class InpatientAdmissionRequestAuditConfiguration
             .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.AdmissionId })
             .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<OpdEncounter>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.EncounterId, x.PatientId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id, x.PatientId })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<HospitalPatientRegistration>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
