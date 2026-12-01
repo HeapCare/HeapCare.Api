@@ -162,6 +162,23 @@ public sealed class TenantPermissionCatalogTests
     }
 
     [Fact]
+    public void OpdLinkedAdmissionRequestPermissions_AreExplicitlyAssignableButNotDefaultedToAnySystemRole()
+    {
+        var request = TenantPermissionCatalog.Find(InpatientPermissions.AdmissionRequest);
+        var approve = TenantPermissionCatalog.Find(InpatientPermissions.AdmissionApprove);
+        Assert.NotNull(request);
+        Assert.NotNull(approve);
+        Assert.True(request!.IsAssignable);
+        Assert.True(approve!.IsAssignable);
+
+        foreach (var role in TenantPermissionCatalog.SystemRoles)
+        {
+            Assert.DoesNotContain(InpatientPermissions.AdmissionRequest, role.PermissionCodes);
+            Assert.DoesNotContain(InpatientPermissions.AdmissionApprove, role.PermissionCodes);
+        }
+    }
+
+    [Fact]
     public void IpdPermissions_AreRegisteredForPolicyMetadataButCannotBeAssignedToRolesYet()
     {
         var ipdPermissions = new[]
