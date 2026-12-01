@@ -1189,6 +1189,11 @@ public sealed class AppointmentSchedulingApiTests
             localStart = localNow.Date.AddDays(1);
         }
 
+        // Force a sub-microsecond local tick remainder so integration tests
+        // exercise the PostgreSQL timestamp precision boundary deterministically.
+        var ticksToRemainderThree = (3 - (localStart.Ticks % 10) + 10) % 10;
+        localStart = localStart.AddTicks(ticksToRemainderThree);
+
         return (
             DateOnly.FromDateTime(localStart),
             TimeOnly.FromDateTime(localStart));
