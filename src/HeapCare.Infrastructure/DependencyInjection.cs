@@ -82,6 +82,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditEventQueryService, AuditEventQueryService>();
         services.AddScoped<IAppointmentQueueService, AppointmentQueueService>();
         services.AddScoped<IOpdEncounterService, OpdEncounterService>();
+        services.AddScoped<IOpdPrescriptionService, OpdPrescriptionService>();
         services.AddScoped<IBillingService, BillingService>();
         services.AddScoped<IInpatientService, InpatientService>();
         services.AddScoped<FacilityService>();
