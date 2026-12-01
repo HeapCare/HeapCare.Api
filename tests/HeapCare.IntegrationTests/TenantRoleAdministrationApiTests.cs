@@ -5,6 +5,7 @@ using System.Text.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Tenancy;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -237,6 +238,131 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         Assert.Equal("Created", audit.Action);
         Assert.Equal("rbac-isolation-admin-a", audit.ActorSubject);
     }
+
+    [Fact]
+    public async Task TenantWideHospitalAdmin_CanDelegateTheTwoExplicitIpdRequestPermissions()
+        {
+            factory.ResetDatabase();
+            var tenantId = Guid.NewGuid();
+            await factory.SeedTenantMembershipAsync(
+                tenantId,
+                TenantRoles.HospitalAdmin,
+                subject: "rbac-ipd-delegation-admin");
+    
+            using var admin = CreateClient("rbac-ipd-delegation-admin", tenantId);
+            var availablePermissions = await admin.GetFromJsonAsync<PermissionDefinitionResponse[]>(
+                "/api/v1/tenant/roles/permissions");
+            Assert.NotNull(availablePermissions);
+            Assert.Contains(availablePermissions!, permission =>
+                permission.Code == InpatientPermissions.AdmissionRequest);
+            Assert.Contains(availablePermissions!, permission =>
+                permission.Code == InpatientPermissions.AdmissionApprove);
+            Assert.DoesNotContain(availablePermissions!, permission =>
+                permission.Code == InpatientPermissions.Read);
+            Assert.DoesNotContain(availablePermissions!, permission =>
+                permission.Code == InpatientPermissions.Admit);
+    
+            var requesterResponse = await admin.PostAsJsonAsync(
+                "/api/v1/tenant/roles",
+                new
+                {
+                    name = "IPD Admission Requester",
+                    description = "May submit requests after independent verified-clinician authorization.",
+                    permissionCodes = new[] { InpatientPermissions.AdmissionRequest },
+                    reason = "Create the explicitly governed IPD requester role."
+                });
+            Assert.Equal(HttpStatusCode.Created, requesterResponse.StatusCode);
+            var requesterRole = await requesterResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+            Assert.NotNull(requesterRole);
+            Assert.False(requesterRole!.IsSystem);
+            Assert.Equal(
+                new[] { InpatientPermissions.AdmissionRequest },
+                requesterRole.PermissionCodes);
+    
+            var coordinatorResponse = await admin.PostAsJsonAsync(
+                "/api/v1/tenant/roles",
+                new
+                {
+                    name = "IPD Admission Coordinator",
+                    description = "May approve or reject requests at the hospital boundary.",
+                    permissionCodes = new[] { InpatientPermissions.AdmissionApprove },
+                    reason = "Create the explicitly governed IPD coordinator role."
+                });
+            Assert.Equal(HttpStatusCode.Created, coordinatorResponse.StatusCode);
+            var coordinatorRole = await coordinatorResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+            Assert.NotNull(coordinatorRole);
+            Assert.False(coordinatorRole!.IsSystem);
+            Assert.Equal(
+                new[] { InpatientPermissions.AdmissionApprove },
+                coordinatorRole.PermissionCodes);
+    
+            var requesterMembershipResponse = await admin.PostAsJsonAsync(
+                "/api/v1/tenant/memberships",
+                new
+                {
+                    issuer = TestJwtTokenFactory.Issuer,
+                    subject = "rbac-ipd-requester-assignment-target",
+                    role = TenantRoles.ClinicalUser,
+                    scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+                });
+            Assert.Equal(HttpStatusCode.Created, requesterMembershipResponse.StatusCode);
+            var requesterMembership = await requesterMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+            Assert.NotNull(requesterMembership);
+    
+            var requesterAssignmentResponse = await admin.PostAsJsonAsync(
+                $"/api/v1/tenant/memberships/{requesterMembership!.Id:D}/role-assignments",
+                new
+                {
+                    roleCode = requesterRole!.Code,
+                    scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                    effectiveFromUtc = (DateTimeOffset?)null,
+                    effectiveUntilUtc = (DateTimeOffset?)null,
+                    reason = "Grant the governed admission-request capability to a synthetic clinician."
+                });
+            Assert.Equal(HttpStatusCode.Created, requesterAssignmentResponse.StatusCode);
+    
+            var coordinatorMembershipResponse = await admin.PostAsJsonAsync(
+                "/api/v1/tenant/memberships",
+                new
+                {
+                    issuer = TestJwtTokenFactory.Issuer,
+                    subject = "rbac-ipd-coordinator-assignment-target",
+                    role = TenantRoles.FacilityViewer,
+                    scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+                });
+            Assert.Equal(HttpStatusCode.Created, coordinatorMembershipResponse.StatusCode);
+            var coordinatorMembership = await coordinatorMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+            Assert.NotNull(coordinatorMembership);
+    
+            var coordinatorAssignmentResponse = await admin.PostAsJsonAsync(
+                $"/api/v1/tenant/memberships/{coordinatorMembership!.Id:D}/role-assignments",
+                new
+                {
+                    roleCode = coordinatorRole!.Code,
+                    scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                    effectiveFromUtc = (DateTimeOffset?)null,
+                    effectiveUntilUtc = (DateTimeOffset?)null,
+                    reason = "Grant the governed approval capability to a synthetic coordinator."
+                });
+            Assert.Equal(HttpStatusCode.Created, coordinatorAssignmentResponse.StatusCode);
+    
+            var roles = await admin.GetFromJsonAsync<TenantRoleResponse[]>("/api/v1/tenant/roles");
+            Assert.NotNull(roles);
+            foreach (var baselineRoleCode in new[]
+            {
+                TenantRoles.HospitalAdmin,
+                TenantRoles.FacilityManager,
+                TenantRoles.FacilityViewer,
+                TenantRoles.PatientRegistrar,
+                TenantRoles.ClinicalUser
+            })
+            {
+                var baselineRole = Assert.Single(roles!, role =>
+                    role.IsSystem && role.Code == baselineRoleCode);
+                Assert.DoesNotContain(InpatientPermissions.AdmissionRequest, baselineRole.PermissionCodes);
+                Assert.DoesNotContain(InpatientPermissions.AdmissionApprove, baselineRole.PermissionCodes);
+            }
+        }
 
     [Fact]
     public async Task TenantRoleAdministration_RejectsIpdGrantsAndHospitalScopedRoleChanges()
@@ -1036,6 +1162,10 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             permission.Code == TenantPermissions.FacilityRead);
         Assert.Contains(availablePermissions!, permission =>
             permission.Code == PatientPermissions.Read);
+        Assert.DoesNotContain(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.AdmissionRequest);
+        Assert.DoesNotContain(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.AdmissionApprove);
 
         var visibleRoles = await delegatedAdmin.GetFromJsonAsync<TenantRoleResponse[]>(
             "/api/v1/tenant/roles");
