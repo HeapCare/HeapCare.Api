@@ -23,7 +23,7 @@ public sealed class OpdEncounterApiTests
     }
 
     [Fact]
-    public async Task ClinicalUserCanCreateDocumentSignAndAmendEncounterWithoutChangingSignedNote()
+    public async Task VerifiedClinicianCanCreateDocumentSignAndAmendEncounterWithoutChangingSignedNote()
     {
         var tenantId = Guid.NewGuid();
         var (hospitalId, departmentId, patientId) = await SeedPatientAsync(tenantId);
@@ -38,6 +38,7 @@ public sealed class OpdEncounterApiTests
             tenantId, TenantRoles.ClinicalUser,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
             subject: clinicianSubject);
+        await SeedVerifiedClinicianAsync(tenantId, hospitalId, departmentId, clinicianSubject);
 
         using var registrar = CreateClient(tenantId, registrarSubject);
         using var clinician = CreateClient(tenantId, clinicianSubject);
@@ -117,6 +118,63 @@ public sealed class OpdEncounterApiTests
     }
 
     [Fact]
+    public async Task ClinicalUserWithoutVerifiedClinicalPrivilegeCannotSignEncounter()
+    {
+        var tenantId = Guid.NewGuid();
+        var (hospitalId, departmentId, patientId) = await SeedPatientAsync(tenantId);
+        const string registrarSubject = "opd-unverified-registrar";
+        const string clinicianSubject = "opd-unverified-clinician";
+
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.PatientRegistrar,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
+            subject: registrarSubject);
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
+            subject: clinicianSubject);
+
+        using var registrar = CreateClient(tenantId, registrarSubject);
+        using var clinician = CreateClient(tenantId, clinicianSubject);
+
+        var walkIn = await registrar.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/queue/walk-ins",
+            new WalkInCreateInput(departmentId, patientId, "Asia/Kolkata"));
+        Assert.Equal(HttpStatusCode.Created, walkIn.StatusCode);
+        var queueEntry = await walkIn.Content.ReadFromJsonAsync<QueueEntryDto>();
+        Assert.NotNull(queueEntry);
+
+        Assert.Equal(HttpStatusCode.OK, (await registrar.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/queue/{queueEntry!.Id:D}/call",
+            new QueueActionInput(null))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await registrar.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/queue/{queueEntry.Id:D}/start",
+            new QueueActionInput(null))).StatusCode);
+
+        var create = await clinician.PostAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/queue/{queueEntry.Id:D}/encounter", null);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var encounter = await create.Content.ReadFromJsonAsync<OpdEncounterDto>();
+        Assert.NotNull(encounter);
+
+        var note = await clinician.PutAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/encounters/{encounter!.Id:D}/note",
+            new OpdEncounterNoteInput("Headache", null, null, "Requires assessment", null));
+        Assert.Equal(HttpStatusCode.OK, note.StatusCode);
+
+        var sign = await clinician.PostAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/encounters/{encounter.Id:D}/sign", null);
+        Assert.Equal(HttpStatusCode.Forbidden, sign.StatusCode);
+
+        var unchanged = await clinician.GetFromJsonAsync<OpdEncounterDto>(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/encounters/{encounter.Id:D}");
+        Assert.NotNull(unchanged);
+        Assert.Equal(OpdEncounterStatuses.InProgress, unchanged!.Status);
+        Assert.Null(unchanged.SignedAtUtc);
+        Assert.Null(unchanged.SignedBySubject);
+    }
+
+    [Fact]
     public async Task EncounterCreationRequiresQueueEntryToBeInProgress()
     {
         var tenantId = Guid.NewGuid();
@@ -173,6 +231,111 @@ public sealed class OpdEncounterApiTests
         });
         await db.SaveChangesAsync();
         return (hospital.Id, department.Id, patient.Id);
+    }
+
+    private async Task SeedVerifiedClinicianAsync(
+        Guid tenantId,
+        Guid hospitalId,
+        Guid departmentId,
+        string subject)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var membership = await db.TenantMemberships.SingleAsync(x =>
+            x.TenantId == tenantId &&
+            x.Subject == subject &&
+            x.Issuer == TestJwtTokenFactory.Issuer &&
+            x.IsActive);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        var reviewerIssuer = TestJwtTokenFactory.Issuer;
+        const string identityRequester = "clinical-link-requester";
+        const string reviewerSubject = "medical-director-reviewer";
+        const string credentialRequester = "credential-evidence-registrar";
+        const string privilegeRequester = "clinical-privilege-requester";
+
+        var staff = new StaffProfile
+        {
+            StaffCode = $"DOC-{Guid.NewGuid():N}"[..16],
+            GivenName = "Synthetic",
+            FamilyName = "Doctor",
+            ProviderDesignation = "Consultant",
+            IsActive = true
+        };
+        db.StaffProfiles.Add(staff);
+        db.StaffAssignments.Add(new StaffAssignment
+        {
+            StaffProfileId = staff.Id,
+            HospitalId = hospitalId,
+            DepartmentId = departmentId,
+            EffectiveFrom = today.AddDays(-30),
+            IsActive = true
+        });
+
+        // Seed the already-reviewed identity, credential and clinical privilege
+        // state that a real hospital medical administration workflow must create.
+        db.StaffIdentityLinks.Add(new StaffIdentityLink
+        {
+            StaffProfileId = staff.Id,
+            UserIdentityId = membership.UserIdentityId,
+            Status = StaffIdentityLinkStatuses.Active,
+            RequestedAtUtc = now,
+            RequestedByIssuer = reviewerIssuer,
+            RequestedBySubject = identityRequester,
+            ApprovedAtUtc = now,
+            ApprovedByIssuer = reviewerIssuer,
+            ApprovedBySubject = reviewerSubject,
+            ReasonCode = "integration-test-approved-link"
+        });
+
+        db.ProfessionalCredentialEvidence.Add(new ProfessionalCredentialEvidence
+        {
+            StaffProfileId = staff.Id,
+            EvidenceReference = $"test-evidence-{Guid.NewGuid():N}",
+            EvidenceType = "ProfessionalRegistration",
+            IssuingAuthority = "ApprovedTestAuthority",
+            Status = CredentialEvidenceStatuses.Verified,
+            ValidFrom = today.AddDays(-30),
+            ValidUntil = today.AddDays(365),
+            RegisteredAtUtc = now,
+            RegisteredByIssuer = reviewerIssuer,
+            RegisteredBySubject = credentialRequester,
+            ReviewedAtUtc = now,
+            ReviewedByIssuer = reviewerIssuer,
+            ReviewedBySubject = reviewerSubject,
+            VerifiedAtUtc = now,
+            VerifiedByIssuer = reviewerIssuer,
+            VerifiedBySubject = reviewerSubject,
+            ReviewReasonCode = "integration-test-verified"
+        });
+
+        foreach (var capability in new[]
+                 {
+                     ClinicianCapabilityCodes.OpdEncounterSign,
+                     ClinicianCapabilityCodes.OpdEncounterAmend
+                 })
+        {
+            db.ClinicalPrivileges.Add(new ClinicalPrivilege
+            {
+                StaffProfileId = staff.Id,
+                HospitalId = hospitalId,
+                DepartmentId = departmentId,
+                CapabilityCode = capability,
+                Status = ClinicalPrivilegeStatuses.Active,
+                EffectiveFrom = today.AddDays(-1),
+                EffectiveUntil = today.AddDays(365),
+                GrantedByIssuer = reviewerIssuer,
+                GrantedBySubject = privilegeRequester,
+                ApprovedAtUtc = now,
+                ApprovedByIssuer = reviewerIssuer,
+                ApprovedBySubject = reviewerSubject,
+                ReasonCode = "integration-test-approved-privilege"
+            });
+        }
+
+        await db.SaveChangesAsync();
     }
 
     private HttpClient CreateClient(Guid tenantId, string subject)
