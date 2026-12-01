@@ -327,12 +327,9 @@ public sealed class OpdPrescriptionApiTests
                     "Synthetic test update")
             ]);
 
-    private static HttpClient CreateClient(Guid tenantId, string subject)
+    private HttpClient CreateClient(Guid tenantId, string subject)
     {
-        var client = new HttpClient
-        {
-            BaseAddress = new Uri("http://localhost")
-        };
+        var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", TestJwtTokenFactory.CreateToken(subject));
         client.DefaultRequestHeaders.Add(TenantContextMiddleware.HeaderName, tenantId.ToString("D"));
