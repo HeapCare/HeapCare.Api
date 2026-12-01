@@ -89,7 +89,7 @@ public sealed class OpdPrescriptionService(
             IsActive = true
         };
         db.MedicationCatalogueItems.Add(item);
-        AddAudit("CreateMedicationCatalogueItem", "MedicationCatalogueItem", item.Id, "Success", 201);
+        AddAudit("CreateMedicationCatalogueItem", "MedicationCatalogueItem", item.Id, "Succeeded", 201);
         await db.SaveChangesAsync(cancellationToken);
         return OpdPrescriptionResult<MedicationCatalogueItemDto>.Success(ToCatalogueDto(item));
     }
@@ -109,7 +109,7 @@ public sealed class OpdPrescriptionService(
             return OpdPrescriptionResult<MedicationCatalogueItemDto>.Success(ToCatalogueDto(item));
 
         item.IsActive = false;
-        AddAudit("DeactivateMedicationCatalogueItem", "MedicationCatalogueItem", item.Id, "Success", 200);
+        AddAudit("DeactivateMedicationCatalogueItem", "MedicationCatalogueItem", item.Id, "Succeeded", 200);
         await db.SaveChangesAsync(cancellationToken);
         return OpdPrescriptionResult<MedicationCatalogueItemDto>.Success(ToCatalogueDto(item));
     }
@@ -173,7 +173,7 @@ public sealed class OpdPrescriptionService(
             db.OpdPrescriptionItems.Add(item);
         }
 
-        AddAudit("CreateOpdPrescriptionDraft", "OpdPrescription", prescription.Id, "Success", 201);
+        AddAudit("CreateOpdPrescriptionDraft", "OpdPrescription", prescription.Id, "Succeeded", 201);
         await db.SaveChangesAsync(cancellationToken);
         return await GetForCurrentTenantAsync(hospitalId, prescription.Id, cancellationToken);
     }
@@ -248,7 +248,7 @@ public sealed class OpdPrescriptionService(
             db.OpdPrescriptionItems.Add(item);
         }
 
-        AddAudit("UpdateOpdPrescriptionDraft", "OpdPrescription", prescription.Id, "Success", 200);
+        AddAudit("UpdateOpdPrescriptionDraft", "OpdPrescription", prescription.Id, "Succeeded", 200);
         await db.SaveChangesAsync(cancellationToken);
         return await GetForCurrentTenantAsync(hospitalId, prescription.Id, cancellationToken);
     }
@@ -292,7 +292,7 @@ public sealed class OpdPrescriptionService(
         prescription.SignedByIssuer = actor.Issuer.Trim();
         prescription.SignedBySubject = actor.Subject.Trim();
 
-        AddAudit("SignOpdPrescription", "OpdPrescription", prescription.Id, "Success", 200);
+        AddAudit("SignOpdPrescription", "OpdPrescription", prescription.Id, "Succeeded", 200);
         AddHandoff(prescription, PrescriptionHandoffEvents.Signed);
         await db.SaveChangesAsync(cancellationToken);
         return await GetForCurrentTenantAsync(hospitalId, prescription.Id, cancellationToken);
@@ -330,7 +330,7 @@ public sealed class OpdPrescriptionService(
         prescription.CancelledBySubject = actor.Subject.Trim();
         prescription.CancellationReason = reason;
 
-        AddAudit("CancelOpdPrescription", "OpdPrescription", prescription.Id, "Success", 200);
+        AddAudit("CancelOpdPrescription", "OpdPrescription", prescription.Id, "Succeeded", 200);
         AddHandoff(prescription, PrescriptionHandoffEvents.Cancelled);
         await db.SaveChangesAsync(cancellationToken);
         return await GetForCurrentTenantAsync(hospitalId, prescription.Id, cancellationToken);
@@ -572,13 +572,24 @@ public sealed class OpdPrescriptionService(
 
     private void AddAudit(string action, string resourceType, Guid resourceId, string outcome, int statusCode)
     {
+        var routeTemplate = action switch
+        {
+            "CreateMedicationCatalogueItem" => "/api/v1/hospitals/{hospitalId}/medications/catalogue",
+            "DeactivateMedicationCatalogueItem" => "/api/v1/hospitals/{hospitalId}/medications/catalogue/{itemId}/deactivate",
+            "CreateOpdPrescriptionDraft" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions",
+            "UpdateOpdPrescriptionDraft" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}",
+            "SignOpdPrescription" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/sign",
+            "CancelOpdPrescription" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/cancel",
+            _ => "/api/v1/hospitals/{hospitalId}"
+        };
+
         db.AuditEvents.Add(new AuditEvent
         {
             Action = action,
             ResourceType = resourceType,
             ResourceId = resourceId,
             HttpMethod = "POST",
-            RouteTemplate = "/api/v1/hospitals/{hospitalId}/opd/prescriptions",
+            RouteTemplate = routeTemplate,
             Outcome = outcome,
             StatusCode = statusCode,
             CorrelationId = Guid.NewGuid().ToString("N")
