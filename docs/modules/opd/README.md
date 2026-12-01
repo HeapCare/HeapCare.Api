@@ -53,7 +53,7 @@ Signed notes are immutable through normal APIs. An amendment is an append-only r
 
 ## OPD prescriptions — controlled clinical foundation
 
-The first e-prescription API increment is implemented on the feature branch with migration `20261201060052_AddOpdPrescriptions`. It is not yet merged or enabled in a production environment.
+The first e-prescription API increment is merged to `main` in [API PR #188](https://github.com/HeapCare/HeapCare.Api/pull/188) as commit `8ccef63160d7d9d71965d6cdb1e936f6af6d8c05`. The additive migration `20261201060052_AddOpdPrescriptions` and model snapshot are part of the current mainline. This is a local-first implementation foundation; it is not enabled for production prescribing.
 
 ### API
 
@@ -86,7 +86,7 @@ Signing and cancellation emit idempotency-keyed pharmacy hand-off events in `Pen
 
 ### Validation and rollout status
 
-The EF migration and model snapshot are committed on the feature branch. Migration generation passed solution build, model/snapshot alignment and the full integration/unit suite. A previous Docker run was on the pre-migration revision and failed the expected pending-model guard; fresh CI, PostgreSQL migration rehearsal and Docker verification have been triggered against the committed-migration revision. Do not merge or activate until all exact-head checks pass, the real-Keycloak workflow covers the final API contracts, and clinical/pharmacy stakeholders approve the role matrix and operational hand-off.
+**Mainline validation completed on 1 December 2026:** API CI [#46613901390](https://github.com/HeapCare/HeapCare.Api/actions/runs/46613901390), PostgreSQL migration rehearsal [#46613901344](https://github.com/HeapCare/HeapCare.Api/actions/runs/46613901344) and Docker integration [#46613901782](https://github.com/HeapCare/HeapCare.Api/actions/runs/46613901782) passed on the final API PR #188 head. Local real-Keycloak acceptance against the exact merged API main commit passed in [Local run #46625557510](https://github.com/HeapCare/HeapCare.Local/actions/runs/46625557510): synthetic catalogue create/search, verified-clinician draft/sign/cancel/reissue, unverified-clinician signing denial, pending idempotent pharmacy hand-offs, PostgreSQL backup/restore (46 application tables with matching row counts), API tracing/metrics and Chromium/Firefox/WebKit browser baselines. The Web composer is a separate Web PR #157 and requires its own current-head integrated acceptance. Do not treat the API foundation or these synthetic acceptance results as clinical/pharmacy sign-off, regulatory certification or production readiness.
 
 ## Explicit exclusions
 
