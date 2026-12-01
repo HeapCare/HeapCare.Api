@@ -206,12 +206,6 @@ public static class AuthorizationPolicies
         options.AddPolicy(InpatientDischarge, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Discharge)));
-        options.AddPolicy(InpatientAdmissionRequest, policy =>
-            policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.AdmissionRequest)));
-        options.AddPolicy(InpatientAdmissionApprove, policy =>
-            policy.RequireAuthenticatedUser()
-                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.AdmissionApprove)));
         options.AddPolicy(InpatientAdmissionRequestRead, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context =>
