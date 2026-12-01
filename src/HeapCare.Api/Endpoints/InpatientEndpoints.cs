@@ -119,6 +119,140 @@ public static class InpatientEndpoints
         .WithName("TransferInpatientBed")
         .RequireAuthorization(AuthorizationPolicies.InpatientBedTransfer);
 
+        group.MapPost("/admission-requests", async (
+            Guid hospitalId,
+            InpatientAdmissionRequestInput request,
+            ClaimsPrincipal user,
+            HttpContext httpContext,
+            IInpatientAdmissionRequestService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.CreateAsync(
+                hospitalId, request, GetActor(user), cancellationToken);
+            if (!result.IsSuccess)
+            {
+                return Results.Problem(
+                    title: "IPD admission request could not be submitted",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+            }
+
+            httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = result.Value!.Id;
+            return Results.Created(
+                $"/api/v1/hospitals/{hospitalId:D}/ipd/admission-requests/{result.Value.Id:D}",
+                result.Value);
+        })
+        .WithName("CreateInpatientAdmissionRequest")
+        .RequireAuthorization(AuthorizationPolicies.InpatientAdmissionRequest);
+
+        group.MapGet("/admission-requests", async (
+            Guid hospitalId,
+            ClaimsPrincipal user,
+            IInpatientAdmissionRequestService service,
+            CancellationToken cancellationToken,
+            int page = 1,
+            int pageSize = 25,
+            string? status = null) =>
+        {
+            var result = await service.ListAsync(
+                hospitalId,
+                new InpatientAdmissionRequestPageRequest(page, pageSize, status),
+                GetActor(user),
+                cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(
+                    title: "IPD admission requests could not be retrieved",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+        })
+        .WithName("ListInpatientAdmissionRequests")
+        .RequireAuthorization(AuthorizationPolicies.InpatientAdmissionRequestRead);
+
+        group.MapGet("/admission-requests/{requestId:guid}", async (
+            Guid hospitalId,
+            Guid requestId,
+            ClaimsPrincipal user,
+            IInpatientAdmissionRequestService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.GetAsync(
+                hospitalId, requestId, GetActor(user), cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(
+                    title: "IPD admission request not found",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+        })
+        .WithName("GetInpatientAdmissionRequest")
+        .RequireAuthorization(AuthorizationPolicies.InpatientAdmissionRequestRead);
+
+        group.MapPost("/admission-requests/{requestId:guid}/approve", async (
+            Guid hospitalId,
+            Guid requestId,
+            InpatientAdmissionRequestDecisionInput request,
+            ClaimsPrincipal user,
+            HttpContext httpContext,
+            IInpatientAdmissionRequestService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.ApproveAsync(
+                hospitalId, requestId, request, GetActor(user), cancellationToken);
+            if (!result.IsSuccess)
+            {
+                return Results.Problem(
+                    title: "IPD admission request approval failed",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+            }
+
+            httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = result.Value!.AdmissionId ?? result.Value.Id;
+            return Results.Ok(result.Value);
+        })
+        .WithName("ApproveInpatientAdmissionRequest")
+        .RequireAuthorization(AuthorizationPolicies.InpatientAdmissionApprove);
+
+        group.MapPost("/admission-requests/{requestId:guid}/reject", async (
+            Guid hospitalId,
+            Guid requestId,
+            InpatientAdmissionRequestDecisionInput request,
+            ClaimsPrincipal user,
+            IInpatientAdmissionRequestService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.RejectAsync(
+                hospitalId, requestId, request, GetActor(user), cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(
+                    title: "IPD admission request rejection failed",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+        })
+        .WithName("RejectInpatientAdmissionRequest")
+        .RequireAuthorization(AuthorizationPolicies.InpatientAdmissionApprove);
+
+        group.MapPost("/admission-requests/{requestId:guid}/cancel", async (
+            Guid hospitalId,
+            Guid requestId,
+            InpatientAdmissionRequestDecisionInput request,
+            ClaimsPrincipal user,
+            IInpatientAdmissionRequestService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.CancelAsync(
+                hospitalId, requestId, request, GetActor(user), cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(
+                    title: "IPD admission request cancellation failed",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+        })
+        .WithName("CancelInpatientAdmissionRequest")
+        .RequireAuthorization(AuthorizationPolicies.InpatientAdmissionRequest);
+
         return endpoints;
     }
 
