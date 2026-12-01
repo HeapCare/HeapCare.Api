@@ -159,6 +159,8 @@ public sealed class InpatientAdmissionRequestConfiguration
 
         b.HasAlternateKey(x => new { x.TenantId, x.HospitalId, x.Id });
         b.HasIndex(x => new { x.TenantId, x.HospitalId, x.Status, x.RequestedAtUtc });
+        // The partial uniqueness rule is intentionally limited to Pending so
+        // terminal requests remain queryable as immutable lifecycle history.
         // Terminal requests retain their history; only one unresolved recommendation
         // may exist for a source OPD encounter at a time.
         b.HasIndex(x => new { x.TenantId, x.HospitalId, x.EncounterId })
