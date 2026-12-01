@@ -30,6 +30,13 @@ public static class AuthorizationPolicies
     public const string PatientIdentifierPolicyManage = "PatientIdentifierPolicyManage";
     public const string StaffRead = "StaffRead";
     public const string StaffManage = "StaffManage";
+    public const string ClinicianIdentityRead = "ClinicianIdentityRead";
+    public const string ClinicianIdentityLinkRequest = "ClinicianIdentityLinkRequest";
+    public const string ClinicianIdentityLinkApprove = "ClinicianIdentityLinkApprove";
+    public const string ClinicianCredentialRead = "ClinicianCredentialRead";
+    public const string ClinicianCredentialManage = "ClinicianCredentialManage";
+    public const string ClinicianPrivilegeRead = "ClinicianPrivilegeRead";
+    public const string ClinicianPrivilegeManage = "ClinicianPrivilegeManage";
     public const string AvailabilityRead = "AvailabilityRead";
     public const string AvailabilityManage = "AvailabilityManage";
     public const string AppointmentRead = "AppointmentRead";
@@ -114,6 +121,27 @@ public static class AuthorizationPolicies
         options.AddPolicy(StaffManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, StaffPermissions.Manage)));
+        options.AddPolicy(ClinicianIdentityRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicianIdentityPermissions.Read)));
+        options.AddPolicy(ClinicianIdentityLinkRequest, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicianIdentityPermissions.LinkRequest)));
+        options.AddPolicy(ClinicianIdentityLinkApprove, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicianIdentityPermissions.LinkApprove)));
+        options.AddPolicy(ClinicianCredentialRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicianIdentityPermissions.CredentialRead)));
+        options.AddPolicy(ClinicianCredentialManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicianIdentityPermissions.CredentialManage)));
+        options.AddPolicy(ClinicianPrivilegeRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicianIdentityPermissions.PrivilegeRead)));
+        options.AddPolicy(ClinicianPrivilegeManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicianIdentityPermissions.PrivilegeManage)));
         options.AddPolicy(AvailabilityRead, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, AppointmentPermissions.AvailabilityRead)));

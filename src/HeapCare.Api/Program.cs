@@ -139,6 +139,7 @@ app.MapRoomEndpoints();
 app.MapBedEndpoints();
 app.MapPatientEndpoints();
 app.MapStaffEndpoints();
+app.MapClinicianIdentityEndpoints();
 app.MapPatientIdentifierEndpoints();
 app.MapAppointmentEndpoints();
 app.MapOpdEncounterEndpoints();

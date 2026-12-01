@@ -75,7 +75,9 @@ public static class DependencyInjection
         services.AddScoped<IPatientService, PatientService>();
         services.AddScoped<IPatientDuplicateDetectionService, PatientDuplicateDetectionService>();
         services.AddScoped<IPatientIdentifierService, PatientIdentifierService>();
+        services.AddHttpContextAccessor();
         services.AddScoped<IStaffManagementService, StaffManagementService>();
+        services.AddScoped<IClinicianIdentityService, ClinicianIdentityService>();
         services.AddScoped<IAppointmentSchedulingService, AppointmentSchedulingService>();
         services.AddScoped<IAuditEventQueryService, AuditEventQueryService>();
         services.AddScoped<IAppointmentQueueService, AppointmentQueueService>();

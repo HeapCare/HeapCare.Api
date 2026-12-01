@@ -584,15 +584,12 @@ public sealed class AppointmentSchedulingApiTests
         using var clinicalUser = CreateClient(tenantId, clinicalSubject);
 
         var appointmentZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-        var localStart = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, appointmentZone)
-            .DateTime.AddMinutes(10);
-        var start = new TimeOnly(localStart.Hour, localStart.Minute, localStart.Second);
-        var date = DateOnly.FromDateTime(localStart);
+        var (date, start) = GetUpcomingLocalAvailability(appointmentZone, sessionDurationMinutes: 10);
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
                 departmentId, providerId, date,
-                start, start.AddMinutes(20), 10, "Asia/Kolkata"));
+                start, start.AddMinutes(10), 5, "Asia/Kolkata"));
         Assert.Equal(HttpStatusCode.Created, sessionResponse.StatusCode);
         var session = await sessionResponse.Content.ReadFromJsonAsync<AvailabilitySessionDto>();
         Assert.NotNull(session);
@@ -733,9 +730,7 @@ public sealed class AppointmentSchedulingApiTests
         using var registrar = CreateClient(tenantId, registrarSubject);
 
         var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-        var localStart = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime.AddMinutes(10);
-        var start = new TimeOnly(localStart.Hour, localStart.Minute, localStart.Second);
-        var date = DateOnly.FromDateTime(localStart);
+        var (date, start) = GetUpcomingLocalAvailability(zone, sessionDurationMinutes: 10);
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -882,9 +877,7 @@ public sealed class AppointmentSchedulingApiTests
         using var registrar = CreateClient(tenantId, registrarSubject);
 
         var zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
-        var localStart = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime.AddMinutes(10);
-        var start = new TimeOnly(localStart.Hour, localStart.Minute, localStart.Second);
-        var date = DateOnly.FromDateTime(localStart);
+        var (date, start) = GetUpcomingLocalAvailability(zone, sessionDurationMinutes: 10);
         var sessionResponse = await registrar.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(departmentId, providerId, date, start, start.AddMinutes(5), 5, "Asia/Kolkata"));
@@ -904,7 +897,12 @@ public sealed class AppointmentSchedulingApiTests
         var booking = await registrar.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/appointments",
             new AppointmentBookInput(session!.Id, patientId, session.StartsAtUtc, null));
-        Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+        var bookingProblem = booking.StatusCode == HttpStatusCode.Created
+            ? string.Empty
+            : await booking.Content.ReadAsStringAsync();
+        Assert.True(
+            booking.StatusCode == HttpStatusCode.Created,
+            $"Expected appointment booking to create a future slot, but received {(int)booking.StatusCode} {booking.StatusCode}. Problem details: {bookingProblem}");
         var appointment = await booking.Content.ReadFromJsonAsync<AppointmentDto>();
         Assert.NotNull(appointment);
 
@@ -1175,6 +1173,30 @@ public sealed class AppointmentSchedulingApiTests
         Assert.Contains(deniedAudits, audit => audit.ResourceId == session.Id);
         Assert.Contains(deniedAudits, audit => audit.ResourceId == appointment.Id);
         Assert.Contains(deniedAudits, audit => audit.ResourceId == queueEntry.Id);
+    }
+
+    private static (DateOnly Date, TimeOnly StartLocalTime) GetUpcomingLocalAvailability(
+        TimeZoneInfo timeZone,
+        int sessionDurationMinutes)
+    {
+        var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, timeZone).DateTime;
+        var localStart = localNow.AddMinutes(10);
+        if (localStart.AddMinutes(sessionDurationMinutes).Date != localStart.Date)
+        {
+            // Start at the next local midnight instead of producing a session
+            // that crosses calendar dates. The short slots remain within the
+            // API's future check-in window, including the second slot.
+            localStart = localNow.Date.AddDays(1);
+        }
+
+        // Force a sub-microsecond local tick remainder so integration tests
+        // exercise the PostgreSQL timestamp precision boundary deterministically.
+        var ticksToRemainderThree = (3 - (localStart.Ticks % 10) + 10) % 10;
+        localStart = localStart.AddTicks(ticksToRemainderThree);
+
+        return (
+            DateOnly.FromDateTime(localStart),
+            TimeOnly.FromDateTime(localStart));
     }
 
     private async Task<(Guid HospitalId, Guid DepartmentId, Guid ProviderId, Guid PatientId)> SeedSchedulingDataAsync(Guid tenantId)

@@ -48,6 +48,8 @@ public sealed class OpdJourneyApiTests
             TenantRoles.ClinicalUser,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
             subject: clinicalSubject);
+        await VerifiedClinicianTestData.SeedAsync(
+            _factory, tenantId, hospitalId, departmentId, clinicalSubject);
 
         using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
         using var reception = CreateClient(tenantId, receptionSubject);

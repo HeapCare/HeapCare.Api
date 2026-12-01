@@ -43,6 +43,10 @@ public sealed class OpdEncounterAssignmentAuthorizationApiTests
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalB)],
             subject: hospitalBClinicianSubject);
         await SeedSplitClinicalAssignmentsAsync(tenantId, hospitalA, hospitalB);
+        await VerifiedClinicianTestData.SeedAsync(
+            _factory, tenantId, hospitalA, departmentA, TestJwtTokenFactory.Subject);
+        await VerifiedClinicianTestData.SeedAsync(
+            _factory, tenantId, hospitalB, departmentB, hospitalBClinicianSubject);
 
         using var frontDesk = CreateClient(tenantId, frontDeskSubject);
         using var clinicianB = CreateClient(tenantId, hospitalBClinicianSubject);
