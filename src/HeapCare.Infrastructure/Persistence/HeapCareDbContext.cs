@@ -48,6 +48,8 @@ public sealed class HeapCareDbContext(
     public DbSet<BillingPayment> BillingPayments => Set<BillingPayment>();
     public DbSet<InpatientAdmission> InpatientAdmissions => Set<InpatientAdmission>();
     public DbSet<InpatientBedPlacement> InpatientBedPlacements => Set<InpatientBedPlacement>();
+    public DbSet<InpatientAdmissionRequest> InpatientAdmissionRequests => Set<InpatientAdmissionRequest>();
+    public DbSet<InpatientAdmissionRequestAudit> InpatientAdmissionRequestAudits => Set<InpatientAdmissionRequestAudit>();
     public DbSet<TenantRole> TenantRoles => Set<TenantRole>();
     public DbSet<TenantRolePermission> TenantRolePermissions => Set<TenantRolePermission>();
     public DbSet<TenantRoleChangeAudit> TenantRoleChangeAudits => Set<TenantRoleChangeAudit>();
@@ -144,6 +146,10 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<InpatientAdmission>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<InpatientBedPlacement>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InpatientAdmissionRequest>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InpatientAdmissionRequestAudit>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<StaffIdentityLink>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -292,6 +298,18 @@ public sealed class HeapCareDbContext(
         {
             if (entry.State == EntityState.Deleted)
                 throw new InvalidOperationException("Inpatient bed-placement history is retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<InpatientAdmissionRequest>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Inpatient admission requests are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<InpatientAdmissionRequestAudit>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Inpatient admission request audit history is append-only.");
         }
 
         foreach (var entry in ChangeTracker.Entries<BillingInvoiceLine>())
