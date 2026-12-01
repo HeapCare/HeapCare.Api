@@ -784,6 +784,9 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceAdmissionRequestId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -807,6 +810,10 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"Status\" = 'Active'");
 
+                    b.HasIndex("TenantId", "HospitalId", "SourceAdmissionRequestId")
+                        .IsUnique()
+                        .HasFilter("\"SourceAdmissionRequestId\" IS NOT NULL");
+
                     b.HasIndex("TenantId", "HospitalId", "Status", "AdmittedAtUtc");
 
                     b.ToTable("inpatient_admissions", null, t =>
@@ -814,6 +821,227 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_inpatient_admissions_lifecycle", "(\"Status\" = 'Active' AND \"CancelledAtUtc\" IS NULL AND \"DischargedAtUtc\" IS NULL)\nOR (\"Status\" = 'Cancelled' AND \"CancelledAtUtc\" IS NOT NULL AND \"DischargedAtUtc\" IS NULL)\nOR (\"Status\" = 'Discharged' AND \"DischargedAtUtc\" IS NOT NULL AND \"CancelledAtUtc\" IS NULL)");
 
                             t.HasCheckConstraint("CK_inpatient_admissions_status", "\"Status\" IN ('Active', 'Cancelled', 'Discharged')");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.InpatientAdmissionRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ApprovalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ApprovedByIssuer")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ApprovedBySubject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancelledByIssuer")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("CancelledBySubject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EncounterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("RejectedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RejectedByIssuer")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("RejectedBySubject")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("RequestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RequestedByIssuer")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("RequestedBySubject")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid?>("RequestedDepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceDepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "EncounterId")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId");
+
+                    b.HasIndex("TenantId", "HospitalId", "RequestedDepartmentId");
+
+                    b.HasIndex("TenantId", "HospitalId", "EncounterId", "PatientId");
+
+                    b.HasIndex("TenantId", "HospitalId", "Status", "RequestedAtUtc");
+
+                    b.HasIndex("TenantId", "HospitalId", "SourceDepartmentId", "Status", "RequestedAtUtc", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "RequestedByIssuer", "RequestedBySubject", "Status", "RequestedAtUtc", "Id");
+
+                    b.ToTable("inpatient_admission_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_inpatient_admission_requests_decision_attribution", "(\"Status\" = 'Pending'\n    AND \"ApprovedAtUtc\" IS NULL AND \"ApprovedByIssuer\" IS NULL AND \"ApprovedBySubject\" IS NULL AND \"ApprovalReason\" IS NULL\n    AND \"RejectedAtUtc\" IS NULL AND \"RejectedByIssuer\" IS NULL AND \"RejectedBySubject\" IS NULL AND \"RejectionReason\" IS NULL\n    AND \"CancelledAtUtc\" IS NULL AND \"CancelledByIssuer\" IS NULL AND \"CancelledBySubject\" IS NULL AND \"CancellationReason\" IS NULL)\nOR (\"Status\" = 'Approved'\n    AND \"ApprovedAtUtc\" IS NOT NULL AND \"ApprovedByIssuer\" IS NOT NULL AND \"ApprovedBySubject\" IS NOT NULL AND length(trim(\"ApprovalReason\")) BETWEEN 1 AND 500\n    AND \"RejectedAtUtc\" IS NULL AND \"RejectedByIssuer\" IS NULL AND \"RejectedBySubject\" IS NULL AND \"RejectionReason\" IS NULL\n    AND \"CancelledAtUtc\" IS NULL AND \"CancelledByIssuer\" IS NULL AND \"CancelledBySubject\" IS NULL AND \"CancellationReason\" IS NULL)\nOR (\"Status\" = 'Rejected'\n    AND \"RejectedAtUtc\" IS NOT NULL AND \"RejectedByIssuer\" IS NOT NULL AND \"RejectedBySubject\" IS NOT NULL AND length(trim(\"RejectionReason\")) BETWEEN 1 AND 500\n    AND \"ApprovedAtUtc\" IS NULL AND \"ApprovedByIssuer\" IS NULL AND \"ApprovedBySubject\" IS NULL AND \"ApprovalReason\" IS NULL\n    AND \"CancelledAtUtc\" IS NULL AND \"CancelledByIssuer\" IS NULL AND \"CancelledBySubject\" IS NULL AND \"CancellationReason\" IS NULL)\nOR (\"Status\" = 'Cancelled'\n    AND \"CancelledAtUtc\" IS NOT NULL AND \"CancelledByIssuer\" IS NOT NULL AND \"CancelledBySubject\" IS NOT NULL AND length(trim(\"CancellationReason\")) BETWEEN 1 AND 500\n    AND \"ApprovedAtUtc\" IS NULL AND \"ApprovedByIssuer\" IS NULL AND \"ApprovedBySubject\" IS NULL AND \"ApprovalReason\" IS NULL\n    AND \"RejectedAtUtc\" IS NULL AND \"RejectedByIssuer\" IS NULL AND \"RejectedBySubject\" IS NULL AND \"RejectionReason\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_inpatient_admission_requests_reason", "length(trim(\"Reason\")) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("CK_inpatient_admission_requests_requester_identity", "length(trim(\"RequestedByIssuer\")) BETWEEN 1 AND 255 AND length(trim(\"RequestedBySubject\")) BETWEEN 1 AND 255");
+
+                            t.HasCheckConstraint("CK_inpatient_admission_requests_status", "\"Status\" IN ('Pending', 'Approved', 'Rejected', 'Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.InpatientAdmissionRequestAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorIssuer")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ActorSubject")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid?>("AdmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AdmissionRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EncounterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "AdmissionRequestId");
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId");
+
+                    b.HasIndex("TenantId", "AdmissionRequestId", "OccurredAtUtc", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "AdmissionId", "OccurredAtUtc")
+                        .HasDatabaseName("IX_inpatient_admission_request_audits_TenantId_HospitalId_Adm~1");
+
+                    b.HasIndex("TenantId", "HospitalId", "EncounterId", "PatientId");
+
+                    b.ToTable("inpatient_admission_request_audits", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_inpatient_admission_request_audits_actor", "length(trim(\"ActorIssuer\")) BETWEEN 1 AND 255 AND length(trim(\"ActorSubject\")) BETWEEN 1 AND 255");
+
+                            t.HasCheckConstraint("CK_inpatient_admission_request_audits_correlation", "length(trim(\"CorrelationId\")) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("CK_inpatient_admission_request_audits_event", "\"EventType\" IN ('RequestSubmitted', 'RequestApproved', 'RequestRejected', 'RequestCancelled', 'AdmissionCreated')");
+
+                            t.HasCheckConstraint("CK_inpatient_admission_request_audits_reason", "length(trim(\"Reason\")) BETWEEN 1 AND 500");
                         });
                 });
 
@@ -3318,6 +3546,92 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "HospitalId", "PatientId")
                         .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.InpatientAdmissionRequest", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "SourceAdmissionRequestId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.InpatientAdmissionRequest", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.HospitalPatientRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "RequestedDepartmentId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "SourceDepartmentId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_inpatient_admission_requests_departments_TenantId_Hospital~1");
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.OpdEncounter", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "EncounterId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.InpatientAdmissionRequestAudit", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.InpatientAdmission", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "AdmissionId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.InpatientAdmissionRequest", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "AdmissionRequestId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.HospitalPatientRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.OpdEncounter", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "EncounterId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id", "PatientId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
