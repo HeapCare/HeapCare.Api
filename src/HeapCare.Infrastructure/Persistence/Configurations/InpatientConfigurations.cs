@@ -173,6 +173,8 @@ public sealed class InpatientAdmissionRequestConfiguration
             .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
             .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
             .OnDelete(DeleteBehavior.Restrict);
+        // Audit evidence is anchored to the exact source encounter and patient.
+        // This prevents cross-patient/cross-hospital references in retained history.
         b.HasOne<OpdEncounter>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.EncounterId, x.PatientId })
             .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id, x.PatientId })
