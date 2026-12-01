@@ -54,6 +54,10 @@ public sealed class HeapCareDbContext(
     public DbSet<StaffIdentityLink> StaffIdentityLinks => Set<StaffIdentityLink>();
     public DbSet<ProfessionalCredentialEvidence> ProfessionalCredentialEvidence => Set<ProfessionalCredentialEvidence>();
     public DbSet<ClinicalPrivilege> ClinicalPrivileges => Set<ClinicalPrivilege>();
+    public DbSet<MedicationCatalogueItem> MedicationCatalogueItems => Set<MedicationCatalogueItem>();
+    public DbSet<OpdPrescription> OpdPrescriptions => Set<OpdPrescription>();
+    public DbSet<OpdPrescriptionItem> OpdPrescriptionItems => Set<OpdPrescriptionItem>();
+    public DbSet<PrescriptionPharmacyHandoff> PrescriptionPharmacyHandoffs => Set<PrescriptionPharmacyHandoff>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -146,6 +150,14 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<ProfessionalCredentialEvidence>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ClinicalPrivilege>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MedicationCatalogueItem>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<OpdPrescription>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<OpdPrescriptionItem>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PrescriptionPharmacyHandoff>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
 
         TenantModelConfiguration.ApplyTenantFilters(modelBuilder, this);
@@ -323,6 +335,64 @@ public sealed class HeapCareDbContext(
                 if (!validTransition)
                     throw new InvalidOperationException("Invoice settlement status transition is invalid.");
             }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<MedicationCatalogueItem>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Medication catalogue items are deactivated and retained, never physically deleted.");
+            if (entry.State == EntityState.Modified &&
+                entry.Properties.Any(property => property.IsModified && property.Metadata.Name != nameof(MedicationCatalogueItem.IsActive)))
+                throw new InvalidOperationException("Medication catalogue definitions are immutable after creation; deactivate and create a replacement item instead.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<OpdPrescription>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Prescriptions are retained and cannot be physically deleted.");
+            if (entry.State != EntityState.Modified) continue;
+
+            var originalStatus = entry.Property(nameof(OpdPrescription.Status)).OriginalValue as string;
+            var currentStatus = entry.Property(nameof(OpdPrescription.Status)).CurrentValue as string;
+            var modified = entry.Properties.Where(property => property.IsModified)
+                .Select(property => property.Metadata.Name).ToHashSet(StringComparer.Ordinal);
+
+            if (originalStatus == PrescriptionStatuses.Draft && currentStatus == PrescriptionStatuses.Signed)
+            {
+                if (modified.Any(name => name is not (nameof(OpdPrescription.Status) or nameof(OpdPrescription.SignedAtUtc)
+                    or nameof(OpdPrescription.SignedByIssuer) or nameof(OpdPrescription.SignedBySubject))) ||
+                    entry.Entity.SignedAtUtc is null ||
+                    string.IsNullOrWhiteSpace(entry.Entity.SignedByIssuer) ||
+                    string.IsNullOrWhiteSpace(entry.Entity.SignedBySubject))
+                    throw new InvalidOperationException("Signing may only add signer attribution and transition a draft prescription to Signed.");
+            }
+            else if (originalStatus == PrescriptionStatuses.Signed && currentStatus == PrescriptionStatuses.Cancelled)
+            {
+                if (modified.Any(name => name is not (nameof(OpdPrescription.Status) or nameof(OpdPrescription.CancelledAtUtc)
+                    or nameof(OpdPrescription.CancelledByIssuer) or nameof(OpdPrescription.CancelledBySubject)
+                    or nameof(OpdPrescription.CancellationReason))) ||
+                    entry.Entity.CancelledAtUtc is null ||
+                    string.IsNullOrWhiteSpace(entry.Entity.CancelledByIssuer) ||
+                    string.IsNullOrWhiteSpace(entry.Entity.CancelledBySubject) ||
+                    string.IsNullOrWhiteSpace(entry.Entity.CancellationReason))
+                    throw new InvalidOperationException("Cancellation may only add attributed cancellation metadata to a signed prescription.");
+            }
+            else
+            {
+                throw new InvalidOperationException("Prescription state transitions are Draft to Signed to Cancelled; signed content cannot be edited.");
+            }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<OpdPrescriptionItem>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Prescription lines are retained and may only be voided while the prescription is Draft.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PrescriptionPharmacyHandoff>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Prescription pharmacy hand-off events are retained and cannot be deleted.");
         }
 
         foreach (var entry in ChangeTracker.Entries<PatientIdentifier>())
