@@ -1,4 +1,5 @@
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Inpatient;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -553,6 +554,36 @@ public sealed partial class TenantMembershipAdministrationService(
         if (permissionCodes.Count == 0 || targetScopes.Count == 0)
             return false;
 
+        // The two request/approval capabilities are intentionally assignable
+        // only through governed HospitalAdmin-created custom roles. A tenant
+        // administrator must therefore be able to assign those roles without
+        // already holding the clinical or approval capability itself. Keep
+        // the exception limited to a tenant-wide HospitalAdmin assignment;
+        // all ordinary permissions in a mixed role must still be held by that
+        // same assignment, and the target scope must remain inside its
+        // membership.manage authority.
+        if (permissionCodes.Any(IsHospitalAdminDelegableIpdPermission))
+        {
+            var ordinaryPermissions = permissionCodes
+                .Where(permission => !IsHospitalAdminDelegableIpdPermission(permission))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var hasHospitalAdminDelegationAuthority = roleAssignmentContext.Assignments.Any(assignment =>
+                assignment.RoleCode == TenantRoles.HospitalAdmin &&
+                assignment.Status == "Active" &&
+                assignment.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) &&
+                assignment.Permissions.Contains(TenantPermissions.MembershipManage, StringComparer.Ordinal) &&
+                ordinaryPermissions.All(permission =>
+                    assignment.Permissions.Contains(permission, StringComparer.Ordinal));
+
+            if (!hasHospitalAdminDelegationAuthority)
+                return false;
+
+            return CanScopesBeManagedBy(
+                targetScopes,
+                roleAssignmentContext.GetAuthorizedScopes(TenantPermissions.MembershipManage));
+        }
+
         var requiredPermissions = new[] { TenantPermissions.MembershipManage }
             .Concat(permissionCodes)
             .Distinct(StringComparer.Ordinal)
@@ -562,6 +593,9 @@ public sealed partial class TenantMembershipAdministrationService(
             targetScopes,
             roleAssignmentContext.GetAuthorizedScopes(requiredPermissions));
     }
+
+    private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
+        permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
 
     private static bool CanScopesBeManagedBy(
         IReadOnlyList<OrganizationScope> targetScopes,
