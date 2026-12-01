@@ -1,5 +1,6 @@
 using HeapCare.Application.Tenancy;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Inpatient;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -560,10 +561,14 @@ public sealed partial class TenantMembershipAdministrationService(
         // permissions. Target scope is still bounded by membership.manage,
         // and ordinary permissions mixed into the role must remain on the
         // same HospitalAdmin assignment.
-        if (permissionCodes.Any(IsHospitalAdminDelegablePrescriptionPermission))
+        if (permissionCodes.Any(permission =>
+                IsHospitalAdminDelegablePrescriptionPermission(permission) ||
+                IsHospitalAdminDelegableIpdPermission(permission)))
         {
             var ordinaryPermissions = permissionCodes
-                .Where(permission => !IsHospitalAdminDelegablePrescriptionPermission(permission))
+                .Where(permission =>
+                    !IsHospitalAdminDelegablePrescriptionPermission(permission) &&
+                    !IsHospitalAdminDelegableIpdPermission(permission))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
             var hasHospitalAdminDelegationAuthority = roleAssignmentContext.Assignments.Any(assignment =>
@@ -600,6 +605,9 @@ public sealed partial class TenantMembershipAdministrationService(
             PrescriptionPermissions.Manage or
             PrescriptionPermissions.Sign or
             PrescriptionPermissions.Cancel;
+
+    private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
+        permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
 
     private static bool CanScopesBeManagedBy(
         IReadOnlyList<OrganizationScope> targetScopes,
