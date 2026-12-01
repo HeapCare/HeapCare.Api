@@ -166,7 +166,8 @@ public sealed class InpatientAdmissionRequestConfiguration
             x.RequestedByIssuer,
             x.RequestedBySubject,
             x.Status,
-            x.RequestedAtUtc
+            x.RequestedAtUtc,
+            x.Id
         });
         // The partial uniqueness rule is intentionally limited to Pending so
         // terminal requests remain queryable as immutable lifecycle history.
