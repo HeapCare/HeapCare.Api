@@ -121,6 +121,38 @@ public static class TenantPermissionCatalog
                 "Manage staff", "Create, update, deactivate and reactivate staff profiles and assignments.",
                 TenantPermissionRisk.Critical),
 
+            // Clinician governance permissions can be delegated only through explicit custom roles.
+            // No baseline system role receives these grants; the underlying API also requires
+            // staff scope and independent reviewer/approver attribution for every sensitive transition.
+            new TenantPermissionDefinition(
+                ClinicianIdentityPermissions.Read, "Clinical governance", "clinician.identity", "read",
+                "View clinician identity links", "View the reviewed link between a staff profile and a tenant identity.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                ClinicianIdentityPermissions.LinkRequest, "Clinical governance", "clinician.identity.link", "request",
+                "Request clinician identity links", "Request a staff-to-identity link; a different validated actor must approve it.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                ClinicianIdentityPermissions.LinkApprove, "Clinical governance", "clinician.identity.link", "approve",
+                "Approve clinician identity links", "Approve, reject or revoke identity links with independent reviewer attribution.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                ClinicianIdentityPermissions.CredentialRead, "Clinical governance", "clinician.credential", "read",
+                "View credential evidence", "View restricted credential verification metadata without accessing document content.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                ClinicianIdentityPermissions.CredentialManage, "Clinical governance", "clinician.credential", "manage",
+                "Manage credential evidence", "Register, verify, reject or revoke credential evidence with independent review.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                ClinicianIdentityPermissions.PrivilegeRead, "Clinical governance", "clinician.privilege", "read",
+                "View clinical privileges", "View hospital- and department-scoped effective clinical capability records.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                ClinicianIdentityPermissions.PrivilegeManage, "Clinical governance", "clinician.privilege", "manage",
+                "Manage clinical privileges", "Request and independently review effective-dated clinical privileges.",
+                TenantPermissionRisk.Critical),
+
             new TenantPermissionDefinition(
                 AppointmentPermissions.AvailabilityRead, "Appointments", "availability", "read",
                 "View provider availability", "Read provider availability and bookable slots.",
