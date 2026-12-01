@@ -1,4 +1,5 @@
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Clinical;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -553,6 +554,34 @@ public sealed partial class TenantMembershipAdministrationService(
         if (permissionCodes.Count == 0 || targetScopes.Count == 0)
             return false;
 
+        // Prescription/catalogue permissions are assignable only through
+        // governed custom roles. A tenant-wide HospitalAdmin may create and
+        // assign these roles without already holding clinical or pharmacy
+        // permissions. Target scope is still bounded by membership.manage,
+        // and ordinary permissions mixed into the role must remain on the
+        // same HospitalAdmin assignment.
+        if (permissionCodes.Any(IsHospitalAdminDelegablePrescriptionPermission))
+        {
+            var ordinaryPermissions = permissionCodes
+                .Where(permission => !IsHospitalAdminDelegablePrescriptionPermission(permission))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var hasHospitalAdminDelegationAuthority = roleAssignmentContext.Assignments.Any(assignment =>
+                assignment.RoleCode == TenantRoles.HospitalAdmin &&
+                assignment.Status == "Active" &&
+                assignment.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) &&
+                assignment.Permissions.Contains(TenantPermissions.MembershipManage, StringComparer.Ordinal) &&
+                ordinaryPermissions.All(permission =>
+                    assignment.Permissions.Contains(permission, StringComparer.Ordinal)));
+
+            if (!hasHospitalAdminDelegationAuthority)
+                return false;
+
+            return CanScopesBeManagedBy(
+                targetScopes,
+                roleAssignmentContext.GetAuthorizedScopes(TenantPermissions.MembershipManage));
+        }
+
         var requiredPermissions = new[] { TenantPermissions.MembershipManage }
             .Concat(permissionCodes)
             .Distinct(StringComparer.Ordinal)
@@ -562,6 +591,15 @@ public sealed partial class TenantMembershipAdministrationService(
             targetScopes,
             roleAssignmentContext.GetAuthorizedScopes(requiredPermissions));
     }
+
+    private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
+        permissionCode is
+            PrescriptionPermissions.CatalogueRead or
+            PrescriptionPermissions.CatalogueManage or
+            PrescriptionPermissions.Read or
+            PrescriptionPermissions.Manage or
+            PrescriptionPermissions.Sign or
+            PrescriptionPermissions.Cancel;
 
     private static bool CanScopesBeManagedBy(
         IReadOnlyList<OrganizationScope> targetScopes,
