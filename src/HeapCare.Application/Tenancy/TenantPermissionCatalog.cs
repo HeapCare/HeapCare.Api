@@ -164,6 +164,31 @@ public static class TenantPermissionCatalog
                 TenantPermissionRisk.Critical),
 
             new TenantPermissionDefinition(
+                PrescriptionPermissions.CatalogueRead, "Pharmacy", "medication.catalogue", "read",
+                "Read medication catalogue", "Read the hospital-owned medication catalogue available to the active facility.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                PrescriptionPermissions.CatalogueManage, "Pharmacy", "medication.catalogue", "manage",
+                "Manage medication catalogue", "Create and deactivate hospital-owned medication catalogue definitions.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PrescriptionPermissions.Read, "Clinical", "prescription", "read",
+                "Read OPD prescriptions", "Read prescriptions linked to encounters in the authorized hospital and department scope.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PrescriptionPermissions.Manage, "Clinical", "prescription", "manage",
+                "Manage prescription drafts", "Create and update unsigned OPD prescription drafts before clinician signing.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PrescriptionPermissions.Sign, "Clinical", "prescription", "sign",
+                "Sign OPD prescriptions", "Sign a prescription only with an active verified clinician identity and effective hospital/department privilege.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PrescriptionPermissions.Cancel, "Clinical", "prescription", "cancel",
+                "Cancel signed OPD prescriptions", "Cancel a signed prescription with an attributed reason and effective clinical cancellation privilege.",
+                TenantPermissionRisk.Critical),
+
+            new TenantPermissionDefinition(
                 BillingPermissions.CatalogueManage, "Billing", "billing.catalogue", "manage",
                 "Manage billing catalogue", "Create and update billing service catalogue items.",
                 TenantPermissionRisk.Sensitive),
@@ -246,7 +271,9 @@ public static class TenantPermissionCatalog
                     BillingPermissions.InvoiceRead,
                     BillingPermissions.InvoiceManage,
                     BillingPermissions.PaymentManage,
-                    BillingPermissions.ReportRead)),
+                    BillingPermissions.ReportRead,
+                    PrescriptionPermissions.CatalogueRead,
+                    PrescriptionPermissions.CatalogueManage)),
             new TenantSystemRoleDefinition(
                 TenantRoles.FacilityManager,
                 "Facility Manager",
@@ -289,7 +316,12 @@ public static class TenantPermissionCatalog
                     OpdEncounterPermissions.Read,
                     OpdEncounterPermissions.Manage,
                     OpdEncounterPermissions.Sign,
-                    OpdEncounterPermissions.Amend))
+                    OpdEncounterPermissions.Amend,
+                    PrescriptionPermissions.CatalogueRead,
+                    PrescriptionPermissions.Read,
+                    PrescriptionPermissions.Manage,
+                    PrescriptionPermissions.Sign,
+                    PrescriptionPermissions.Cancel))
         });
 
     private static readonly IReadOnlyDictionary<string, TenantPermissionDefinition> PermissionLookup =
