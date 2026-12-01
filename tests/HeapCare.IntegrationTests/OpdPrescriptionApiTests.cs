@@ -6,6 +6,7 @@ using HeapCare.Application.Appointments;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -43,6 +44,27 @@ public sealed class OpdPrescriptionApiTests
             tenantId, TenantRoles.ClinicalUser,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
             subject: clinicianSubject);
+        await SeedScopedPermissionsAsync(
+            tenantId,
+            hospitalId,
+            "test-catalogue-manager",
+            "Test Medication Catalogue Manager",
+            [PrescriptionPermissions.CatalogueRead, PrescriptionPermissions.CatalogueManage],
+            adminSubject);
+        await SeedScopedPermissionsAsync(
+            tenantId,
+            hospitalId,
+            "test-opd-prescriber",
+            "Test OPD Prescriber",
+            [
+                PrescriptionPermissions.CatalogueRead,
+                PrescriptionPermissions.Read,
+                PrescriptionPermissions.Manage,
+                PrescriptionPermissions.Sign,
+                PrescriptionPermissions.Cancel
+            ],
+            clinicianSubject);
+
         await VerifiedClinicianTestData.SeedAsync(
             _factory, tenantId, hospitalId, departmentId, clinicianSubject,
             ClinicianCapabilityCodes.OpdEncounterSign,
@@ -153,6 +175,28 @@ public sealed class OpdPrescriptionApiTests
             tenantId, TenantRoles.ClinicalUser,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
             subject: unverifiedSubject);
+        await SeedScopedPermissionsAsync(
+            tenantId,
+            hospitalId,
+            "test-catalogue-manager",
+            "Test Medication Catalogue Manager",
+            [PrescriptionPermissions.CatalogueRead, PrescriptionPermissions.CatalogueManage],
+            adminSubject);
+        await SeedScopedPermissionsAsync(
+            tenantId,
+            hospitalId,
+            "test-opd-prescriber",
+            "Test OPD Prescriber",
+            [
+                PrescriptionPermissions.CatalogueRead,
+                PrescriptionPermissions.Read,
+                PrescriptionPermissions.Manage,
+                PrescriptionPermissions.Sign,
+                PrescriptionPermissions.Cancel
+            ],
+            verifiedSubject,
+            unverifiedSubject);
+
         await VerifiedClinicianTestData.SeedAsync(
             _factory, tenantId, hospitalId, departmentId, verifiedSubject,
             ClinicianCapabilityCodes.OpdEncounterSign,
@@ -252,6 +296,92 @@ public sealed class OpdPrescriptionApiTests
         Assert.NotNull(signed);
         Assert.Equal(OpdEncounterStatuses.Signed, signed!.Status);
         return signed;
+    }
+
+    private async Task SeedScopedPermissionsAsync(
+        Guid tenantId,
+        Guid hospitalId,
+        string roleCode,
+        string roleName,
+        IReadOnlyList<string> permissionCodes,
+        params string[] subjects)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+
+        var role = await db.TenantRoles.SingleOrDefaultAsync(value =>
+            value.TenantId == tenantId && value.Code == roleCode);
+        if (role is null)
+        {
+            role = new TenantRole
+            {
+                TenantId = tenantId,
+                Code = roleCode,
+                Name = roleName,
+                Description = "Synthetic hospital-scoped integration-test permission fixture.",
+                IsSystem = false,
+                IsActive = true,
+                PermissionsRevision = 0
+            };
+            db.TenantRoles.Add(role);
+            foreach (var permissionCode in permissionCodes)
+            {
+                db.TenantRolePermissions.Add(new TenantRolePermission
+                {
+                    TenantId = tenantId,
+                    RoleId = role.Id,
+                    PermissionCode = permissionCode
+                });
+            }
+        }
+        else
+        {
+            var existingPermissions = await db.TenantRolePermissions
+                .Where(value => value.TenantId == tenantId && value.RoleId == role.Id)
+                .Select(value => value.PermissionCode)
+                .ToArrayAsync();
+            if (!existingPermissions.ToHashSet(StringComparer.Ordinal).SetEquals(permissionCodes))
+                throw new InvalidOperationException($"Synthetic role '{roleCode}' has an unexpected permission set.");
+        }
+
+        foreach (var subject in subjects)
+        {
+            var membership = await db.TenantMemberships.SingleOrDefaultAsync(value =>
+                value.TenantId == tenantId &&
+                value.Issuer == TestJwtTokenFactory.Issuer &&
+                value.Subject == subject);
+            if (membership is null)
+                throw new InvalidOperationException($"Synthetic membership for '{subject}' must exist before permission assignment.");
+
+            var alreadyAssigned = await db.MembershipRoleAssignments.AnyAsync(value =>
+                value.TenantId == tenantId &&
+                value.MembershipId == membership.Id &&
+                value.RoleId == role.Id &&
+                value.Status == MembershipRoleAssignmentStatuses.Active);
+            if (alreadyAssigned)
+                continue;
+
+            var assignment = new MembershipRoleAssignment
+            {
+                TenantId = tenantId,
+                MembershipId = membership.Id,
+                RoleId = role.Id,
+                Status = MembershipRoleAssignmentStatuses.Active,
+                EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                Reason = "Synthetic integration-test permission fixture"
+            };
+            assignment.Scopes.Add(new MembershipRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                RoleAssignmentId = assignment.Id,
+                ScopeType = OrganizationScopeTypes.Hospital,
+                HospitalId = hospitalId
+            });
+            db.MembershipRoleAssignments.Add(assignment);
+        }
+
+        await db.SaveChangesAsync();
     }
 
     private async Task<(Guid HospitalId, Guid DepartmentId, Guid PatientId)> SeedPatientAsync(Guid tenantId)
