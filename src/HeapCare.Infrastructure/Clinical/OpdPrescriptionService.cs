@@ -241,10 +241,21 @@ public sealed class OpdPrescriptionService(
             .Where(item => item.PrescriptionId == prescription.Id && !item.IsVoided)
             .ToListAsync(cancellationToken);
         foreach (var item in previousItems) item.IsVoided = true;
+
+        // Voided item rows remain as immutable draft-revision evidence, and the
+        // (TenantId, PrescriptionId, SortOrder) index is intentionally unique
+        // across both active and voided rows. Append this revision after the
+        // highest historical sort order instead of reusing 0..N and colliding
+        // with the rows just marked voided.
+        var nextSortOrder = (await db.OpdPrescriptionItems
+            .Where(item => item.PrescriptionId == prescription.Id)
+            .Select(item => (int?)item.SortOrder)
+            .MaxAsync(cancellationToken) ?? -1) + 1;
         foreach (var item in builtItems.Value!)
         {
             item.PrescriptionId = prescription.Id;
             item.HospitalId = hospitalId;
+            item.SortOrder = nextSortOrder++;
             db.OpdPrescriptionItems.Add(item);
         }
 
