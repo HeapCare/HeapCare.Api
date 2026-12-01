@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -238,6 +239,81 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
     }
 
     [Fact]
+    public async Task TenantWideHospitalAdmin_CanDelegateTheTwoExplicitIpdRequestPermissions()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            subject: "rbac-ipd-delegation-admin");
+
+        using var admin = CreateClient("rbac-ipd-delegation-admin", tenantId);
+        var availablePermissions = await admin.GetFromJsonAsync<PermissionDefinitionResponse[]>(
+            "/api/v1/tenant/roles/permissions");
+        Assert.NotNull(availablePermissions);
+        Assert.Contains(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.AdmissionRequest);
+        Assert.Contains(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.AdmissionApprove);
+        Assert.DoesNotContain(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.Read);
+        Assert.DoesNotContain(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.Admit);
+
+        var requesterResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "IPD Admission Requester",
+                description = "May submit requests after independent verified-clinician authorization.",
+                permissionCodes = new[] { InpatientPermissions.AdmissionRequest },
+                reason = "Create the explicitly governed IPD requester role."
+            });
+        Assert.Equal(HttpStatusCode.Created, requesterResponse.StatusCode);
+        var requesterRole = await requesterResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(requesterRole);
+        Assert.False(requesterRole!.IsSystem);
+        Assert.Equal(
+            new[] { InpatientPermissions.AdmissionRequest },
+            requesterRole.PermissionCodes);
+
+        var coordinatorResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "IPD Admission Coordinator",
+                description = "May approve or reject requests at the hospital boundary.",
+                permissionCodes = new[] { InpatientPermissions.AdmissionApprove },
+                reason = "Create the explicitly governed IPD coordinator role."
+            });
+        Assert.Equal(HttpStatusCode.Created, coordinatorResponse.StatusCode);
+        var coordinatorRole = await coordinatorResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(coordinatorRole);
+        Assert.False(coordinatorRole!.IsSystem);
+        Assert.Equal(
+            new[] { InpatientPermissions.AdmissionApprove },
+            coordinatorRole.PermissionCodes);
+
+        var roles = await admin.GetFromJsonAsync<TenantRoleResponse[]>("/api/v1/tenant/roles");
+        Assert.NotNull(roles);
+        foreach (var baselineRoleCode in new[]
+        {
+            TenantRoles.HospitalAdmin,
+            TenantRoles.FacilityManager,
+            TenantRoles.FacilityViewer,
+            TenantRoles.PatientRegistrar,
+            TenantRoles.ClinicalUser
+        })
+        {
+            var baselineRole = Assert.Single(roles!, role =>
+                role.IsSystem && role.Code == baselineRoleCode);
+            Assert.DoesNotContain(InpatientPermissions.AdmissionRequest, baselineRole.PermissionCodes);
+            Assert.DoesNotContain(InpatientPermissions.AdmissionApprove, baselineRole.PermissionCodes);
+        }
+    }
+
+    [Fact]
     public async Task TenantRoleAdministration_RejectsIpdGrantsAndHospitalScopedRoleChanges()
     {
         factory.ResetDatabase();
@@ -327,6 +403,21 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         Assert.NotNull(availablePermissions);
         var delegatedPermission = Assert.Single(availablePermissions!);
         Assert.Equal(TenantPermissions.MembershipManage, delegatedPermission.Code);
+        Assert.DoesNotContain(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.AdmissionRequest);
+        Assert.DoesNotContain(availablePermissions!, permission =>
+            permission.Code == InpatientPermissions.AdmissionApprove);
+
+        var ipdDelegationAttempt = await delegatedAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Restricted IPD Requester",
+                description = "A restricted membership administrator cannot delegate IPD request permissions.",
+                permissionCodes = new[] { InpatientPermissions.AdmissionRequest },
+                reason = "Verify the IPD custom-role delegation boundary."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, ipdDelegationAttempt.StatusCode);
 
         var escalationAttempt = await delegatedAdmin.PostAsJsonAsync(
             "/api/v1/tenant/memberships",
