@@ -295,6 +295,56 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             new[] { InpatientPermissions.AdmissionApprove },
             coordinatorRole.PermissionCodes);
 
+        var requesterMembershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-ipd-requester-assignment-target",
+                role = TenantRoles.ClinicalUser,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, requesterMembershipResponse.StatusCode);
+        var requesterMembership = await requesterMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(requesterMembership);
+
+        var requesterAssignmentResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{requesterMembership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = requesterRole!.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Grant the governed admission-request capability to a synthetic clinician."
+            });
+        Assert.Equal(HttpStatusCode.Created, requesterAssignmentResponse.StatusCode);
+
+        var coordinatorMembershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-ipd-coordinator-assignment-target",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, coordinatorMembershipResponse.StatusCode);
+        var coordinatorMembership = await coordinatorMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(coordinatorMembership);
+
+        var coordinatorAssignmentResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{coordinatorMembership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = coordinatorRole!.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Grant the governed approval capability to a synthetic coordinator."
+            });
+        Assert.Equal(HttpStatusCode.Created, coordinatorAssignmentResponse.StatusCode);
+
         var roles = await admin.GetFromJsonAsync<TenantRoleResponse[]>("/api/v1/tenant/roles");
         Assert.NotNull(roles);
         foreach (var baselineRoleCode in new[]
@@ -418,6 +468,44 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                 reason = "Verify the IPD custom-role delegation boundary."
             });
         Assert.Equal(HttpStatusCode.Forbidden, ipdDelegationAttempt.StatusCode);
+
+        var ipdRequesterRoleResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Governed IPD Requester",
+                description = "A role for checking delegated IPD assignment boundaries.",
+                permissionCodes = new[] { InpatientPermissions.AdmissionRequest },
+                reason = "Create the governed custom IPD role before testing restricted delegation."
+            });
+        Assert.Equal(HttpStatusCode.Created, ipdRequesterRoleResponse.StatusCode);
+        var ipdRequesterRole = await ipdRequesterRoleResponse.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(ipdRequesterRole);
+
+        var ipdTargetMembershipResponse = await rootAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-ipd-restricted-assignment-target",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, ipdTargetMembershipResponse.StatusCode);
+        var ipdTargetMembership = await ipdTargetMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(ipdTargetMembership);
+
+        var restrictedIpdAssignment = await delegatedAdmin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{ipdTargetMembership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = ipdRequesterRole!.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "A restricted delegator must not assign the IPD permission."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, restrictedIpdAssignment.StatusCode);
 
         var escalationAttempt = await delegatedAdmin.PostAsJsonAsync(
             "/api/v1/tenant/memberships",
