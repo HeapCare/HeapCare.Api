@@ -59,6 +59,8 @@ public static class AuthorizationPolicies
     public const string InpatientBedTransfer = "InpatientBedTransfer";
     public const string InpatientAdmissionCancel = "InpatientAdmissionCancel";
     public const string InpatientDischarge = "InpatientDischarge";
+    public const string InpatientAdmissionRequest = "InpatientAdmissionRequest";
+    public const string InpatientAdmissionApprove = "InpatientAdmissionApprove";
 
     public const string TenantIdClaim = "heapcare:tenant_id";
     public const string TenantRoleClaim = "heapcare:tenant_role";
@@ -203,6 +205,12 @@ public static class AuthorizationPolicies
         options.AddPolicy(InpatientDischarge, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Discharge)));
+        options.AddPolicy(InpatientAdmissionRequest, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.AdmissionRequest)));
+        options.AddPolicy(InpatientAdmissionApprove, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.AdmissionApprove)));
         options.AddPolicy(PlatformOperator, policy =>
             policy.RequireAuthenticatedUser()
                 .AddRequirements(new PlatformOperatorRequirement()));
