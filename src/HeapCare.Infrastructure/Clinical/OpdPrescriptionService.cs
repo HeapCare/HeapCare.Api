@@ -89,7 +89,6 @@ public sealed class OpdPrescriptionService(
             IsActive = true
         };
         db.MedicationCatalogueItems.Add(item);
-        await db.SaveChangesAsync(cancellationToken);
         AddAudit("CreateMedicationCatalogueItem", "MedicationCatalogueItem", item.Id, "Success", 201);
         await db.SaveChangesAsync(cancellationToken);
         return OpdPrescriptionResult<MedicationCatalogueItemDto>.Success(ToCatalogueDto(item));
