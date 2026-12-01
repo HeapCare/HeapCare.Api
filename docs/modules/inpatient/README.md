@@ -1,8 +1,8 @@
 # Inpatient (IPD) API contract
 
-**Status:** Initial ADT and bed-placement API implemented; positive access remains gated.  
-**Runtime scope:** Admission creation, admission list/detail, first bed assignment and same-Hospital bed transfer.  
-**Not implemented:** Admission cancellation and discharge endpoints/services.
+**Status:** Initial ADT and bed-placement API is implemented. The OPD-linked admission request/approval slice is implemented on a stacked feature branch and is not yet merged or enabled for production use. Positive access remains gated by the hospital-approved IPD permission matrix.  
+**Runtime scope:** Direct admission foundation, OPD-linked admission request and decision workflow, admission list/detail, first bed assignment and same-Hospital bed transfer.  
+**Not implemented:** Inpatient admission cancellation and discharge endpoints/services. Cancelling a pending *request* is separate from cancelling an already-created inpatient admission.
 
 This document describes the current API implementation. It does not approve hospital policy, clinical privileges or role grants. See the [IPD workflow approval worksheet](https://github.com/HeapCare/HeapCare.Doc/blob/main/product/workflows/ipd-hospital-policy-decision-worksheet.md) and [ADR-018](https://github.com/HeapCare/HeapCare.Doc/blob/main/architecture/decisions/ADR-018-inpatient-ADT-bed-management-boundaries.md) for the decision boundary.
 
@@ -23,8 +23,11 @@ The dedicated permission identifiers are:
 | `InpatientAdmit` | `inpatient.admit` | Create an admission |
 | `InpatientBedAssign` | `inpatient.bed.assign` | Assign the first bed |
 | `InpatientBedTransfer` | `inpatient.bed.transfer` | Transfer an active placement |
-| `InpatientAdmissionCancel` | `inpatient.admission.cancel` | Reserved for a future cancellation operation |
+| `InpatientAdmissionCancel` | `inpatient.admission.cancel` | Reserved for a future inpatient-admission cancellation operation |
 | `InpatientDischarge` | `inpatient.admission.discharge` | Reserved for a future discharge operation |
+| `InpatientAdmissionRequest` | `inpatient.admission.request` | Submit or cancel the caller's own pending OPD-linked admission request |
+| `InpatientAdmissionApprove` | `inpatient.admission.approve` | Hospital-scoped admission-request review, approval and rejection |
+| `InpatientAdmissionRequestRead` | `inpatient.read`, `inpatient.admission.approve` or `inpatient.admission.request` | Read requests within the caller's read/approval scope, or only the requester's own requests |
 
 **Current grant state:** none of these permissions is granted to HospitalAdmin, FacilityManager, FacilityViewer, PatientRegistrar or ClinicalUser. PlatformOperator is a separate global identity and receives no implicit tenant clinical access. Consequently, existing roles receive HTTP 403 from the implemented IPD routes until a hospital-approved role/operation/scope matrix is accepted and implemented through a separate reviewed change.
 
@@ -41,8 +44,30 @@ Base path: `/api/v1/hospitals/{hospitalId}/ipd`
 | GET | `/admissions/{admissionId}` | `InpatientRead` | Read an admission and visible placement history |
 | POST | `/admissions/{admissionId}/bed-placement` | `InpatientBedAssign` | Assign the first bed |
 | POST | `/admissions/{admissionId}/bed-transfer` | `InpatientBedTransfer` | Transfer to another bed in the same Hospital |
+| POST | `/admission-requests` | `InpatientAdmissionRequest` | Submit an admission recommendation from the caller's own signed/closed OPD encounter |
+| GET | `/admission-requests` | `InpatientAdmissionRequestRead` | List authorized requests or only the requester's own requests |
+| GET | `/admission-requests/{requestId}` | `InpatientAdmissionRequestRead` | Read a request within the same scope rules |
+| POST | `/admission-requests/{requestId}/approve` | `InpatientAdmissionApprove` | Approve a pending request and atomically create one IPD episode |
+| POST | `/admission-requests/{requestId}/reject` | `InpatientAdmissionApprove` | Reject a pending request with reviewer attribution and reason |
+| POST | `/admission-requests/{requestId}/cancel` | `InpatientAdmissionRequest` | Cancel the requester's own pending request with reason |
 
-There are currently no cancellation or discharge routes. The cancellation/discharge permission constants are policy placeholders only; they are not evidence that those workflows exist.
+There are currently no inpatient-admission cancellation or discharge routes. The cancellation/discharge permission constants are policy placeholders only; they are not evidence that those workflows exist. The admission-request cancellation route above only closes a pending recommendation; it does not cancel an admission that has already been created.
+
+### OPD-linked admission request lifecycle
+
+This first request/approval increment is an additive workflow and does not replace the existing ADT and bed-placement APIs:
+
+1. A verified clinician opens a patient encounter and signs the OPD record.
+2. Only the same validated OIDC issuer + subject that signed that encounter can submit its admission request. The request must be for the same tenant, hospital and registered patient, and the encounter must be Signed or Closed.
+3. Request submission needs both the separate hospital/department-scoped `inpatient.admission.request` permission and the shared clinician verification gate: one approved active staff identity link, active assignment, verified in-date credential, and active approved `ipd.admission.request` capability.
+4. Submission creates a **Pending request only**. It does not create an IPD admission, reserve a bed, or create a bed placement. A second pending request for the same OPD encounter is rejected.
+5. A hospital-scoped admission coordinator with the separate `inpatient.admission.approve` permission reviews the request. The requester cannot approve or reject their own request. Approval and rejection require a reason.
+6. Approval changes the request to Approved and creates one distinct Active inpatient episode in the same database transaction. A unique source-request link and database concurrency safeguards prevent duplicate admissions. Repeating an already-successful approval returns the existing linked episode.
+7. Rejection changes the request to Rejected without creating an admission. The requesting clinician may cancel a still-pending request; the cancellation reason and actor are retained.
+
+Request statuses are `Pending`, `Approved`, `Rejected` and `Cancelled`. Request and decision history is append-only and stores actor, reason, source patient/encounter references and correlation ID. The normal metadata-only HTTP audit is also committed in the same request transaction.
+
+**Implementation status:** This request/approval slice is under integration and migration validation on a feature branch stacked on the shared clinician-privilege authorization PR. Its permission identifiers are registered as non-assignable and no existing system role receives them. Do not enable or merge it until the exact-head API CI, migration rehearsal, Docker integration and real-Keycloak acceptance checks pass, and clinical/security review accepts the hospital role matrix.
 
 ### Create an admission
 
