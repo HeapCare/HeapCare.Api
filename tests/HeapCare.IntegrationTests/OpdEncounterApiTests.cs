@@ -6,6 +6,7 @@ using HeapCare.Application.Appointments;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
