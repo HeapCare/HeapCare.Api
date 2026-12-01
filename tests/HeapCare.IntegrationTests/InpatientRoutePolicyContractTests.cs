@@ -20,7 +20,13 @@ public sealed class InpatientRoutePolicyContractTests(FacilityApiFactory factory
             ["ListInpatientAdmissions"] = AuthorizationPolicies.InpatientRead,
             ["GetInpatientAdmission"] = AuthorizationPolicies.InpatientRead,
             ["AssignInpatientBed"] = AuthorizationPolicies.InpatientBedAssign,
-            ["TransferInpatientBed"] = AuthorizationPolicies.InpatientBedTransfer
+            ["TransferInpatientBed"] = AuthorizationPolicies.InpatientBedTransfer,
+            ["CreateInpatientAdmissionRequest"] = AuthorizationPolicies.InpatientAdmissionRequest,
+            ["ListInpatientAdmissionRequests"] = AuthorizationPolicies.InpatientAdmissionRequestRead,
+            ["GetInpatientAdmissionRequest"] = AuthorizationPolicies.InpatientAdmissionRequestRead,
+            ["ApproveInpatientAdmissionRequest"] = AuthorizationPolicies.InpatientAdmissionApprove,
+            ["RejectInpatientAdmissionRequest"] = AuthorizationPolicies.InpatientAdmissionApprove,
+            ["CancelInpatientAdmissionRequest"] = AuthorizationPolicies.InpatientAdmissionRequest
         };
 
         var ipdEndpoints = factory.Services
