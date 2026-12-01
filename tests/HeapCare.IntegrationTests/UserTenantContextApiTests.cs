@@ -164,6 +164,8 @@ public sealed class UserTenantContextApiTests
         return client;
     }
 
+    private sealed record TenantRoleResponse(string Code);
+
     private sealed record TenantContextPageResponse(
         IReadOnlyList<TenantContextResponse> Items,
         int Page,
