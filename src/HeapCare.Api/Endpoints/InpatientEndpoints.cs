@@ -62,6 +62,27 @@ public static class InpatientEndpoints
         .WithName("ListInpatientAdmissions")
         .RequireAuthorization(AuthorizationPolicies.InpatientRead);
 
+        group.MapGet("/beds", async (
+            Guid hospitalId,
+            IInpatientBedBoardService service,
+            CancellationToken cancellationToken,
+            int page = 1,
+            int pageSize = 100) =>
+        {
+            var result = await service.ListAsync(
+                hospitalId,
+                new InpatientBedBoardPageRequest(page, pageSize),
+                cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(
+                    title: "IPD bed occupancy could not be retrieved",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+        })
+        .WithName("ListInpatientBedBoard")
+        .RequireAuthorization(AuthorizationPolicies.InpatientRead);
+
         group.MapGet("/admissions/{admissionId:guid}", async (
             Guid hospitalId,
             Guid admissionId,
