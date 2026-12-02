@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Inpatient;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -390,10 +391,14 @@ public sealed class TenantRoleAdministrationService(
         // prescription service. Keep this exception limited to HospitalAdmin;
         // any ordinary permissions in a mixed role must still be held by the
         // same active tenant-wide assignment.
-        if (permissionCodes.Any(IsHospitalAdminDelegablePrescriptionPermission))
+        if (permissionCodes.Any(permission =>
+                IsHospitalAdminDelegablePrescriptionPermission(permission) ||
+                IsHospitalAdminDelegableIpdPermission(permission)))
         {
             var ordinaryPermissions = permissionCodes
-                .Where(permission => !IsHospitalAdminDelegablePrescriptionPermission(permission))
+                .Where(permission =>
+                    !IsHospitalAdminDelegablePrescriptionPermission(permission) &&
+                    !IsHospitalAdminDelegableIpdPermission(permission))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
@@ -423,6 +428,9 @@ public sealed class TenantRoleAdministrationService(
             PrescriptionPermissions.Manage or
             PrescriptionPermissions.Sign or
             PrescriptionPermissions.Cancel;
+
+    private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
+        permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
 
     private bool TryGetTenantId(out Guid tenantId)
     {
