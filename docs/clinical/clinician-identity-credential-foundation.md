@@ -67,6 +67,26 @@ Credential evidence references are opaque identifiers only: 16–200 ASCII lette
 
 Every review endpoint requires the child record to belong to the staffId in the parent route. A link, credential, or privilege ID from another staff profile returns not found. Denied API attempts and successful changes continue through the existing metadata-only audit middleware. Request/response bodies and credential evidence references are not written to audit records.
 
+## Governed custom-role delegation
+
+The seven clinician governance permissions are registered as assignable permission metadata for explicit tenant custom roles:
+
+- `clinician.identity.read`
+- `clinician.identity.link.request`
+- `clinician.identity.link.approve`
+- `clinician.credential.read`
+- `clinician.credential.manage`
+- `clinician.privilege.read`
+- `clinician.privilege.manage`
+
+They are not granted to the five baseline system roles. A validated Hospital Administrator may configure a custom role that includes these codes only through an active tenant-wide `membership.manage` assignment. Ordinary permissions included in the same role, such as `staff.read` and `staff.manage`, must also be held by that administrator. The custom role must be separately assigned to a user and resource scope.
+
+The identity-link, credential-evidence and privilege services still enforce scoped staff authorization and independent actor attribution. Role configuration does not link an identity, verify evidence, activate a privilege or authorize clinical signing.
+
+Tenant membership administration responses now include the opaque `userIdentityId` alongside the membership's issuer/subject. This is returned only from the tenant-scoped membership administration endpoints, which require `membership.manage`. The Staff workspace uses that key to select an existing tenant account; identity matching by email, display name or staff code is not supported.
+
+This follow-up is combined with the OPD-linked IPD admission-request candidate for real-Keycloak full-stack acceptance. The combined branch is an integration candidate and remains subject to its own exact-head CI and Local browser acceptance.
+
 ## Persistence and integrity guarantees
 
 - EF Core 10 generated the clinician identity foundation migration, the dual-control attribution migration, the null-safe reviewer-constraint migration, and the final reviewer-separation migration, with designer files and model snapshot. The historical `BuildModelForMigration` helper is preserved for earlier migration classes.
