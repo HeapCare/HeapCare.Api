@@ -227,6 +227,66 @@ public sealed class InpatientAdmissionServiceTests(FacilityApiFactory factory)
         Assert.Null(result.Value);
     }
 
+    [Fact]
+    public async Task CreateAdmission_CannotBorrowHospitalScopeFromAnotherRoleAssignment()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        var data = await SeedAsync(tenantId);
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        var legacyScopes = new[]
+        {
+            new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId),
+            new OrganizationScope(OrganizationScopeTypes.Hospital, data.OtherHospitalId)
+        };
+        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>()
+            .SetMembership(membershipId, TenantRoles.HospitalAdmin, legacyScopes);
+        scope.ServiceProvider.GetRequiredService<ITenantRoleAssignmentContext>()
+            .SetAssignments(tenantId, membershipId,
+            [
+                new TenantRoleAssignmentAuthorization(
+                    tenantId, membershipId, Guid.NewGuid(), Guid.NewGuid(),
+                    "IpdAdmitter", "Active", DateTimeOffset.UtcNow.AddMinutes(-1), null,
+                    [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)],
+                    [InpatientPermissions.Admit, InpatientPermissions.Read]),
+                new TenantRoleAssignmentAuthorization(
+                    tenantId, membershipId, Guid.NewGuid(), Guid.NewGuid(),
+                    "FacilitiesViewer", "Active", DateTimeOffset.UtcNow.AddMinutes(-1), null,
+                    [new OrganizationScope(OrganizationScopeTypes.Hospital, data.OtherHospitalId)],
+                    [TenantPermissions.FacilityRead])
+            ]);
+
+        var service = scope.ServiceProvider.GetRequiredService<IInpatientService>();
+        var unauthorized = await service.CreateAdmissionAsync(
+            data.OtherHospitalId,
+            new InpatientAdmissionInput(data.PatientId),
+            new InpatientActor("https://identity.heapcare.test/", "ipd-split-hospital-user"),
+            CancellationToken.None);
+
+        Assert.Equal(404, unauthorized.StatusCode);
+        Assert.Null(unauthorized.Value);
+
+        var authorized = await service.CreateAdmissionAsync(
+            data.HospitalId,
+            new InpatientAdmissionInput(data.PatientId),
+            new InpatientActor("https://identity.heapcare.test/", "ipd-split-hospital-user"),
+            CancellationToken.None);
+
+        Assert.True(authorized.IsSuccess, authorized.Error);
+        Assert.Equal(data.HospitalId, authorized.Value!.HospitalId);
+        Assert.Equal(data.PatientId, authorized.Value.PatientId);
+
+        using var verifyScope = factory.Services.CreateScope();
+        verifyScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = verifyScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        Assert.Single(await db.InpatientAdmissions
+            .Where(item => item.PatientId == data.PatientId)
+            .ToListAsync());
+    }
+
     private async Task<InpatientOperationResult<InpatientAdmissionDto>> TryCreateAsync(
         Guid tenantId,
         Guid hospitalId,
