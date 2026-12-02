@@ -503,6 +503,99 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
             new[] { data.Locations[1].BedId, data.Locations[2].BedId });
     }
 
+    [Fact]
+    public async Task InpatientOperations_CannotBorrowDepartmentScopeFromAnotherRoleAssignment()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        var data = await SeedAsync(tenantId, departmentCount: 2, bedsPerDepartment: 1, admissionCount: 2);
+        var actor = new InpatientActor("https://identity.heapcare.test/", "ipd-split-assignment-user");
+
+        // Place the first admission in Department 1 using a legitimate hospital-wide assignment.
+        using (var hospitalScope = CreateScope(tenantId, data, hospitalWide: true))
+        {
+            var service = hospitalScope.ServiceProvider.GetRequiredService<IInpatientService>();
+            var assigned = await service.AssignBedAsync(
+                data.HospitalId,
+                data.AdmissionIds[0],
+                data.Locations[1],
+                actor,
+                CancellationToken.None);
+            Assert.True(assigned.IsSuccess, assigned.Error);
+        }
+
+        // The legacy membership scope contains both departments. Only the first
+        // role assignment grants IPD permissions, and it is scoped to Department 0.
+        // The second assignment grants an unrelated facilities permission in Department 1.
+        using var splitScope = factory.Services.CreateScope();
+        splitScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        var legacyScopes = new[]
+        {
+            new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0]),
+            new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[1])
+        };
+        splitScope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>()
+            .SetMembership(membershipId, TenantRoles.HospitalAdmin, legacyScopes);
+        splitScope.ServiceProvider.GetRequiredService<ITenantRoleAssignmentContext>()
+            .SetAssignments(tenantId, membershipId,
+            [
+                new TenantRoleAssignmentAuthorization(
+                    tenantId, membershipId, Guid.NewGuid(), Guid.NewGuid(),
+                    "IpdDepartmentOperator", "Active", DateTimeOffset.UtcNow.AddMinutes(-1), null,
+                    [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0])],
+                    [InpatientPermissions.Read, InpatientPermissions.BedAssign, InpatientPermissions.BedTransfer]),
+                new TenantRoleAssignmentAuthorization(
+                    tenantId, membershipId, Guid.NewGuid(), Guid.NewGuid(),
+                    "FacilitiesDepartmentViewer", "Active", DateTimeOffset.UtcNow.AddMinutes(-1), null,
+                    [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[1])],
+                    [TenantPermissions.FacilityRead])
+            ]);
+
+        var service = splitScope.ServiceProvider.GetRequiredService<IInpatientService>();
+
+        var list = await service.ListAsync(
+            data.HospitalId,
+            new InpatientAdmissionPageRequest(1, 25),
+            CancellationToken.None);
+        Assert.True(list.IsSuccess, list.Error);
+        Assert.Equal(0, list.Value!.TotalCount);
+        Assert.Empty(list.Value.Items);
+
+        var crossDepartmentRead = await service.GetAsync(
+            data.HospitalId, data.AdmissionIds[0], CancellationToken.None);
+        Assert.Equal(404, crossDepartmentRead.StatusCode);
+
+        var crossDepartmentAssign = await service.AssignBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[1],
+            data.Locations[1],
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, crossDepartmentAssign.StatusCode);
+
+        var crossDepartmentTransfer = await service.TransferBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[0],
+            new InpatientBedTransferInput(data.Locations[0], "Unauthorized cross-department move"),
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, crossDepartmentTransfer.StatusCode);
+
+        using var verifyScope = factory.Services.CreateScope();
+        verifyScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = verifyScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var activePlacements = await db.InpatientBedPlacements
+            .AsNoTracking()
+            .Where(item => item.EndedAtUtc == null)
+            .ToListAsync();
+        var activePlacement = Assert.Single(activePlacements);
+        Assert.Equal(data.AdmissionIds[0], activePlacement.AdmissionId);
+        Assert.Equal(data.DepartmentIds[1], activePlacement.DepartmentId);
+        Assert.Equal(0, await db.InpatientBedPlacements.CountAsync(
+            item => item.AdmissionId == data.AdmissionIds[1]));
+    }
+
     private async Task<InpatientOperationResult<InpatientAdmissionDto>> TryTransferAsync(
         Guid tenantId,
         TestData data,
