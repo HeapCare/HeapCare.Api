@@ -125,6 +125,17 @@ if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
 app.MapPrometheusScrapingEndpoint();
 app.MapGet("/", () => Results.Ok(new { service = "HeapCare.Api", status = "ready" }));
+
+if (app.Environment.IsDevelopment())
+{
+    // Synthetic-only probe for verifying request trace/log correlation in the
+    // local stack. It deliberately accepts no payload or identifiers from callers.
+    app.MapGet("/__diagnostics/trace-log", (ILogger<Program> logger) =>
+    {
+        logger.LogInformation("HeapCare synthetic trace/log correlation probe completed");
+        return Results.NoContent();
+    });
+}
 app.MapHealthEndpoints();
 app.MapPlatformEndpoints();
 app.MapAuditEndpoints();
