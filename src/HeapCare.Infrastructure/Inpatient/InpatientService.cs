@@ -440,6 +440,9 @@ public sealed class InpatientService(
             hospitalId, admissionId, InpatientPermissions.BedTransfer, cancellationToken);
     }
 
+    // Only a Tenant/Hospital scope carrying this permission is hospital-wide.
+    // Department assignments remain constrained to admissions placed in their
+    // permission-bearing departments.
     private bool HasHospitalWideScope(string permissionCode, Guid hospitalId) =>
         roleAssignments.CanAccessTenant(permissionCode) ||
         roleAssignments.CanManageHospital(permissionCode, hospitalId);
