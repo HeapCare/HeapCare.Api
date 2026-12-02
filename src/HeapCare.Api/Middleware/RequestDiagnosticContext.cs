@@ -20,10 +20,7 @@ public static class RequestDiagnosticContext
             return correlationId;
         }
 
-        var headerValues = context.Request.Headers[CorrelationIdMiddleware.HeaderName];
-        return headerValues.Count == 1 && !string.IsNullOrWhiteSpace(headerValues[0])
-            ? headerValues[0]!
-            : context.TraceIdentifier;
+        return context.TraceIdentifier;
     }
 
     public static Dictionary<string, object?> Create(HttpContext context)
