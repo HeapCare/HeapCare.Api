@@ -343,18 +343,23 @@ public sealed class InpatientService(
             cancellationToken);
         if (admission is null)
             return NotFound();
-        if (admission.Status != InpatientAdmissionStatuses.Active)
-            return Conflict("Only an active inpatient admission can be transferred.");
 
         var current = await db.InpatientBedPlacements.FirstOrDefaultAsync(
             item => item.AdmissionId == admissionId && item.HospitalId == hospitalId &&
                     item.EndedAtUtc == null,
             cancellationToken);
+
+        // A department-scoped caller must be authorized for the current placement
+        // before the service discloses admission status or placement state.
+        if (!hasHospitalWideScope &&
+            (current is null ||
+             !HasDepartmentScope(transferScopes, hospitalId, current.DepartmentId)))
+            return NotFound();
+
+        if (admission.Status != InpatientAdmissionStatuses.Active)
+            return Conflict("Only an active inpatient admission can be transferred.");
         if (current is null)
             return Conflict("The admission has no active bed placement to transfer.");
-
-        if (!HasDepartmentScope(transferScopes, hospitalId, current.DepartmentId))
-            return NotFound();
 
         var destination = await ResolveBedAsync(hospitalId, input.Destination, cancellationToken);
         if (destination is null)
