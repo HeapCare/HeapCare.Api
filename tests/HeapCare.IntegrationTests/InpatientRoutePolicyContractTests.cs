@@ -18,6 +18,7 @@ public sealed class InpatientRoutePolicyContractTests(FacilityApiFactory factory
         {
             ["CreateInpatientAdmission"] = AuthorizationPolicies.InpatientAdmit,
             ["ListInpatientAdmissions"] = AuthorizationPolicies.InpatientRead,
+            ["ListInpatientBedBoard"] = AuthorizationPolicies.InpatientRead,
             ["GetInpatientAdmission"] = AuthorizationPolicies.InpatientRead,
             ["AssignInpatientBed"] = AuthorizationPolicies.InpatientBedAssign,
             ["TransferInpatientBed"] = AuthorizationPolicies.InpatientBedTransfer,
