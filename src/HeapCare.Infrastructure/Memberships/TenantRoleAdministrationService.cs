@@ -383,22 +383,16 @@ public sealed class TenantRoleAdministrationService(
         if (permissionCodes.Count == 0)
             return false;
 
-        // These prescription/catalogue permissions are assignable through
-        // governed custom roles. The tenant-wide HospitalAdmin must be able
-        // to configure those roles without already holding the clinical or
-        // pharmacy permissions it delegates. Signing/cancellation remain
-        // independently gated by verified-clinician capability checks in the
-        // prescription service. Keep this exception limited to HospitalAdmin;
-        // any ordinary permissions in a mixed role must still be held by the
-        // same active tenant-wide assignment.
-        if (permissionCodes.Any(permission =>
-                IsHospitalAdminDelegablePrescriptionPermission(permission) ||
-                IsHospitalAdminDelegableIpdPermission(permission)))
+        // Prescription, IPD request and clinician-governance permissions are delegable
+        // only through explicit custom roles configured by a tenant-wide HospitalAdmin.
+        // The administrator does not inherit the delegated capability. Domain services
+        // continue to enforce verified-clinician requirements and independent review.
+        // Ordinary permissions mixed into the custom role must still be held by the
+        // same active tenant-wide HospitalAdmin assignment.
+        if (permissionCodes.Any(IsHospitalAdminDelegablePermission))
         {
             var ordinaryPermissions = permissionCodes
-                .Where(permission =>
-                    !IsHospitalAdminDelegablePrescriptionPermission(permission) &&
-                    !IsHospitalAdminDelegableIpdPermission(permission))
+                .Where(permission => !IsHospitalAdminDelegablePermission(permission))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
@@ -420,6 +414,11 @@ public sealed class TenantRoleAdministrationService(
             .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
     }
 
+    private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
+        IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
+        IsHospitalAdminDelegableIpdPermission(permissionCode) ||
+        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
+
     private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
         permissionCode is
             PrescriptionPermissions.CatalogueRead or
@@ -431,6 +430,16 @@ public sealed class TenantRoleAdministrationService(
 
     private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
         permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
+
+    private static bool IsHospitalAdminDelegableClinicianGovernancePermission(string permissionCode) =>
+        permissionCode is
+            ClinicianIdentityPermissions.Read or
+            ClinicianIdentityPermissions.LinkRequest or
+            ClinicianIdentityPermissions.LinkApprove or
+            ClinicianIdentityPermissions.CredentialRead or
+            ClinicianIdentityPermissions.CredentialManage or
+            ClinicianIdentityPermissions.PrivilegeRead or
+            ClinicianIdentityPermissions.PrivilegeManage;
 
     private bool TryGetTenantId(out Guid tenantId)
     {

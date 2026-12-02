@@ -7,6 +7,7 @@ using HeapCare.Application.Tenancy;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
+using HeapCare.Application.Staff;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -136,6 +137,122 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         var persistedMembership = await db.TenantMemberships.AsNoTracking()
             .SingleAsync(value => value.Id == membership!.Id);
         Assert.Equal(createdRole.Code, persistedMembership.Role);
+    }
+
+    [Fact]
+    public async Task HospitalAdmin_CanDelegateClinicianGovernanceThroughAnAuditedCustomRole()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            subject: "rbac-clinician-governance-admin");
+
+        using var admin = CreateClient("rbac-clinician-governance-admin", tenantId);
+        var governedPermissions = new[]
+        {
+            StaffPermissions.Read,
+            StaffPermissions.Manage,
+            ClinicianIdentityPermissions.Read,
+            ClinicianIdentityPermissions.LinkRequest,
+            ClinicianIdentityPermissions.LinkApprove,
+            ClinicianIdentityPermissions.CredentialRead,
+            ClinicianIdentityPermissions.CredentialManage,
+            ClinicianIdentityPermissions.PrivilegeRead,
+            ClinicianIdentityPermissions.PrivilegeManage
+        };
+
+        var createRole = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Clinical Governance Reviewer",
+                description = "Can administer clinician identity, credential and privilege workflows within staff scope.",
+                permissionCodes = governedPermissions,
+                reason = "Create a separately assigned role for clinical governance duties."
+            });
+
+        Assert.Equal(HttpStatusCode.Created, createRole.StatusCode);
+        var role = await createRole.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(role);
+        Assert.False(role!.IsSystem);
+        Assert.Equal(
+            governedPermissions.OrderBy(value => value, StringComparer.Ordinal),
+            role.PermissionCodes.OrderBy(value => value, StringComparer.Ordinal));
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var persistedGrants = await db.TenantRolePermissions.AsNoTracking()
+            .Where(value => value.TenantId == tenantId && value.RoleId == role.Id)
+            .Select(value => value.PermissionCode)
+            .OrderBy(value => value)
+            .ToArrayAsync();
+        Assert.Equal(
+            governedPermissions.OrderBy(value => value, StringComparer.Ordinal),
+            persistedGrants);
+
+        var audit = await db.TenantRoleChangeAudits.IgnoreQueryFilters()
+            .AsNoTracking()
+            .SingleAsync(value => value.TenantId == tenantId && value.RoleId == role.Id);
+        Assert.Equal("Created", audit.Action);
+        Assert.Equal("rbac-clinician-governance-admin", audit.ActorSubject);
+        Assert.Equal("Create a separately assigned role for clinical governance duties.", audit.Reason);
+
+        // The same tenant-wide HospitalAdmin who configures this governed role
+        // must be able to assign it without already holding clinician powers.
+        // Two target memberships model the independent requester/reviewer pair.
+        var requesterMembershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-clinician-governance-requester",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, requesterMembershipResponse.StatusCode);
+        var requesterMembership = await requesterMembershipResponse.Content
+            .ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(requesterMembership);
+
+        var reviewerMembershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-clinician-governance-reviewer",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, reviewerMembershipResponse.StatusCode);
+        var reviewerMembership = await reviewerMembershipResponse.Content
+            .ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(reviewerMembership);
+
+        foreach (var membership in new[] { requesterMembership!, reviewerMembership! })
+        {
+            var assignment = await admin.PostAsJsonAsync(
+                $"/api/v1/tenant/memberships/{membership.Id:D}/role-assignments",
+                new
+                {
+                    roleCode = role.Code,
+                    scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                    effectiveFromUtc = (DateTimeOffset?)null,
+                    effectiveUntilUtc = (DateTimeOffset?)null,
+                    reason = "Assign independent clinician governance access for CI."
+                });
+
+            var assignmentBody = await assignment.Content.ReadAsStringAsync();
+            Assert.True(
+                assignment.StatusCode == HttpStatusCode.Created,
+                $"Clinician governance role assignment returned {(int)assignment.StatusCode}: {assignmentBody}");
+        }
+
+        // Both membership assignments must succeed independently. The assigned
+        // clinician-governance role is intentionally not a tenant-role-catalogue
+        // management role, so these users are not expected to list role definitions.
     }
 
     [Fact]
