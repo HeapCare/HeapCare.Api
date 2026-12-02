@@ -536,13 +536,14 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
     {
         var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var organizationScope = scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>();
-        organizationScope.SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            hospitalWide
-                ? [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]
-                : [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0])]);
+        var membershipId = Guid.NewGuid();
+        IReadOnlyList<OrganizationScope> scopes = hospitalWide
+            ? [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]
+            : [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0])];
+        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
+            membershipId, TenantRoles.HospitalAdmin, scopes);
+        InpatientTestRoleAssignmentSetup.Set(
+            scope.ServiceProvider, tenantId, membershipId, TenantRoles.HospitalAdmin, scopes);
         return scope;
     }
 
@@ -550,10 +551,13 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
     {
         var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        IReadOnlyList<OrganizationScope> scopes =
+            [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)];
         scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)]);
+            membershipId, TenantRoles.HospitalAdmin, scopes);
+        InpatientTestRoleAssignmentSetup.Set(
+            scope.ServiceProvider, tenantId, membershipId, TenantRoles.HospitalAdmin, scopes);
         return scope;
     }
 
@@ -561,14 +565,18 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
     {
         var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var organizationScope = scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>();
-        organizationScope.SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.ClinicalUser,
-            [new OrganizationScope(
+        var membershipId = Guid.NewGuid();
+        IReadOnlyList<OrganizationScope> scopes =
+        [
+            new OrganizationScope(
                 OrganizationScopeTypes.Department,
                 data.HospitalId,
-                data.DepartmentIds[departmentIndex])]);
+                data.DepartmentIds[departmentIndex])
+        ];
+        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
+            membershipId, TenantRoles.ClinicalUser, scopes);
+        InpatientTestRoleAssignmentSetup.Set(
+            scope.ServiceProvider, tenantId, membershipId, TenantRoles.ClinicalUser, scopes);
         return scope;
     }
 
