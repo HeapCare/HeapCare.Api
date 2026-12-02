@@ -534,41 +534,60 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
 
     private IServiceScope CreateScope(Guid tenantId, TestData data, bool hospitalWide)
     {
-        var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var organizationScope = scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>();
-        organizationScope.SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            hospitalWide
-                ? [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]
-                : [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0])]);
-        return scope;
+        var scopes = hospitalWide
+            ? new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId) }
+            : new[] { new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0]) };
+        return CreateAuthorizedScope(tenantId, hospitalWide ? TenantRoles.HospitalAdmin : TenantRoles.ClinicalUser, scopes);
     }
 
-    private IServiceScope CreateHospitalScope(Guid tenantId, Guid hospitalId)
-    {
-        var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
+    private IServiceScope CreateHospitalScope(Guid tenantId, Guid hospitalId) =>
+        CreateAuthorizedScope(
+            tenantId,
             TenantRoles.HospitalAdmin,
             [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)]);
-        return scope;
-    }
 
-    private IServiceScope CreateDepartmentScope(Guid tenantId, TestData data, int departmentIndex)
-    {
-        var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var organizationScope = scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>();
-        organizationScope.SetMembership(
-            Guid.NewGuid(),
+    private IServiceScope CreateDepartmentScope(Guid tenantId, TestData data, int departmentIndex) =>
+        CreateAuthorizedScope(
+            tenantId,
             TenantRoles.ClinicalUser,
             [new OrganizationScope(
                 OrganizationScopeTypes.Department,
                 data.HospitalId,
                 data.DepartmentIds[departmentIndex])]);
+
+    private IServiceScope CreateAuthorizedScope(
+        Guid tenantId,
+        string roleCode,
+        IReadOnlyList<OrganizationScope> scopes)
+    {
+        var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>()
+            .SetMembership(membershipId, roleCode, scopes);
+
+        var permissions = new[]
+        {
+            InpatientPermissions.Read,
+            InpatientPermissions.Admit,
+            InpatientPermissions.BedAssign,
+            InpatientPermissions.BedTransfer
+        };
+        scope.ServiceProvider.GetRequiredService<ITenantRoleAssignmentContext>()
+            .SetAssignments(tenantId, membershipId,
+            [
+                new TenantRoleAssignmentAuthorization(
+                    tenantId,
+                    membershipId,
+                    Guid.NewGuid(),
+                    Guid.NewGuid(),
+                    roleCode,
+                    "Active",
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    null,
+                    scopes,
+                    permissions)
+            ]);
         return scope;
     }
 
