@@ -72,7 +72,7 @@ jobs:
         working-directory: HeapCare.Observability
         run: |
           mkdir -p "$GITHUB_WORKSPACE/.ci-nuget"
-# The PR revision consumes Observability 1.0.3; the base API revision still consumes 1.0.2.
+          # The PR revision consumes Observability 1.0.3; the base API revision still consumes 1.0.2.
           dotnet pack src/HeapCare.Observability/HeapCare.Observability.csproj --configuration Release -p:Version=1.0.2 -p:ManagePackageVersionsCentrally=false -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
           dotnet pack src/HeapCare.Observability.AspNetCore/HeapCare.Observability.AspNetCore.csproj --configuration Release -p:Version=1.0.2 -p:ManagePackageVersionsCentrally=false -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
           # The PR revision consumes 1.0.3. Keep 1.0.2 above for the base API revision.
