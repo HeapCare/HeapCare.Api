@@ -5,6 +5,7 @@ namespace HeapCare.Api.Middleware;
 public sealed class CorrelationIdMiddleware(RequestDelegate next)
 {
     public const string HeaderName = "X-Correlation-ID";
+    public const string ContextItemKey = "HeapCare.CorrelationId";
     private const int MaximumLength = 64;
 
     public async Task InvokeAsync(HttpContext context)
@@ -16,7 +17,7 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
             value = Guid.NewGuid().ToString("N");
 
         var correlationId = value!;
-        context.TraceIdentifier = correlationId;
+        context.Items[ContextItemKey] = correlationId;
         context.Response.Headers[HeaderName] = correlationId;
 
         using (LogContext.PushProperty("CorrelationId", correlationId))
