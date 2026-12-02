@@ -503,6 +503,141 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
             new[] { data.Locations[1].BedId, data.Locations[2].BedId });
     }
 
+    [Fact]
+    public async Task InpatientOperations_CannotBorrowDepartmentScopeFromAnotherRoleAssignment()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        var data = await SeedAsync(tenantId, departmentCount: 2, bedsPerDepartment: 1, admissionCount: 2);
+        var actor = new InpatientActor("https://identity.heapcare.test/", "ipd-split-assignment-user");
+
+        // Place the first admission in Department 1 using a legitimate hospital-wide assignment.
+        using (var hospitalScope = CreateScope(tenantId, data, hospitalWide: true))
+        {
+            var hospitalScopedService = hospitalScope.ServiceProvider.GetRequiredService<IInpatientService>();
+            var assigned = await hospitalScopedService.AssignBedAsync(
+                data.HospitalId,
+                data.AdmissionIds[0],
+                data.Locations[1],
+                actor,
+                CancellationToken.None);
+            Assert.True(assigned.IsSuccess, assigned.Error);
+        }
+
+        // The legacy membership scope contains both departments. Only the first
+        // role assignment grants IPD permissions, and it is scoped to Department 0.
+        // The second assignment grants an unrelated facilities permission in Department 1.
+        using var splitScope = factory.Services.CreateScope();
+        splitScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        var legacyScopes = new[]
+        {
+            new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0]),
+            new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[1])
+        };
+        splitScope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>()
+            .SetMembership(membershipId, TenantRoles.HospitalAdmin, legacyScopes);
+        splitScope.ServiceProvider.GetRequiredService<ITenantRoleAssignmentContext>()
+            .SetAssignments(tenantId, membershipId,
+            [
+                new TenantRoleAssignmentAuthorization(
+                    tenantId, membershipId, Guid.NewGuid(), Guid.NewGuid(),
+                    "IpdDepartmentOperator", "Active", DateTimeOffset.UtcNow.AddMinutes(-1), null,
+                    [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0])],
+                    [InpatientPermissions.Read, InpatientPermissions.BedAssign, InpatientPermissions.BedTransfer]),
+                new TenantRoleAssignmentAuthorization(
+                    tenantId, membershipId, Guid.NewGuid(), Guid.NewGuid(),
+                    "FacilitiesDepartmentViewer", "Active", DateTimeOffset.UtcNow.AddMinutes(-1), null,
+                    [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[1])],
+                    [TenantPermissions.FacilityRead])
+            ]);
+
+        var service = splitScope.ServiceProvider.GetRequiredService<IInpatientService>();
+
+        // Mark the second admission cancelled with no active placement. A
+        // department-scoped caller must not learn that lifecycle state from a
+        // bed-assignment attempt in their own department.
+        using (var stateScope = factory.Services.CreateScope())
+        {
+            stateScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var stateDb = stateScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var cancelledAdmission = await stateDb.InpatientAdmissions
+                .SingleAsync(item => item.Id == data.AdmissionIds[1]);
+            cancelledAdmission.Status = InpatientAdmissionStatuses.Cancelled;
+            cancelledAdmission.CancelledAtUtc = DateTimeOffset.UtcNow;
+            await stateDb.SaveChangesAsync();
+        }
+
+        var list = await service.ListAsync(
+            data.HospitalId,
+            new InpatientAdmissionPageRequest(1, 25),
+            CancellationToken.None);
+        Assert.True(list.IsSuccess, list.Error);
+        Assert.Equal(0, list.Value!.TotalCount);
+        Assert.Empty(list.Value.Items);
+
+        var crossDepartmentRead = await service.GetAsync(
+            data.HospitalId, data.AdmissionIds[0], CancellationToken.None);
+        Assert.Equal(404, crossDepartmentRead.StatusCode);
+
+        // A placement in an unauthorized department must not be disclosed as a
+        // 409 conflict when the caller attempts to assign the same admission elsewhere.
+        var hiddenPlacementAssign = await service.AssignBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[0],
+            data.Locations[0],
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, hiddenPlacementAssign.StatusCode);
+
+        var cancelledAdmissionAssign = await service.AssignBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[1],
+            data.Locations[0],
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, cancelledAdmissionAssign.StatusCode);
+
+        var crossDepartmentAssign = await service.AssignBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[1],
+            data.Locations[1],
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, crossDepartmentAssign.StatusCode);
+
+        var crossDepartmentTransfer = await service.TransferBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[0],
+            new InpatientBedTransferInput(data.Locations[0], "Unauthorized cross-department move"),
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, crossDepartmentTransfer.StatusCode);
+
+        // A department-scoped operator must not learn that an admission exists
+        // but has no current placement by receiving a state-specific 409.
+        var unplacedTransfer = await service.TransferBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[1],
+            new InpatientBedTransferInput(data.Locations[0], "Unplaced admission should remain hidden"),
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, unplacedTransfer.StatusCode);
+
+        using var verifyScope = factory.Services.CreateScope();
+        verifyScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = verifyScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var activePlacements = await db.InpatientBedPlacements
+            .AsNoTracking()
+            .Where(item => item.EndedAtUtc == null)
+            .ToListAsync();
+        var activePlacement = Assert.Single(activePlacements);
+        Assert.Equal(data.AdmissionIds[0], activePlacement.AdmissionId);
+        Assert.Equal(data.DepartmentIds[1], activePlacement.DepartmentId);
+        Assert.Equal(0, await db.InpatientBedPlacements.CountAsync(
+            item => item.AdmissionId == data.AdmissionIds[1]));
+    }
+
     private async Task<InpatientOperationResult<InpatientAdmissionDto>> TryTransferAsync(
         Guid tenantId,
         TestData data,
@@ -534,41 +669,60 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
 
     private IServiceScope CreateScope(Guid tenantId, TestData data, bool hospitalWide)
     {
-        var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var organizationScope = scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>();
-        organizationScope.SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            hospitalWide
-                ? [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]
-                : [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0])]);
-        return scope;
+        var scopes = hospitalWide
+            ? new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId) }
+            : new[] { new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentIds[0]) };
+        return CreateAuthorizedScope(tenantId, hospitalWide ? TenantRoles.HospitalAdmin : TenantRoles.ClinicalUser, scopes);
     }
 
-    private IServiceScope CreateHospitalScope(Guid tenantId, Guid hospitalId)
-    {
-        var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
+    private IServiceScope CreateHospitalScope(Guid tenantId, Guid hospitalId) =>
+        CreateAuthorizedScope(
+            tenantId,
             TenantRoles.HospitalAdmin,
             [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)]);
-        return scope;
-    }
 
-    private IServiceScope CreateDepartmentScope(Guid tenantId, TestData data, int departmentIndex)
-    {
-        var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var organizationScope = scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>();
-        organizationScope.SetMembership(
-            Guid.NewGuid(),
+    private IServiceScope CreateDepartmentScope(Guid tenantId, TestData data, int departmentIndex) =>
+        CreateAuthorizedScope(
+            tenantId,
             TenantRoles.ClinicalUser,
             [new OrganizationScope(
                 OrganizationScopeTypes.Department,
                 data.HospitalId,
                 data.DepartmentIds[departmentIndex])]);
+
+    private IServiceScope CreateAuthorizedScope(
+        Guid tenantId,
+        string roleCode,
+        IReadOnlyList<OrganizationScope> scopes)
+    {
+        var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>()
+            .SetMembership(membershipId, roleCode, scopes);
+
+        var permissions = new[]
+        {
+            InpatientPermissions.Read,
+            InpatientPermissions.Admit,
+            InpatientPermissions.BedAssign,
+            InpatientPermissions.BedTransfer
+        };
+        scope.ServiceProvider.GetRequiredService<ITenantRoleAssignmentContext>()
+            .SetAssignments(tenantId, membershipId,
+            [
+                new TenantRoleAssignmentAuthorization(
+                    tenantId,
+                    membershipId,
+                    Guid.NewGuid(),
+                    Guid.NewGuid(),
+                    roleCode,
+                    "Active",
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    null,
+                    scopes,
+                    permissions)
+            ]);
         return scope;
     }
 
