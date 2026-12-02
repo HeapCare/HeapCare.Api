@@ -214,10 +214,14 @@ public sealed class InpatientAdmissionServiceTests(FacilityApiFactory factory)
             Status = TenantStatuses.Active
         });
         await db.SaveChangesAsync();
+        var foreignMembershipId = Guid.NewGuid();
+        IReadOnlyList<OrganizationScope> foreignScopes =
+            [new OrganizationScope(OrganizationScopeTypes.Tenant)];
         foreignScope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            [new OrganizationScope(OrganizationScopeTypes.Tenant)]);
+            foreignMembershipId, TenantRoles.HospitalAdmin, foreignScopes);
+        InpatientTestRoleAssignmentSetup.Set(
+            foreignScope.ServiceProvider, foreignTenantId, foreignMembershipId,
+            TenantRoles.HospitalAdmin, foreignScopes);
 
         var foreignService = foreignScope.ServiceProvider.GetRequiredService<IInpatientService>();
         var result = await foreignService.GetAsync(
@@ -243,10 +247,13 @@ public sealed class InpatientAdmissionServiceTests(FacilityApiFactory factory)
     {
         var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        IReadOnlyList<OrganizationScope> scopes =
+            [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)];
         scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)]);
+            membershipId, TenantRoles.HospitalAdmin, scopes);
+        InpatientTestRoleAssignmentSetup.Set(
+            scope.ServiceProvider, tenantId, membershipId, TenantRoles.HospitalAdmin, scopes);
         return scope;
     }
 
@@ -254,10 +261,13 @@ public sealed class InpatientAdmissionServiceTests(FacilityApiFactory factory)
     {
         var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var membershipId = Guid.NewGuid();
+        IReadOnlyList<OrganizationScope> scopes =
+            [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)];
         scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.ClinicalUser,
-            [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)]);
+            membershipId, TenantRoles.ClinicalUser, scopes);
+        InpatientTestRoleAssignmentSetup.Set(
+            scope.ServiceProvider, tenantId, membershipId, TenantRoles.ClinicalUser, scopes);
         return scope;
     }
 
