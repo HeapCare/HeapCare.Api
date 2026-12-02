@@ -257,8 +257,28 @@ public sealed class InpatientService(
             cancellationToken);
         if (admission is null)
             return NotFound();
+
+        var currentPlacement = await db.InpatientBedPlacements.AsNoTracking()
+            .SingleOrDefaultAsync(
+                item => item.AdmissionId == admissionId &&
+                        item.HospitalId == hospitalId &&
+                        item.EndedAtUtc == null,
+                cancellationToken);
+
+        // A department-scoped caller must be authorized for an existing
+        // placement before the service discloses the admission's lifecycle state.
+        if (!HasHospitalWideScope(bedAssignScopes, hospitalId) &&
+            ((currentPlacement is null &&
+              admission.Status != InpatientAdmissionStatuses.Active) ||
+             (currentPlacement is not null &&
+              !HasDepartmentScope(bedAssignScopes, hospitalId, currentPlacement.DepartmentId))))
+            return NotFound();
+
         if (admission.Status != InpatientAdmissionStatuses.Active)
             return Conflict("A bed can only be assigned to an active inpatient admission.");
+
+        if (currentPlacement is not null)
+            return Conflict("The admission already has an active bed placement. Use the transfer operation.");
 
         var destination = await ResolveBedAsync(hospitalId, location, cancellationToken);
         if (destination is null)
@@ -267,22 +287,6 @@ public sealed class InpatientService(
             return NotFound();
         if (!destination.IsActive)
             return Conflict("The selected bed is inactive.");
-
-        var currentPlacement = await db.InpatientBedPlacements.AsNoTracking()
-            .SingleOrDefaultAsync(
-                item => item.AdmissionId == admissionId &&
-                        item.HospitalId == hospitalId &&
-                        item.EndedAtUtc == null,
-                cancellationToken);
-        if (currentPlacement is not null)
-        {
-            // Do not disclose that an admission is already placed in another
-            // department unless the same bed-assignment/read permission covers it.
-            if (!HasDepartmentScope(bedAssignScopes, hospitalId, currentPlacement.DepartmentId))
-                return NotFound();
-
-            return Conflict("The admission already has an active bed placement. Use the transfer operation.");
-        }
 
         db.InpatientBedPlacements.Add(new InpatientBedPlacement
         {
