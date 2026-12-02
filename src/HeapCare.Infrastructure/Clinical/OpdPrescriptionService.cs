@@ -333,30 +333,28 @@ public sealed class OpdPrescriptionService(
             .ToListAsync(cancellationToken);
 
         var prescriptionIds = prescriptions.Select(prescription => prescription.Id).ToArray();
-        var lines = prescriptionIds.Length == 0
-            ? []
-            : await db.OpdPrescriptionItems.AsNoTracking()
-                .Where(item => prescriptionIds.Contains(item.PrescriptionId) && !item.IsVoided)
-                .OrderBy(item => item.PrescriptionId)
-                .ThenBy(item => item.SortOrder)
-                .Select(item => new
-                {
-                    item.PrescriptionId,
-                    Item = new OpdPrescriptionHistoryLineDto(
-                        item.Id,
-                        item.MedicationDisplayName,
-                        item.GenericName,
-                        item.BrandName,
-                        item.DosageForm,
-                        item.Strength,
-                        item.Dose,
-                        item.Route,
-                        item.Frequency,
-                        item.DurationDays,
-                        item.Quantity,
-                        item.Instructions)
-                })
-                .ToListAsync(cancellationToken);
+        var lines = await db.OpdPrescriptionItems.AsNoTracking()
+            .Where(item => prescriptionIds.Contains(item.PrescriptionId) && !item.IsVoided)
+            .OrderBy(item => item.PrescriptionId)
+            .ThenBy(item => item.SortOrder)
+            .Select(item => new
+            {
+                item.PrescriptionId,
+                Item = new OpdPrescriptionHistoryLineDto(
+                    item.Id,
+                    item.MedicationDisplayName,
+                    item.GenericName,
+                    item.BrandName,
+                    item.DosageForm,
+                    item.Strength,
+                    item.Dose,
+                    item.Route,
+                    item.Frequency,
+                    item.DurationDays,
+                    item.Quantity,
+                    item.Instructions)
+            })
+            .ToListAsync(cancellationToken);
 
         var linesByPrescription = lines
             .GroupBy(line => line.PrescriptionId)
