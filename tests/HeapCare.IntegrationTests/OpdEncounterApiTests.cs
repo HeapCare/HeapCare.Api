@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using HeapCare.Api.Middleware;
@@ -288,8 +289,11 @@ public sealed class OpdEncounterApiTests
 
         var historyNoteResponse = await clinician.GetAsync(historicalRoute);
         Assert.Equal(HttpStatusCode.OK, historyNoteResponse.StatusCode);
-        var historyNote = await historyNoteResponse.Content.ReadFromJsonAsync<OpdEncounterHistoryNoteDto>();
+        var payload = await historyNoteResponse.Content.ReadAsStringAsync();
+        var historyNote = JsonSerializer.Deserialize<OpdEncounterHistoryNoteDto>(
+            payload, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         Assert.NotNull(historyNote);
+        Assert.Contains("Synthetic historical headache", payload);
         Assert.Equal(encounter.Id, historyNote!.Id);
         Assert.Equal(hospitalId, historyNote.HospitalId);
         Assert.Equal(departmentId, historyNote.DepartmentId);
@@ -299,7 +303,6 @@ public sealed class OpdEncounterApiTests
         Assert.Single(historyNote.Amendments);
         Assert.Equal("Synthetic append-only amendment", historyNote.Amendments[0].Content);
 
-        var payload = await historyNoteResponse.Content.ReadAsStringAsync();
         Assert.DoesNotContain("\"patientId\"", payload);
         Assert.DoesNotContain("\"queueEntryId\"", payload);
         Assert.DoesNotContain("\"createdBySubject\"", payload);
