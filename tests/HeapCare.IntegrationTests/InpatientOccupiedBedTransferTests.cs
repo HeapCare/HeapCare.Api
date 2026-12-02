@@ -20,10 +20,13 @@ public sealed class InpatientOccupiedBedTransferTests(FacilityApiFactory factory
         using (var scope = factory.Services.CreateScope())
         {
             scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var membershipId = Guid.NewGuid();
+            IReadOnlyList<OrganizationScope> scopes =
+                [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)];
             scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-                Guid.NewGuid(),
-                TenantRoles.HospitalAdmin,
-                [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]);
+                membershipId, TenantRoles.HospitalAdmin, scopes);
+            InpatientTestRoleAssignmentSetup.Set(
+                scope.ServiceProvider, tenantId, membershipId, TenantRoles.HospitalAdmin, scopes);
 
             var service = scope.ServiceProvider.GetRequiredService<IInpatientService>();
             var actor = new InpatientActor(
