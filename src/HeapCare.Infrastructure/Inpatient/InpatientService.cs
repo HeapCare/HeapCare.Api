@@ -253,14 +253,8 @@ public sealed class InpatientService(
             return InpatientOperationResult<InpatientAdmissionDto>.Failure(
                 "A valid hospital, admission and bed location are required.", 400);
 
-        var admission = await db.InpatientAdmissions.FirstOrDefaultAsync(
-            item => item.Id == admissionId && item.HospitalId == hospitalId,
-            cancellationToken);
-        if (admission is null)
-            return NotFound();
-        if (admission.Status != InpatientAdmissionStatuses.Active)
-            return Conflict("A bed can only be assigned to an active inpatient admission.");
-
+        // Prove access to the destination department before looking up the
+        // admission identifier, so an out-of-scope caller cannot probe admissions.
         var destination = await ResolveBedAsync(hospitalId, location, cancellationToken);
         if (destination is null)
             return NotFound();
@@ -269,6 +263,14 @@ public sealed class InpatientService(
             return NotFound();
         if (!destination.IsActive)
             return Conflict("The selected bed is inactive.");
+
+        var admission = await db.InpatientAdmissions.FirstOrDefaultAsync(
+            item => item.Id == admissionId && item.HospitalId == hospitalId,
+            cancellationToken);
+        if (admission is null)
+            return NotFound();
+        if (admission.Status != InpatientAdmissionStatuses.Active)
+            return Conflict("A bed can only be assigned to an active inpatient admission.");
 
         var hasCurrentPlacement = await db.InpatientBedPlacements.AnyAsync(
             item => item.AdmissionId == admissionId && item.HospitalId == hospitalId &&
@@ -321,6 +323,49 @@ public sealed class InpatientService(
             return InpatientOperationResult<InpatientAdmissionDto>.Failure(
                 "A valid destination bed and transfer reason (1–250 characters) are required.", 400);
 
+        if (!roleAssignments.CanAccessHospital(InpatientPermissions.BedTransfer, hospitalId))
+            return NotFound();
+
+        var hasHospitalWideTransferScope =
+            HasHospitalWideScope(InpatientPermissions.BedTransfer, hospitalId);
+        IQueryable<InpatientBedPlacement> currentPlacementQuery = db.InpatientBedPlacements
+            .Where(item => item.AdmissionId == admissionId &&
+                           item.HospitalId == hospitalId &&
+                           item.EndedAtUtc == null);
+
+        if (!hasHospitalWideTransferScope)
+        {
+            var authorizedDepartmentIds = roleAssignments
+                .GetAuthorizedScopes(InpatientPermissions.BedTransfer)
+                .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department &&
+                                scope.HospitalId == hospitalId &&
+                                scope.DepartmentId.HasValue)
+                .Select(scope => scope.DepartmentId!.Value)
+                .Distinct()
+                .ToArray();
+            if (authorizedDepartmentIds.Length == 0)
+                return NotFound();
+
+            currentPlacementQuery = currentPlacementQuery.Where(
+                item => authorizedDepartmentIds.Contains(item.DepartmentId));
+        }
+
+        var current = await currentPlacementQuery.FirstOrDefaultAsync(cancellationToken);
+        if (current is null)
+        {
+            // Department-only users cannot discover unplaced admissions or
+            // admissions currently placed outside their authorized departments.
+            if (!hasHospitalWideTransferScope)
+                return NotFound();
+
+            var admissionExists = await db.InpatientAdmissions.AsNoTracking().AnyAsync(
+                item => item.Id == admissionId && item.HospitalId == hospitalId,
+                cancellationToken);
+            return admissionExists
+                ? Conflict("The admission has no active bed placement to transfer.")
+                : NotFound();
+        }
+
         var admission = await db.InpatientAdmissions.FirstOrDefaultAsync(
             item => item.Id == admissionId && item.HospitalId == hospitalId,
             cancellationToken);
@@ -328,13 +373,6 @@ public sealed class InpatientService(
             return NotFound();
         if (admission.Status != InpatientAdmissionStatuses.Active)
             return Conflict("Only an active inpatient admission can be transferred.");
-
-        var current = await db.InpatientBedPlacements.FirstOrDefaultAsync(
-            item => item.AdmissionId == admissionId && item.HospitalId == hospitalId &&
-                    item.EndedAtUtc == null,
-            cancellationToken);
-        if (current is null)
-            return Conflict("The admission has no active bed placement to transfer.");
 
         if (!roleAssignments.CanManageDepartment(
                 InpatientPermissions.BedTransfer, hospitalId, current.DepartmentId))
