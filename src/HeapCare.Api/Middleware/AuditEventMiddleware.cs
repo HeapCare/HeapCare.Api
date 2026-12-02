@@ -196,7 +196,7 @@ public sealed class AuditEventMiddleware(RequestDelegate next)
             RouteTemplate = Truncate(routeTemplate, 500),
             Outcome = outcome,
             StatusCode = statusCode,
-            CorrelationId = Truncate(context.TraceIdentifier, 64),
+            CorrelationId = Truncate(RequestDiagnosticContext.GetCorrelationId(context), 64),
             OccurredAtUtc = DateTimeOffset.UtcNow
         };
     }
@@ -291,7 +291,7 @@ public sealed class AuditEventMiddleware(RequestDelegate next)
     private static async Task WriteAuditUnavailableProblemAsync(HttpContext context)
     {
         context.Response.Clear();
-        context.Response.Headers[CorrelationIdMiddleware.HeaderName] = context.TraceIdentifier;
+        context.Response.Headers[CorrelationIdMiddleware.HeaderName] = RequestDiagnosticContext.GetCorrelationId(context);
 
         var extensions = RequestDiagnosticContext.Create(context);
         extensions["code"] = "audit_unavailable";
