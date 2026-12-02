@@ -566,6 +566,16 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
             data.HospitalId, data.AdmissionIds[0], CancellationToken.None);
         Assert.Equal(404, crossDepartmentRead.StatusCode);
 
+        // A placement in an unauthorized department must not be disclosed as a
+        // 409 conflict when the caller attempts to assign the same admission elsewhere.
+        var hiddenPlacementAssign = await service.AssignBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[0],
+            data.Locations[0],
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, hiddenPlacementAssign.StatusCode);
+
         var crossDepartmentAssign = await service.AssignBedAsync(
             data.HospitalId,
             data.AdmissionIds[1],
