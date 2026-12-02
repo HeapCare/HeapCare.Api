@@ -555,20 +555,16 @@ public sealed partial class TenantMembershipAdministrationService(
         if (permissionCodes.Count == 0 || targetScopes.Count == 0)
             return false;
 
-        // Prescription/catalogue permissions are assignable only through
-        // governed custom roles. A tenant-wide HospitalAdmin may create and
-        // assign these roles without already holding clinical or pharmacy
-        // permissions. Target scope is still bounded by membership.manage,
-        // and ordinary permissions mixed into the role must remain on the
-        // same HospitalAdmin assignment.
-        if (permissionCodes.Any(permission =>
-                IsHospitalAdminDelegablePrescriptionPermission(permission) ||
-                IsHospitalAdminDelegableIpdPermission(permission)))
+        // Prescription, IPD and clinician-governance permissions are assignable
+        // through governed custom roles only. A tenant-wide HospitalAdmin may
+        // create and assign these roles without already holding the delegated
+        // clinical capabilities. Target scope remains bounded by membership.manage,
+        // and ordinary permissions mixed into the role must remain on the same
+        // active HospitalAdmin assignment.
+        if (permissionCodes.Any(IsHospitalAdminDelegablePermission))
         {
             var ordinaryPermissions = permissionCodes
-                .Where(permission =>
-                    !IsHospitalAdminDelegablePrescriptionPermission(permission) &&
-                    !IsHospitalAdminDelegableIpdPermission(permission))
+                .Where(permission => !IsHospitalAdminDelegablePermission(permission))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
             var hasHospitalAdminDelegationAuthority = roleAssignmentContext.Assignments.Any(assignment =>
@@ -597,6 +593,11 @@ public sealed partial class TenantMembershipAdministrationService(
             roleAssignmentContext.GetAuthorizedScopes(requiredPermissions));
     }
 
+    private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
+        IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
+        IsHospitalAdminDelegableIpdPermission(permissionCode) ||
+        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
+
     private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
         permissionCode is
             PrescriptionPermissions.CatalogueRead or
@@ -608,6 +609,16 @@ public sealed partial class TenantMembershipAdministrationService(
 
     private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
         permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
+
+    private static bool IsHospitalAdminDelegableClinicianGovernancePermission(string permissionCode) =>
+        permissionCode is
+            ClinicianIdentityPermissions.Read or
+            ClinicianIdentityPermissions.LinkRequest or
+            ClinicianIdentityPermissions.LinkApprove or
+            ClinicianIdentityPermissions.CredentialRead or
+            ClinicianIdentityPermissions.CredentialManage or
+            ClinicianIdentityPermissions.PrivilegeRead or
+            ClinicianIdentityPermissions.PrivilegeManage;
 
     private static bool CanScopesBeManagedBy(
         IReadOnlyList<OrganizationScope> targetScopes,
@@ -1007,7 +1018,10 @@ public sealed partial class TenantMembershipAdministrationService(
             membership.IsActive,
             membership.CreatedAtUtc,
             membership.UpdatedAtUtc,
-            scopes);
+            scopes)
+        {
+            UserIdentityId = membership.UserIdentityId
+        };
 
     private static TenantMembershipResult<T> Failure<T>(string error, int statusCode) =>
         TenantMembershipResult<T>.Failure(error, statusCode);
