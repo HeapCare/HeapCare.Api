@@ -293,17 +293,16 @@ public sealed class AuditEventMiddleware(RequestDelegate next)
         context.Response.Clear();
         context.Response.Headers[CorrelationIdMiddleware.HeaderName] = context.TraceIdentifier;
 
+        var extensions = RequestDiagnosticContext.Create(context);
+        extensions["code"] = "audit_unavailable";
+
         await Results.Problem(
             type: "about:blank",
             title: "Service Unavailable",
             detail: "The operation could not be completed because its audit record could not be stored.",
             statusCode: StatusCodes.Status503ServiceUnavailable,
             instance: context.Request.Path,
-            extensions: new Dictionary<string, object?>
-            {
-                ["code"] = "audit_unavailable",
-                ["traceId"] = context.TraceIdentifier
-            }).ExecuteAsync(context);
+            extensions: extensions).ExecuteAsync(context);
     }
 
     private static async Task CopyBufferedResponseAsync(Stream buffer, Stream destination)
