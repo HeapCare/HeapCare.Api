@@ -300,6 +300,7 @@ public sealed class OpdPrescriptionService(
                     encounter.Id == prescription.EncounterId &&
                     encounter.HospitalId == hospitalId &&
                     encounter.PatientId == patientId &&
+                    encounter.DepartmentId == prescription.DepartmentId &&
                     (encounter.Status == OpdEncounterStatuses.Signed ||
                      encounter.Status == OpdEncounterStatuses.Closed)));
 
