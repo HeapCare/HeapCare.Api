@@ -131,10 +131,26 @@ public sealed class InpatientAdmissionAuditTransactionTests(FacilityApiFactory f
     {
         var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(data.TenantId);
-        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]);
+        var membershipId = Guid.NewGuid();
+        var roleCode = TenantRoles.HospitalAdmin;
+        var scopes = new[] { new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId) };
+        scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>()
+            .SetMembership(membershipId, roleCode, scopes);
+        scope.ServiceProvider.GetRequiredService<ITenantRoleAssignmentContext>()
+            .SetAssignments(data.TenantId, membershipId,
+            [
+                new TenantRoleAssignmentAuthorization(
+                    data.TenantId,
+                    membershipId,
+                    Guid.NewGuid(),
+                    Guid.NewGuid(),
+                    roleCode,
+                    "Active",
+                    DateTimeOffset.UtcNow.AddMinutes(-1),
+                    null,
+                    scopes,
+                    [InpatientPermissions.Read, InpatientPermissions.Admit])
+            ]);
         return scope;
     }
 
