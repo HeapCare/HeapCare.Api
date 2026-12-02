@@ -592,6 +592,16 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
             CancellationToken.None);
         Assert.Equal(404, crossDepartmentTransfer.StatusCode);
 
+        // A department-scoped operator must not learn that an admission exists
+        // but has no current placement by receiving a state-specific 409.
+        var unplacedTransfer = await service.TransferBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[1],
+            new InpatientBedTransferInput(data.Locations[0], "Unplaced admission should remain hidden"),
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, unplacedTransfer.StatusCode);
+
         using var verifyScope = factory.Services.CreateScope();
         verifyScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
         var db = verifyScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
