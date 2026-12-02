@@ -268,12 +268,21 @@ public sealed class InpatientService(
         if (!destination.IsActive)
             return Conflict("The selected bed is inactive.");
 
-        var hasCurrentPlacement = await db.InpatientBedPlacements.AnyAsync(
-            item => item.AdmissionId == admissionId && item.HospitalId == hospitalId &&
-                    item.EndedAtUtc == null,
-            cancellationToken);
-        if (hasCurrentPlacement)
+        var currentPlacement = await db.InpatientBedPlacements.AsNoTracking()
+            .SingleOrDefaultAsync(
+                item => item.AdmissionId == admissionId &&
+                        item.HospitalId == hospitalId &&
+                        item.EndedAtUtc == null,
+                cancellationToken);
+        if (currentPlacement is not null)
+        {
+            // Do not disclose that an admission is already placed in another
+            // department unless the same bed-assignment/read permission covers it.
+            if (!HasDepartmentScope(bedAssignScopes, hospitalId, currentPlacement.DepartmentId))
+                return NotFound();
+
             return Conflict("The admission already has an active bed placement. Use the transfer operation.");
+        }
 
         db.InpatientBedPlacements.Add(new InpatientBedPlacement
         {
