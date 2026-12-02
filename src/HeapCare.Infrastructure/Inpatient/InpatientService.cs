@@ -8,7 +8,7 @@ namespace HeapCare.Infrastructure.Inpatient;
 
 public sealed class InpatientService(
     HeapCareDbContext db,
-    IOrganizationScopeContext organizationScope) : IInpatientService
+    ITenantRoleAssignmentContext roleAssignments) : IInpatientService
 {
     public async Task<InpatientOperationResult<InpatientAdmissionPage>> ListAsync(
         Guid hospitalId,
@@ -35,9 +35,12 @@ public sealed class InpatientService(
                     "Admission status must be Active, Cancelled or Discharged.", 400);
         }
 
-        var hasHospitalWideScope = organizationScope.IsTenantWide ||
-                                   organizationScope.HospitalIds.Contains(hospitalId);
-        var visibleDepartmentIds = organizationScope.Scopes
+        // The permission and every scope used to filter this list must come
+        // from the same active role assignment. Never use the aggregate legacy
+        // membership scope for IPD patient discovery.
+        var readScopes = roleAssignments.GetAuthorizedScopes(InpatientPermissions.Read);
+        var hasHospitalWideScope = HasHospitalWideScope(readScopes, hospitalId);
+        var visibleDepartmentIds = readScopes
             .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department &&
                             scope.HospitalId == hospitalId &&
                             scope.DepartmentId.HasValue)
@@ -123,11 +126,13 @@ public sealed class InpatientService(
             return InpatientOperationResult<InpatientAdmissionDto>.Failure(
                 "A valid hospital and patient identifier are required.", 400);
 
-        // Admission is a hospital-level operation. A department-only membership
-        // cannot create an inpatient episode or infer access to all hospital patients.
-        var hasHospitalWideScope = organizationScope.IsTenantWide ||
-                                   organizationScope.HospitalIds.Contains(hospitalId);
-        if (!hasHospitalWideScope)
+        // Admission creation is hospital-level and its response discloses the
+        // created episode. Require both admit and read on one assignment with
+        // tenant/hospital scope; a department grant is insufficient.
+        var admissionScopes = roleAssignments.GetAuthorizedScopes(
+            InpatientPermissions.Admit,
+            InpatientPermissions.Read);
+        if (!HasHospitalWideScope(admissionScopes, hospitalId))
             return InpatientOperationResult<InpatientAdmissionDto>.Failure(
                 "Hospital not found.", 404);
 
@@ -194,6 +199,10 @@ public sealed class InpatientService(
             return InpatientOperationResult<InpatientAdmissionDto>.Failure(
                 "A valid hospital and admission identifier are required.", 400);
 
+        var readScopes = roleAssignments.GetAuthorizedScopes(InpatientPermissions.Read);
+        if (!roleAssignments.CanAccessHospital(InpatientPermissions.Read, hospitalId))
+            return NotFound();
+
         var admission = await db.InpatientAdmissions.AsNoTracking()
             .FirstOrDefaultAsync(
                 item => item.Id == admissionId && item.HospitalId == hospitalId,
@@ -208,22 +217,20 @@ public sealed class InpatientService(
             .ToListAsync(cancellationToken);
 
         var current = placements.SingleOrDefault(item => item.EndedAtUtc is null);
-        var hasHospitalWideScope = organizationScope.IsTenantWide ||
-                                   organizationScope.HospitalIds.Contains(hospitalId);
+        var hasHospitalWideScope = HasHospitalWideScope(readScopes, hospitalId);
         if (!hasHospitalWideScope)
         {
-            // A Department grant permits the caller to select its parent hospital
-            // context, but it does not grant hospital-wide patient visibility.
-            // A department-scoped member may see an admission only when its current
-            // placement is in that department. An unplaced admission is intentionally
-            // not visible through a department-only grant.
+            // Department-only read access reveals an admission only while its
+            // current placement is in a department granted by an assignment that
+            // also grants inpatient.read. Unplaced admissions remain hidden.
             if (current is null ||
-                !organizationScope.CanAccessDepartment(hospitalId, current.DepartmentId))
+                !HasDepartmentScope(readScopes, hospitalId, current.DepartmentId))
                 return NotFound();
 
-            // Never disclose movements in departments outside the caller's scope.
+            // Never disclose placement movements in departments outside the
+            // caller's inpatient.read assignment scopes.
             placements = placements
-                .Where(item => organizationScope.CanAccessDepartment(hospitalId, item.DepartmentId))
+                .Where(item => HasDepartmentScope(readScopes, hospitalId, item.DepartmentId))
                 .ToList();
         }
 
@@ -256,7 +263,12 @@ public sealed class InpatientService(
         var destination = await ResolveBedAsync(hospitalId, location, cancellationToken);
         if (destination is null)
             return NotFound();
-        if (!organizationScope.CanManageDepartment(hospitalId, destination.DepartmentId))
+        // Assignment and the admission details returned by this operation
+        // must both be authorized by the same assignment for the destination.
+        if (!HasAssignmentScopeForDepartments(
+                [InpatientPermissions.Read, InpatientPermissions.BedAssign],
+                hospitalId,
+                destination.DepartmentId))
             return NotFound();
         if (!destination.IsActive)
             return Conflict("The selected bed is inactive.");
@@ -326,13 +338,19 @@ public sealed class InpatientService(
         if (current is null)
             return Conflict("The admission has no active bed placement to transfer.");
 
-        if (!organizationScope.CanManageDepartment(hospitalId, current.DepartmentId))
-            return NotFound();
-
         var destination = await ResolveBedAsync(hospitalId, input.Destination, cancellationToken);
         if (destination is null)
             return NotFound();
-        if (!organizationScope.CanManageDepartment(hospitalId, destination.DepartmentId))
+
+        // A transfer is one protected operation across both the source and
+        // destination departments. One assignment must grant both read and
+        // transfer, and cover both departments; two separate grants cannot be
+        // combined to move a patient between them.
+        if (!HasAssignmentScopeForDepartments(
+                [InpatientPermissions.Read, InpatientPermissions.BedTransfer],
+                hospitalId,
+                current.DepartmentId,
+                destination.DepartmentId))
             return NotFound();
         if (!destination.IsActive)
             return Conflict("The selected destination bed is inactive.");
@@ -437,6 +455,44 @@ public sealed class InpatientService(
             placement.StartedAtUtc,
             placement.EndedAtUtc,
             placement.EndReason);
+
+    private bool HasAssignmentScopeForDepartments(
+        IReadOnlyList<string> requiredPermissions,
+        Guid hospitalId,
+        params Guid[] departmentIds)
+    {
+        if (hospitalId == Guid.Empty ||
+            departmentIds.Length == 0 ||
+            departmentIds.Any(id => id == Guid.Empty) ||
+            requiredPermissions.Count == 0)
+            return false;
+
+        return roleAssignments.Assignments.Any(assignment =>
+            requiredPermissions.All(permission =>
+                assignment.Permissions.Contains(permission, StringComparer.Ordinal)) &&
+            departmentIds.All(departmentId =>
+                HasDepartmentScope(assignment.Scopes, hospitalId, departmentId)));
+    }
+
+    private static bool HasHospitalWideScope(
+        IReadOnlyList<OrganizationScope> scopes,
+        Guid hospitalId) =>
+        scopes.Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+             scope.HospitalId == hospitalId));
+
+    private static bool HasDepartmentScope(
+        IReadOnlyList<OrganizationScope> scopes,
+        Guid hospitalId,
+        Guid departmentId) =>
+        scopes.Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+             scope.HospitalId == hospitalId) ||
+            (scope.ScopeType == OrganizationScopeTypes.Department &&
+             scope.HospitalId == hospitalId &&
+             scope.DepartmentId == departmentId));
 
     private static bool IsValidActor(InpatientActor? actor) =>
         actor is not null &&
