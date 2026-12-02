@@ -317,10 +317,13 @@ public sealed class InpatientSuccessfulAuditTests(FacilityApiFactory factory)
     {
         var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(data.TenantId);
+        var membershipId = Guid.NewGuid();
+        IReadOnlyList<OrganizationScope> scopes =
+            [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)];
         scope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-            Guid.NewGuid(),
-            TenantRoles.HospitalAdmin,
-            [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]);
+            membershipId, TenantRoles.HospitalAdmin, scopes);
+        InpatientTestRoleAssignmentSetup.Set(
+            scope.ServiceProvider, data.TenantId, membershipId, TenantRoles.HospitalAdmin, scopes);
         return scope;
     }
 
