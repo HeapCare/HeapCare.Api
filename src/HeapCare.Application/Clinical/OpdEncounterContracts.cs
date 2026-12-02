@@ -92,6 +92,31 @@ public sealed record OpdEncounterHistoryPage(
     public int TotalPages => TotalCount == 0 ? 0 : (int)Math.Ceiling((double)TotalCount / PageSize);
 }
 
+/// <summary>
+/// Minimum-data, read-only note payload for an authorized Patient Chart history item.
+/// Patient, queue and clinician identity keys are deliberately excluded.
+/// </summary>
+public sealed record OpdEncounterHistoryNoteAmendmentDto(
+    Guid Id,
+    string Reason,
+    string Content,
+    DateTimeOffset CreatedAtUtc);
+
+public sealed record OpdEncounterHistoryNoteDto(
+    Guid Id,
+    Guid HospitalId,
+    Guid DepartmentId,
+    string Status,
+    string? ChiefComplaint,
+    string? History,
+    string? Examination,
+    string? Assessment,
+    string? Plan,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset? SignedAtUtc,
+    DateTimeOffset? ClosedAtUtc,
+    IReadOnlyList<OpdEncounterHistoryNoteAmendmentDto> Amendments);
+
 public sealed record OpdEncounterResult<T>(T? Value, string? Error, int StatusCode)
 {
     public bool IsSuccess => Error is null;
@@ -109,7 +134,7 @@ public interface IOpdEncounterService
         Guid hospitalId, Guid queueEntryId, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterHistoryPage>> ListPatientHistoryAsync(
         Guid hospitalId, Guid patientId, OpdEncounterHistoryQuery query, CancellationToken cancellationToken);
-    Task<OpdEncounterResult<OpdEncounterDto>> GetPatientHistoryNoteAsync(
+    Task<OpdEncounterResult<OpdEncounterHistoryNoteDto>> GetPatientHistoryNoteAsync(
         Guid hospitalId, Guid patientId, Guid encounterId, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterDto>> UpdateNoteAsync(
         Guid hospitalId, Guid encounterId, OpdEncounterNoteInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
