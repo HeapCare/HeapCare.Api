@@ -225,6 +225,102 @@ public sealed class OpdEncounterService(
             new OpdEncounterHistoryPage(items, page, pageSize, totalCount));
     }
 
+    public async Task<OpdEncounterResult<OpdEncounterHistoryNoteDto>> GetPatientHistoryNoteAsync(
+        Guid hospitalId,
+        Guid patientId,
+        Guid encounterId,
+        CancellationToken cancellationToken)
+    {
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty || encounterId == Guid.Empty)
+            return OpdEncounterResult<OpdEncounterHistoryNoteDto>.Failure("Encounter not found.", 404);
+
+        // The identity and encounter permissions must come from the same active
+        // assignment; the route policies alone are only coarse permission gates.
+        var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(
+            PatientPermissions.IdentityRead,
+            OpdEncounterPermissions.Read);
+
+        var hasHospitalWideAccess = authorizedScopes.Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+             scope.HospitalId == hospitalId));
+
+        var permittedDepartmentIds = authorizedScopes
+            .Where(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Department &&
+                scope.HospitalId == hospitalId &&
+                scope.DepartmentId.HasValue)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
+        if (!hasHospitalWideAccess && permittedDepartmentIds.Length == 0)
+            return OpdEncounterResult<OpdEncounterHistoryNoteDto>.Failure("Encounter not found.", 404);
+
+        var registrationExists = await db.HospitalPatientRegistrations.AsNoTracking().AnyAsync(
+            registration =>
+                registration.HospitalId == hospitalId &&
+                registration.PatientId == patientId,
+            cancellationToken);
+        if (!registrationExists)
+            return OpdEncounterResult<OpdEncounterHistoryNoteDto>.Failure("Encounter not found.", 404);
+
+        var encounter = await db.OpdEncounters.AsNoTracking().FirstOrDefaultAsync(
+            candidate =>
+                candidate.Id == encounterId &&
+                candidate.HospitalId == hospitalId &&
+                candidate.PatientId == patientId &&
+                (candidate.Status == OpdEncounterStatuses.Signed ||
+                 candidate.Status == OpdEncounterStatuses.Closed) &&
+                (hasHospitalWideAccess || permittedDepartmentIds.Contains(candidate.DepartmentId)),
+            cancellationToken);
+        if (encounter is null)
+            return OpdEncounterResult<OpdEncounterHistoryNoteDto>.Failure("Encounter not found.", 404);
+
+        if (!hasHospitalWideAccess)
+        {
+            // Require the exact encounter queue relationship in the authorized
+            // department; a registration or unrelated visit must not disclose
+            // another department's historical note.
+            var hasDepartmentQueueRelationship = await db.QueueEntries.AsNoTracking().AnyAsync(
+                queue =>
+                    queue.Id == encounter.QueueEntryId &&
+                    queue.HospitalId == hospitalId &&
+                    queue.PatientId == patientId &&
+                    queue.DepartmentId == encounter.DepartmentId,
+                cancellationToken);
+            if (!hasDepartmentQueueRelationship)
+                return OpdEncounterResult<OpdEncounterHistoryNoteDto>.Failure("Encounter not found.", 404);
+        }
+
+        var amendments = await db.OpdEncounterAmendments.AsNoTracking()
+            .Where(amendment => amendment.EncounterId == encounterId)
+            .OrderBy(amendment => amendment.CreatedAtUtc).ThenBy(amendment => amendment.Id)
+            .Select(amendment => new OpdEncounterHistoryNoteAmendmentDto(
+                amendment.Id,
+                amendment.Reason,
+                amendment.Content,
+                amendment.CreatedAtUtc))
+            .ToListAsync(cancellationToken);
+
+        var note = new OpdEncounterHistoryNoteDto(
+            encounter.Id,
+            encounter.HospitalId,
+            encounter.DepartmentId,
+            encounter.Status,
+            encounter.ChiefComplaint,
+            encounter.History,
+            encounter.Examination,
+            encounter.Assessment,
+            encounter.Plan,
+            encounter.StartedAtUtc,
+            encounter.SignedAtUtc,
+            encounter.ClosedAtUtc,
+            amendments);
+
+        return OpdEncounterResult<OpdEncounterHistoryNoteDto>.Success(note);
+    }
+
     public async Task<OpdEncounterResult<OpdEncounterDto>> UpdateNoteAsync(
         Guid hospitalId, Guid encounterId, OpdEncounterNoteInput input,
         OpdEncounterActor actor, CancellationToken cancellationToken)

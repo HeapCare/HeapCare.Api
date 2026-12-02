@@ -82,6 +82,27 @@ public static class OpdEncounterEndpoints
             AuthorizationPolicies.EncounterRead,
             AuthorizationPolicies.PatientIdentityRead);
 
+        group.MapGet("/patients/{patientId:guid}/clinical-history/{encounterId:guid}", async (
+            Guid hospitalId,
+            Guid patientId,
+            Guid encounterId,
+            IOpdEncounterService service,
+            CancellationToken ct) =>
+        {
+            var result = await service.GetPatientHistoryNoteAsync(
+                hospitalId, patientId, encounterId, ct);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(
+                    title: "Patient clinical history note not found",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+        })
+        .WithName("GetPatientClinicalHistoryNote")
+        .RequireAuthorization(
+            AuthorizationPolicies.EncounterRead,
+            AuthorizationPolicies.PatientIdentityRead);
+
         group.MapPut("/encounters/{encounterId:guid}/note", async (
             Guid hospitalId,
             Guid encounterId,
