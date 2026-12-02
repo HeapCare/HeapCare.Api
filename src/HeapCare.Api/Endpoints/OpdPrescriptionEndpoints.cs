@@ -147,6 +147,32 @@ public static class OpdPrescriptionEndpoints
         .WithName("CancelOpdPrescription")
         .RequireAuthorization(AuthorizationPolicies.PrescriptionCancel);
 
+        group.MapGet("/opd/patients/{patientId:guid}/prescriptions", async (
+            Guid hospitalId,
+            Guid patientId,
+            IOpdPrescriptionService service,
+            CancellationToken ct,
+            Guid? departmentId = null,
+            int page = 1,
+            int pageSize = 25) =>
+        {
+            var result = await service.ListPatientHistoryAsync(
+                hospitalId,
+                patientId,
+                new OpdPrescriptionHistoryQuery(departmentId, page, pageSize),
+                ct);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(
+                    title: "Patient prescription history not found",
+                    detail: result.Error,
+                    statusCode: result.StatusCode);
+        })
+        .WithName("ListPatientPrescriptionHistory")
+        .RequireAuthorization(
+            AuthorizationPolicies.PrescriptionRead,
+            AuthorizationPolicies.PatientIdentityRead);
+
         return endpoints;
     }
 
