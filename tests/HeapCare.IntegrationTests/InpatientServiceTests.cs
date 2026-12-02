@@ -514,8 +514,8 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
         // Place the first admission in Department 1 using a legitimate hospital-wide assignment.
         using (var hospitalScope = CreateScope(tenantId, data, hospitalWide: true))
         {
-            var service = hospitalScope.ServiceProvider.GetRequiredService<IInpatientService>();
-            var assigned = await service.AssignBedAsync(
+            var hospitalScopedService = hospitalScope.ServiceProvider.GetRequiredService<IInpatientService>();
+            var assigned = await hospitalScopedService.AssignBedAsync(
                 data.HospitalId,
                 data.AdmissionIds[0],
                 data.Locations[1],
