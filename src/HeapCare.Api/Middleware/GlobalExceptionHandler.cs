@@ -25,11 +25,11 @@ public sealed class GlobalExceptionHandler(
                 exception,
                 "Invalid HTTP request. StatusCode: {StatusCode}, CorrelationId: {CorrelationId}",
                 statusCode,
-                context.TraceIdentifier);
+                RequestDiagnosticContext.GetCorrelationId(context));
         }
         else
         {
-            logger.LogError(exception, "Unhandled exception. CorrelationId: {CorrelationId}", context.TraceIdentifier);
+            logger.LogError(exception, "Unhandled exception. CorrelationId: {CorrelationId}", RequestDiagnosticContext.GetCorrelationId(context));
         }
 
         context.Response.StatusCode = statusCode;
