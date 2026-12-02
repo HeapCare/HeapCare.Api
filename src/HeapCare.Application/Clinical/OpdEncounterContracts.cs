@@ -109,6 +109,8 @@ public interface IOpdEncounterService
         Guid hospitalId, Guid queueEntryId, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterHistoryPage>> ListPatientHistoryAsync(
         Guid hospitalId, Guid patientId, OpdEncounterHistoryQuery query, CancellationToken cancellationToken);
+    Task<OpdEncounterResult<OpdEncounterDto>> GetPatientHistoryNoteAsync(
+        Guid hospitalId, Guid patientId, Guid encounterId, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterDto>> UpdateNoteAsync(
         Guid hospitalId, Guid encounterId, OpdEncounterNoteInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
     Task<OpdEncounterResult<OpdEncounterDto>> SignAsync(
