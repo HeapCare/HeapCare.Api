@@ -179,6 +179,35 @@ public sealed class TenantPermissionCatalogTests
     }
 
     [Fact]
+    public void ClinicianGovernancePermissions_AreAssignableOnlyThroughExplicitCustomRoles()
+    {
+        var permissions = new[]
+        {
+            (ClinicianIdentityPermissions.Read, TenantPermissionRisk.Sensitive),
+            (ClinicianIdentityPermissions.LinkRequest, TenantPermissionRisk.Critical),
+            (ClinicianIdentityPermissions.LinkApprove, TenantPermissionRisk.Critical),
+            (ClinicianIdentityPermissions.CredentialRead, TenantPermissionRisk.Sensitive),
+            (ClinicianIdentityPermissions.CredentialManage, TenantPermissionRisk.Critical),
+            (ClinicianIdentityPermissions.PrivilegeRead, TenantPermissionRisk.Sensitive),
+            (ClinicianIdentityPermissions.PrivilegeManage, TenantPermissionRisk.Critical)
+        };
+
+        var systemRoleGrants = TenantPermissionCatalog.SystemRoles
+            .SelectMany(role => role.PermissionCodes)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var (permissionCode, expectedRisk) in permissions)
+        {
+            var definition = TenantPermissionCatalog.Find(permissionCode);
+            Assert.NotNull(definition);
+            Assert.True(TenantPermissionCatalog.IsAssignable(permissionCode));
+            Assert.Equal("Clinical governance", definition!.Module);
+            Assert.Equal(expectedRisk, definition.Risk);
+            Assert.DoesNotContain(permissionCode, systemRoleGrants);
+        }
+    }
+
+    [Fact]
     public void IpdPermissions_AreRegisteredForPolicyMetadataButCannotBeAssignedToRolesYet()
     {
         var ipdPermissions = new[]

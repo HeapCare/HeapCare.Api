@@ -130,7 +130,12 @@ public sealed record TenantMembershipDto(
     bool IsActive,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    IReadOnlyList<OrganizationScope> Scopes);
+    IReadOnlyList<OrganizationScope> Scopes)
+{
+    // Opaque global identity key for explicit staff-to-account linkage.
+    // Exposed only through membership administration endpoints.
+    public Guid UserIdentityId { get; init; }
+}
 
 public sealed record TenantMembershipPageRequest(int Page = 1, int PageSize = 50)
 {
