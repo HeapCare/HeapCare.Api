@@ -20,7 +20,10 @@ builder.Host.UseHeapCareObservability();
 builder.Services.AddObservability(builder.Configuration);
 builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing.AddNpgsql());
 builder.Services.AddObservabilityHealthChecks();
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = RequestDiagnosticContext.Customize;
+});
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddOpenApi();
 builder.Services.AddApplication();
