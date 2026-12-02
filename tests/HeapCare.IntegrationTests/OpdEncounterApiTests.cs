@@ -202,6 +202,126 @@ public sealed class OpdEncounterApiTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
+    [Fact]
+    public async Task HistoricalNoteReadRequiresCombinedIdentityAndEncounterScopeAndReturnsMinimalData()
+    {
+        var tenantId = Guid.NewGuid();
+        var (hospitalId, departmentId, patientId) = await SeedPatientAsync(tenantId);
+        const string registrarSubject = "opd-history-registrar";
+        const string clinicianSubject = "opd-history-clinician";
+        const string otherDepartmentSubject = "opd-history-other-department";
+
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.PatientRegistrar,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
+            subject: registrarSubject);
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
+            subject: clinicianSubject);
+        await SeedVerifiedClinicianAsync(tenantId, hospitalId, departmentId, clinicianSubject);
+
+        Guid otherDepartmentId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var department = new Department
+            {
+                HospitalId = hospitalId,
+                Name = "Cardiology",
+                Code = $"CARD-{Guid.NewGuid():N}"[..12]
+            };
+            db.Departments.Add(department);
+            await db.SaveChangesAsync();
+            otherDepartmentId = department.Id;
+        }
+
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, otherDepartmentId)],
+            subject: otherDepartmentSubject);
+
+        using var registrar = CreateClient(tenantId, registrarSubject);
+        using var clinician = CreateClient(tenantId, clinicianSubject);
+        using var otherDepartmentClinician = CreateClient(tenantId, otherDepartmentSubject);
+
+        var walkIn = await registrar.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/queue/walk-ins",
+            new WalkInCreateInput(departmentId, patientId, "Asia/Kolkata"));
+        Assert.Equal(HttpStatusCode.Created, walkIn.StatusCode);
+        var queueEntry = await walkIn.Content.ReadFromJsonAsync<QueueEntryDto>();
+        Assert.NotNull(queueEntry);
+        Assert.Equal(HttpStatusCode.OK, (await registrar.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/queue/{queueEntry!.Id:D}/call",
+            new QueueActionInput(null))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await registrar.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/queue/{queueEntry.Id:D}/start",
+            new QueueActionInput(null))).StatusCode);
+
+        var create = await clinician.PostAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/queue/{queueEntry.Id:D}/encounter", null);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var encounter = await create.Content.ReadFromJsonAsync<OpdEncounterDto>();
+        Assert.NotNull(encounter);
+
+        var historicalRoute = $"/api/v1/hospitals/{hospitalId:D}/opd/patients/{patientId:D}/clinical-history/{encounter!.Id:D}";
+        var inProgressRead = await clinician.GetAsync(historicalRoute);
+        Assert.Equal(HttpStatusCode.NotFound, inProgressRead.StatusCode);
+
+        var noteInput = new OpdEncounterNoteInput(
+            "Synthetic historical headache",
+            "Synthetic prior history",
+            "Synthetic prior examination",
+            "Synthetic prior assessment",
+            "Synthetic follow-up plan");
+        Assert.Equal(HttpStatusCode.OK, (await clinician.PutAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/encounters/{encounter.Id:D}/note",
+            noteInput)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clinician.PostAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/encounters/{encounter.Id:D}/sign", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clinician.PostAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/encounters/{encounter.Id:D}/close", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clinician.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/encounters/{encounter.Id:D}/amendments",
+            new OpdEncounterAmendmentInput("Synthetic correction", "Synthetic append-only amendment"))).StatusCode);
+
+        var historyNoteResponse = await clinician.GetAsync(historicalRoute);
+        Assert.Equal(HttpStatusCode.OK, historyNoteResponse.StatusCode);
+        var historyNote = await historyNoteResponse.Content.ReadFromJsonAsync<OpdEncounterHistoryNoteDto>();
+        Assert.NotNull(historyNote);
+        Assert.Equal(encounter.Id, historyNote!.Id);
+        Assert.Equal(hospitalId, historyNote.HospitalId);
+        Assert.Equal(departmentId, historyNote.DepartmentId);
+        Assert.Equal(OpdEncounterStatuses.Closed, historyNote.Status);
+        Assert.Equal("Synthetic historical headache", historyNote.ChiefComplaint);
+        Assert.Equal("Synthetic prior assessment", historyNote.Assessment);
+        Assert.Single(historyNote.Amendments);
+        Assert.Equal("Synthetic append-only amendment", historyNote.Amendments[0].Content);
+
+        var payload = await historyNoteResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("\"patientId\"", payload);
+        Assert.DoesNotContain("\"queueEntryId\"", payload);
+        Assert.DoesNotContain("\"createdBySubject\"", payload);
+        Assert.DoesNotContain("\"signedBySubject\"", payload);
+        Assert.DoesNotContain("\"authorSubject\"", payload);
+        Assert.DoesNotContain("\"createdByIssuer\"", payload);
+
+        // PatientRegistrar has patient.identity.read but not encounter.read.
+        // The combined endpoint must require both route permissions.
+        var identityOnly = await registrar.GetAsync(historicalRoute);
+        Assert.Equal(HttpStatusCode.Forbidden, identityOnly.StatusCode);
+
+        // ClinicalUser has both permissions, but only for its assigned department.
+        // The route gate passes while the service returns a non-disclosing 404.
+        var outOfDepartment = await otherDepartmentClinician.GetAsync(historicalRoute);
+        Assert.Equal(HttpStatusCode.NotFound, outOfDepartment.StatusCode);
+
+        var wrongPatient = await clinician.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/patients/{Guid.NewGuid():D}/clinical-history/{encounter.Id:D}");
+        Assert.Equal(HttpStatusCode.NotFound, wrongPatient.StatusCode);
+    }
+
     private async Task<(Guid HospitalId, Guid DepartmentId, Guid PatientId)> SeedPatientAsync(Guid tenantId)
     {
         using var scope = _factory.Services.CreateScope();
