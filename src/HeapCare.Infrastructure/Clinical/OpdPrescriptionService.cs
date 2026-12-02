@@ -1,4 +1,5 @@
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Patients;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -213,6 +214,170 @@ public sealed class OpdPrescriptionService(
             if (item.IsSuccess && item.Value is not null) results.Add(item.Value);
         }
         return OpdPrescriptionResult<IReadOnlyList<OpdPrescriptionDto>>.Success(results);
+    }
+
+    public async Task<OpdPrescriptionResult<OpdPrescriptionHistoryPage>> ListPatientHistoryAsync(
+        Guid hospitalId,
+        Guid patientId,
+        OpdPrescriptionHistoryQuery query,
+        CancellationToken cancellationToken)
+    {
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty)
+            return OpdPrescriptionResult<OpdPrescriptionHistoryPage>.Failure("Patient not found.", 404);
+
+        // Both the identity and prescription read permissions must be owned by
+        // the same active assignment. A route-policy pass is only a coarse gate.
+        var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(
+            PatientPermissions.IdentityRead,
+            PrescriptionPermissions.Read);
+
+        var hasHospitalWideAccess = authorizedScopes.Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+             scope.HospitalId == hospitalId));
+
+        var permittedDepartmentIds = authorizedScopes
+            .Where(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Department &&
+                scope.HospitalId == hospitalId &&
+                scope.DepartmentId.HasValue)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
+        if (!hasHospitalWideAccess && permittedDepartmentIds.Length == 0)
+            return OpdPrescriptionResult<OpdPrescriptionHistoryPage>.Failure("Patient not found.", 404);
+
+        if (query.DepartmentId is Guid requestedDepartmentId)
+        {
+            if (requestedDepartmentId == Guid.Empty ||
+                (!hasHospitalWideAccess && !permittedDepartmentIds.Contains(requestedDepartmentId)))
+            {
+                return OpdPrescriptionResult<OpdPrescriptionHistoryPage>.Failure("Patient not found.", 404);
+            }
+
+            var departmentExists = await db.Departments.AsNoTracking().AnyAsync(
+                department =>
+                    department.Id == requestedDepartmentId &&
+                    department.HospitalId == hospitalId,
+                cancellationToken);
+            if (!departmentExists)
+                return OpdPrescriptionResult<OpdPrescriptionHistoryPage>.Failure("Patient not found.", 404);
+        }
+
+        var registrationExists = await db.HospitalPatientRegistrations.AsNoTracking().AnyAsync(
+            registration =>
+                registration.HospitalId == hospitalId &&
+                registration.PatientId == patientId,
+            cancellationToken);
+        if (!registrationExists)
+            return OpdPrescriptionResult<OpdPrescriptionHistoryPage>.Failure("Patient not found.", 404);
+
+        if (!hasHospitalWideAccess)
+        {
+            // Department-scoped identity access is relationship-based. A
+            // hospital registration alone must not disclose a patient to an
+            // unrelated department, even when no prescriptions exist.
+            var hasDepartmentQueueHistory = await db.QueueEntries.AsNoTracking().AnyAsync(
+                queue =>
+                    queue.HospitalId == hospitalId &&
+                    queue.PatientId == patientId &&
+                    (query.DepartmentId.HasValue
+                        ? queue.DepartmentId == query.DepartmentId.Value
+                        : permittedDepartmentIds.Contains(queue.DepartmentId)),
+                cancellationToken);
+            if (!hasDepartmentQueueHistory)
+                return OpdPrescriptionResult<OpdPrescriptionHistoryPage>.Failure("Patient not found.", 404);
+        }
+
+        var filtered = db.OpdPrescriptions.AsNoTracking()
+            .Where(prescription =>
+                prescription.HospitalId == hospitalId &&
+                prescription.PatientId == patientId &&
+                (prescription.Status == PrescriptionStatuses.Signed ||
+                 prescription.Status == PrescriptionStatuses.Cancelled) &&
+                db.OpdEncounters.AsNoTracking().Any(encounter =>
+                    encounter.Id == prescription.EncounterId &&
+                    encounter.HospitalId == hospitalId &&
+                    encounter.PatientId == patientId &&
+                    encounter.DepartmentId == prescription.DepartmentId &&
+                    (encounter.Status == OpdEncounterStatuses.Signed ||
+                     encounter.Status == OpdEncounterStatuses.Closed)));
+
+        if (query.DepartmentId is Guid departmentId)
+        {
+            filtered = filtered.Where(prescription => prescription.DepartmentId == departmentId);
+        }
+        else if (!hasHospitalWideAccess)
+        {
+            filtered = filtered.Where(prescription =>
+                permittedDepartmentIds.Contains(prescription.DepartmentId));
+        }
+
+        var page = query.SafePage;
+        var pageSize = query.SafePageSize;
+        var totalCount = await filtered.CountAsync(cancellationToken);
+        var prescriptions = await filtered
+            .OrderByDescending(prescription => prescription.SignedAtUtc ?? prescription.CreatedAtUtc)
+            .ThenByDescending(prescription => prescription.Id)
+            .Skip(query.Skip)
+            .Take(pageSize)
+            .Select(prescription => new
+            {
+                prescription.Id,
+                prescription.Status,
+                prescription.SignedAtUtc,
+                prescription.CancelledAtUtc,
+                prescription.CancellationReason,
+                prescription.ReissueOfPrescriptionId
+            })
+            .ToListAsync(cancellationToken);
+
+        var prescriptionIds = prescriptions.Select(prescription => prescription.Id).ToArray();
+        var lines = await db.OpdPrescriptionItems.AsNoTracking()
+            .Where(item => prescriptionIds.Contains(item.PrescriptionId) && !item.IsVoided)
+            .OrderBy(item => item.PrescriptionId)
+            .ThenBy(item => item.SortOrder)
+            .Select(item => new
+            {
+                item.PrescriptionId,
+                Item = new OpdPrescriptionHistoryLineDto(
+                    item.Id,
+                    item.MedicationDisplayName,
+                    item.GenericName,
+                    item.BrandName,
+                    item.DosageForm,
+                    item.Strength,
+                    item.Dose,
+                    item.Route,
+                    item.Frequency,
+                    item.DurationDays,
+                    item.Quantity,
+                    item.Instructions)
+            })
+            .ToListAsync(cancellationToken);
+
+        var linesByPrescription = lines
+            .GroupBy(line => line.PrescriptionId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<OpdPrescriptionHistoryLineDto>)group
+                    .Select(line => line.Item)
+                    .ToArray());
+
+        var items = prescriptions.Select(prescription => new OpdPrescriptionHistoryItemDto(
+            prescription.Id,
+            prescription.Status,
+            prescription.SignedAtUtc,
+            prescription.CancelledAtUtc,
+            prescription.CancellationReason,
+            prescription.ReissueOfPrescriptionId,
+            linesByPrescription.TryGetValue(prescription.Id, out var prescriptionLines)
+                ? prescriptionLines
+                : Array.Empty<OpdPrescriptionHistoryLineDto>())).ToArray();
+
+        return OpdPrescriptionResult<OpdPrescriptionHistoryPage>.Success(
+            new OpdPrescriptionHistoryPage(items, page, pageSize, totalCount));
     }
 
     public async Task<OpdPrescriptionResult<OpdPrescriptionDto>> UpdateDraftAsync(

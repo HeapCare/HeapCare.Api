@@ -133,6 +133,53 @@ public sealed record OpdPrescriptionDto(
     IReadOnlyList<OpdPrescriptionItemDto> Items,
     IReadOnlyList<PrescriptionPharmacyHandoffDto> PharmacyHandoffs);
 
+public sealed record OpdPrescriptionHistoryQuery(
+    Guid? DepartmentId = null,
+    int Page = 1,
+    int PageSize = 25)
+{
+    public int SafePageSize => PageSize < 1 ? 25 : Math.Min(PageSize, 100);
+    public int SafePage => Page < 1 ? 1 : Math.Min(Page, int.MaxValue / SafePageSize);
+    public int Skip => (SafePage - 1) * SafePageSize;
+}
+
+/// <summary>
+/// Minimum-data read-only Patient Chart view. Patient, encounter, hospital,
+/// department and prescriber identity keys are deliberately excluded.
+/// Only signed and cancelled prescription snapshots are returned.
+/// </summary>
+public sealed record OpdPrescriptionHistoryLineDto(
+    Guid Id,
+    string MedicationDisplayName,
+    string GenericName,
+    string? BrandName,
+    string DosageForm,
+    string Strength,
+    string Dose,
+    string Route,
+    string Frequency,
+    int DurationDays,
+    decimal Quantity,
+    string? Instructions);
+
+public sealed record OpdPrescriptionHistoryItemDto(
+    Guid Id,
+    string Status,
+    DateTimeOffset? SignedAtUtc,
+    DateTimeOffset? CancelledAtUtc,
+    string? CancellationReason,
+    Guid? ReissueOfPrescriptionId,
+    IReadOnlyList<OpdPrescriptionHistoryLineDto> Items);
+
+public sealed record OpdPrescriptionHistoryPage(
+    IReadOnlyList<OpdPrescriptionHistoryItemDto> Items,
+    int Page,
+    int PageSize,
+    int TotalCount)
+{
+    public int TotalPages => TotalCount == 0 ? 0 : (int)Math.Ceiling((double)TotalCount / PageSize);
+}
+
 public sealed record OpdPrescriptionResult<T>(T? Value, string? Error, int StatusCode)
 {
     public bool IsSuccess => Error is null;
@@ -154,6 +201,8 @@ public interface IOpdPrescriptionService
         Guid hospitalId, Guid prescriptionId, CancellationToken cancellationToken);
     Task<OpdPrescriptionResult<IReadOnlyList<OpdPrescriptionDto>>> ListForEncounterAsync(
         Guid hospitalId, Guid encounterId, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionHistoryPage>> ListPatientHistoryAsync(
+        Guid hospitalId, Guid patientId, OpdPrescriptionHistoryQuery query, CancellationToken cancellationToken);
     Task<OpdPrescriptionResult<OpdPrescriptionDto>> UpdateDraftAsync(
         Guid hospitalId, Guid prescriptionId, OpdPrescriptionDraftUpdateInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
     Task<OpdPrescriptionResult<OpdPrescriptionDto>> SignAsync(
