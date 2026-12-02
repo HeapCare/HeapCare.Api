@@ -23,21 +23,18 @@ public sealed class GlobalExceptionHandler(
         {
             logger.LogWarning(
                 exception,
-                "Invalid HTTP request. StatusCode: {StatusCode}, TraceId: {TraceId}",
+                "Invalid HTTP request. StatusCode: {StatusCode}, CorrelationId: {CorrelationId}",
                 statusCode,
-                context.TraceIdentifier);
+                RequestDiagnosticContext.GetCorrelationId(context));
         }
         else
         {
-            logger.LogError(exception, "Unhandled exception. TraceId: {TraceId}", context.TraceIdentifier);
+            logger.LogError(exception, "Unhandled exception. CorrelationId: {CorrelationId}", RequestDiagnosticContext.GetCorrelationId(context));
         }
 
         context.Response.StatusCode = statusCode;
 
-        var extensions = new Dictionary<string, object?>
-        {
-            ["traceId"] = context.TraceIdentifier
-        };
+        var extensions = RequestDiagnosticContext.Create(context);
 
         // Test environments expose safe diagnostic metadata only. Production and
         // deployed environments retain a generic RFC 9457 response.
