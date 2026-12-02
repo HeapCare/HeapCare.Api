@@ -200,40 +200,54 @@ public sealed class InpatientService(
             return InpatientOperationResult<InpatientAdmissionDto>.Failure(
                 "A valid hospital and admission identifier are required.", 400);
 
-        var admission = await db.InpatientAdmissions.AsNoTracking()
-            .FirstOrDefaultAsync(
-                item => item.Id == admissionId && item.HospitalId == hospitalId,
-                cancellationToken);
-        if (admission is null)
-            return NotFound();
-
-        var placements = await db.InpatientBedPlacements.AsNoTracking()
-            .Where(item => item.HospitalId == hospitalId && item.AdmissionId == admissionId)
-            .OrderBy(item => item.StartedAtUtc)
-            .ThenBy(item => item.Id)
-            .ToListAsync(cancellationToken);
-
-        var current = placements.SingleOrDefault(item => item.EndedAtUtc is null);
         if (!roleAssignments.CanAccessHospital(permissionCode, hospitalId))
             return NotFound();
 
         var hasHospitalWideScope = HasHospitalWideScope(permissionCode, hospitalId);
+        var authorizedDepartmentIds = hasHospitalWideScope
+            ? Array.Empty<Guid>()
+            : roleAssignments.GetAuthorizedScopes(permissionCode)
+                .Where(scope => scope.ScopeType == OrganizationScopeTypes.Department &&
+                                scope.HospitalId == hospitalId &&
+                                scope.DepartmentId.HasValue)
+                .Select(scope => scope.DepartmentId!.Value)
+                .Distinct()
+                .ToArray();
+
+        if (!hasHospitalWideScope && authorizedDepartmentIds.Length == 0)
+            return NotFound();
+
+        IQueryable<InpatientAdmission> admissionQuery = db.InpatientAdmissions.AsNoTracking()
+            .Where(item => item.Id == admissionId && item.HospitalId == hospitalId);
+
         if (!hasHospitalWideScope)
         {
-            // A Department assignment can access the parent hospital context but
-            // cannot discover unplaced admissions or admissions currently placed
-            // in a different department.
-            if (current is null ||
-                !roleAssignments.CanAccessDepartment(permissionCode, hospitalId, current.DepartmentId))
-                return NotFound();
-
-            // Never disclose movements in departments outside the permission-bearing
-            // assignment's scope.
-            placements = placements
-                .Where(item => roleAssignments.CanAccessDepartment(
-                    permissionCode, hospitalId, item.DepartmentId))
-                .ToList();
+            // Filter by the caller's permission-bearing placement scope before
+            // retrieving the admission row. Unplaced and out-of-department
+            // admissions are indistinguishable to a department-only caller.
+            admissionQuery = admissionQuery.Where(admission =>
+                db.InpatientBedPlacements.Any(placement =>
+                    placement.HospitalId == hospitalId &&
+                    placement.AdmissionId == admission.Id &&
+                    placement.EndedAtUtc == null &&
+                    authorizedDepartmentIds.Contains(placement.DepartmentId)));
         }
+
+        var admission = await admissionQuery.FirstOrDefaultAsync(cancellationToken);
+        if (admission is null)
+            return NotFound();
+
+        var placementQuery = db.InpatientBedPlacements.AsNoTracking()
+            .Where(item => item.HospitalId == hospitalId && item.AdmissionId == admissionId);
+
+        if (!hasHospitalWideScope)
+            placementQuery = placementQuery.Where(
+                item => authorizedDepartmentIds.Contains(item.DepartmentId));
+
+        var placements = await placementQuery
+            .OrderBy(item => item.StartedAtUtc)
+            .ThenBy(item => item.Id)
+            .ToListAsync(cancellationToken);
 
         var visibleCurrent = placements.SingleOrDefault(item => item.EndedAtUtc is null);
         return InpatientOperationResult<InpatientAdmissionDto>.Success(ToDto(admission, placements, visibleCurrent));
