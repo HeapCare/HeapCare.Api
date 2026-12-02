@@ -22,10 +22,13 @@ public sealed class InpatientBedTransferBoundaryTests(FacilityApiFactory factory
         using (var serviceScope = factory.Services.CreateScope())
         {
             serviceScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var membershipId = Guid.NewGuid();
+            IReadOnlyList<OrganizationScope> scopes =
+                [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)];
             serviceScope.ServiceProvider.GetRequiredService<IOrganizationScopeContext>().SetMembership(
-                Guid.NewGuid(),
-                TenantRoles.HospitalAdmin,
-                [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)]);
+                membershipId, TenantRoles.HospitalAdmin, scopes);
+            InpatientTestRoleAssignmentSetup.Set(
+                serviceScope.ServiceProvider, tenantId, membershipId, TenantRoles.HospitalAdmin, scopes);
 
             var service = serviceScope.ServiceProvider.GetRequiredService<IInpatientService>();
             var actor = new InpatientActor(
