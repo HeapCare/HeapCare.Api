@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Appointments;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Patients;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -62,6 +63,7 @@ public sealed class OpdPrescriptionApiTests
                 PrescriptionPermissions.CatalogueRead,
                 PrescriptionPermissions.Read,
                 PrescriptionPermissions.Manage,
+                PatientPermissions.IdentityRead,
                 PrescriptionPermissions.Sign,
                 PrescriptionPermissions.Cancel
             ],
@@ -168,9 +170,101 @@ public sealed class OpdPrescriptionApiTests
         Assert.Equal(PrescriptionStatuses.Draft, replacement!.Status);
         Assert.Equal(cancelled.Id, replacement.ReissueOfPrescriptionId);
 
+        var replacementSignResponse = await clinician.PostAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/prescriptions/{replacement.Id:D}/sign",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, replacementSignResponse.StatusCode);
+
+        var draftOnlyResponse = await clinician.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/prescriptions",
+            CreatePrescriptionInput(encounter.Id, medication.Id));
+        Assert.Equal(HttpStatusCode.Created, draftOnlyResponse.StatusCode);
+
+        var historyResponse = await clinician.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/patients/{patientId:D}/prescriptions?departmentId={departmentId:D}&page=1&pageSize=500");
+        Assert.Equal(HttpStatusCode.OK, historyResponse.StatusCode);
+        var history = await historyResponse.Content.ReadFromJsonAsync<OpdPrescriptionHistoryPage>();
+        Assert.NotNull(history);
+        Assert.Equal(2, history!.TotalCount);
+        Assert.Equal(100, history.PageSize);
+        Assert.Contains(history.Items, item => item.Id == cancelled.Id && item.Status == PrescriptionStatuses.Cancelled);
+        Assert.Contains(history.Items, item => item.Id == replacement.Id && item.Status == PrescriptionStatuses.Signed);
+        Assert.DoesNotContain(history.Items, item => item.Status == PrescriptionStatuses.Draft);
+        Assert.All(history.Items, item => Assert.Single(item.Items));
+
+        // The Patient Chart contract contains medication snapshots but does not
+        // return patient, encounter, hospital or prescriber identity keys.
+        var historyBody = await historyResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(patientId.ToString("D"), historyBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(clinicianSubject, historyBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(TestJwtTokenFactory.Issuer, historyBody, StringComparison.Ordinal);
+
+        using var auditScope = _factory.Services.CreateScope();
+        auditScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var auditDb = auditScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var historyAudit = await auditDb.AuditEvents.AsNoTracking()
+            .Where(value =>
+                value.Action == "ListPatientPrescriptionHistory" &&
+                value.ResourceId == patientId)
+            .OrderByDescending(value => value.OccurredAtUtc)
+            .FirstOrDefaultAsync();
+        Assert.NotNull(historyAudit);
+        Assert.Equal("Succeeded", historyAudit!.Outcome);
+        Assert.Equal("GET", historyAudit.HttpMethod);
+
         var unauthorizedRead = await registrar.GetAsync(
             $"/api/v1/hospitals/{hospitalId:D}/opd/prescriptions/{draft.Id:D}");
         Assert.Equal(HttpStatusCode.Forbidden, unauthorizedRead.StatusCode);
+    }
+
+    [Fact]
+    public async Task PatientPrescriptionHistoryCannotBorrowReadPermissionsAcrossRoleAssignments()
+    {
+        var tenantId = Guid.NewGuid();
+        var (hospitalId, departmentA, patientId) = await SeedPatientAsync(tenantId);
+        var departmentB = Guid.NewGuid();
+        const string splitSubject = "prescription-history-split-assignment-user";
+
+        await _factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
+            subject: splitSubject);
+
+        await AddDepartmentWithIdAsync(tenantId, hospitalId, departmentB);
+
+        await SeedScopedPermissionsAsync(
+            tenantId,
+            hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentB),
+            "prescription-history-combined-other-department",
+            "Prescription history combined permission in another department",
+            [PatientPermissions.IdentityRead, PrescriptionPermissions.Read],
+            splitSubject);
+        await SeedScopedPermissionsAsync(
+            tenantId,
+            hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentA),
+            "prescription-history-identity-only",
+            "Prescription history identity only",
+            [PatientPermissions.IdentityRead],
+            splitSubject);
+        await SeedScopedPermissionsAsync(
+            tenantId,
+            hospitalId,
+            new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentA),
+            "prescription-history-read-only",
+            "Prescription history prescription read only",
+            [PrescriptionPermissions.Read],
+            splitSubject);
+
+        using var splitUser = CreateClient(tenantId, splitSubject);
+        var response = await splitUser.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/opd/patients/{patientId:D}/prescriptions?departmentId={departmentA:D}");
+
+        // Coarse endpoint permission checks see the grants, but no single
+        // active assignment grants both permissions in Department A.
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
@@ -409,6 +503,21 @@ public sealed class OpdPrescriptionApiTests
             db.MembershipRoleAssignments.Add(assignment);
         }
 
+        await db.SaveChangesAsync();
+    }
+
+    private async Task AddDepartmentWithIdAsync(Guid tenantId, Guid hospitalId, Guid departmentId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        db.Departments.Add(new Department
+        {
+            Id = departmentId,
+            HospitalId = hospitalId,
+            Name = "Cardiology",
+            Code = "CARD"
+        });
         await db.SaveChangesAsync();
     }
 
