@@ -554,6 +554,20 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
 
         var service = splitScope.ServiceProvider.GetRequiredService<IInpatientService>();
 
+        // Mark the second admission cancelled with no active placement. A
+        // department-scoped caller must not learn that lifecycle state from a
+        // bed-assignment attempt in their own department.
+        using (var stateScope = factory.Services.CreateScope())
+        {
+            stateScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var stateDb = stateScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var cancelledAdmission = await stateDb.InpatientAdmissions
+                .SingleAsync(item => item.Id == data.AdmissionIds[1]);
+            cancelledAdmission.Status = InpatientAdmissionStatuses.Cancelled;
+            cancelledAdmission.CancelledAtUtc = DateTimeOffset.UtcNow;
+            await stateDb.SaveChangesAsync();
+        }
+
         var list = await service.ListAsync(
             data.HospitalId,
             new InpatientAdmissionPageRequest(1, 25),
@@ -575,6 +589,14 @@ public sealed class InpatientServiceTests(FacilityApiFactory factory)
             actor,
             CancellationToken.None);
         Assert.Equal(404, hiddenPlacementAssign.StatusCode);
+
+        var cancelledAdmissionAssign = await service.AssignBedAsync(
+            data.HospitalId,
+            data.AdmissionIds[1],
+            data.Locations[0],
+            actor,
+            CancellationToken.None);
+        Assert.Equal(404, cancelledAdmissionAssign.StatusCode);
 
         var crossDepartmentAssign = await service.AssignBedAsync(
             data.HospitalId,
