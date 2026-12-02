@@ -44,15 +44,15 @@ public sealed class InpatientBedBoardServiceTests(FacilityApiFactory factory)
         Assert.Equal(3, result.Value.Items.Count);
         Assert.All(result.Value.Items, item => Assert.Equal(data.DepartmentIds[0], item.DepartmentId));
 
-        var occupied = Assert.Single(result.Value.Items.Where(item => item.BedId == data.BedIds[0]));
+        var occupied = Assert.Single(result.Value.Items, item => item.BedId == data.BedIds[0]);
         Assert.True(occupied.IsActive);
         Assert.True(occupied.IsOccupied);
 
-        var unoccupied = Assert.Single(result.Value.Items.Where(item => item.BedId == data.BedIds[1]));
+        var unoccupied = Assert.Single(result.Value.Items, item => item.BedId == data.BedIds[1]);
         Assert.True(unoccupied.IsActive);
         Assert.False(unoccupied.IsOccupied);
 
-        var inactiveOccupied = Assert.Single(result.Value.Items.Where(item => item.BedId == data.BedIds[2]));
+        var inactiveOccupied = Assert.Single(result.Value.Items, item => item.BedId == data.BedIds[2]);
         Assert.False(inactiveOccupied.IsActive);
         Assert.True(inactiveOccupied.IsOccupied);
 
