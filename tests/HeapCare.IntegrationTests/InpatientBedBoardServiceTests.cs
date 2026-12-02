@@ -57,10 +57,10 @@ public sealed class InpatientBedBoardServiceTests(FacilityApiFactory factory)
         Assert.True(inactiveOccupied.IsOccupied);
 
         var serialized = JsonSerializer.Serialize(result.Value);
-        Assert.DoesNotContain(data.PatientIds[0].ToString("D"), serialized, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(data.PatientIds[1].ToString("D"), serialized, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(data.AdmissionIds[0].ToString("D"), serialized, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(data.AdmissionIds[1].ToString("D"), serialized, StringComparison.OrdinalIgnoreCase);
+        Assert.False(serialized.Contains(data.PatientIds[0].ToString("D"), StringComparison.OrdinalIgnoreCase));
+        Assert.False(serialized.Contains(data.PatientIds[1].ToString("D"), StringComparison.OrdinalIgnoreCase));
+        Assert.False(serialized.Contains(data.AdmissionIds[0].ToString("D"), StringComparison.OrdinalIgnoreCase));
+        Assert.False(serialized.Contains(data.AdmissionIds[1].ToString("D"), StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
