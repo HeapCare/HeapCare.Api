@@ -22,7 +22,8 @@ public sealed class GlobalExceptionHandlerTraceContextTests
         {
             using var services = new ServiceCollection()
                 .AddLogging()
-                .AddProblemDetails()
+                .AddProblemDetails(options =>
+                    options.CustomizeProblemDetails = RequestDiagnosticContext.Customize)
                 .BuildServiceProvider();
 
             var context = CreateContext(services, "correlation-123");
@@ -63,7 +64,8 @@ public sealed class GlobalExceptionHandlerTraceContextTests
         {
             using var services = new ServiceCollection()
                 .AddLogging()
-                .AddProblemDetails()
+                .AddProblemDetails(options =>
+                    options.CustomizeProblemDetails = RequestDiagnosticContext.Customize)
                 .BuildServiceProvider();
 
             var context = CreateContext(services, "correlation-without-trace");
@@ -81,6 +83,7 @@ public sealed class GlobalExceptionHandlerTraceContextTests
             var response = await ReadProblemDetailsAsync(context.Response.Body);
             Assert.False(response.TryGetProperty("traceId", out _));
             Assert.Equal("correlation-without-trace", response.GetProperty("correlationId").GetString());
+            Assert.NotEqual("server-request-id", response.GetProperty("correlationId").GetString());
         }
         finally
         {
@@ -94,7 +97,8 @@ public sealed class GlobalExceptionHandlerTraceContextTests
         {
             RequestServices = services
         };
-        context.TraceIdentifier = correlationId;
+        context.TraceIdentifier = "server-request-id";
+        context.Items[CorrelationIdMiddleware.ContextItemKey] = correlationId;
         context.Response.Body = new MemoryStream();
         return context;
     }
