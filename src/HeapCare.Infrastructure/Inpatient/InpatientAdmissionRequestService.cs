@@ -163,6 +163,9 @@ public sealed class InpatientAdmissionRequestService(
         if (!string.IsNullOrWhiteSpace(request.Status) && status is null)
             return Failure<InpatientAdmissionRequestPage>(
                 "Status must be Pending, Approved, Rejected or Cancelled.", 400);
+        if (request.EncounterId == Guid.Empty)
+            return Failure<InpatientAdmissionRequestPage>(
+                "Encounter identifier must be a non-empty GUID.", 400);
 
         var readerScopes = roleAssignments.GetAuthorizedScopes(InpatientPermissions.Read)
             .Concat(roleAssignments.GetAuthorizedScopes(InpatientPermissions.AdmissionApprove))
@@ -184,6 +187,12 @@ public sealed class InpatientAdmissionRequestService(
 
         if (status is not null)
             query = query.Where(value => value.Status == status);
+
+        // Narrow the already hospital-scoped request query before paging. The
+        // existing caller/scope predicate below remains the read authorization
+        // boundary; EncounterId is a filter, never an authorization shortcut.
+        if (request.EncounterId.HasValue)
+            query = query.Where(value => value.EncounterId == request.EncounterId.Value);
 
         query = query.Where(value =>
             readerWide ||
