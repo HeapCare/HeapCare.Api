@@ -129,6 +129,13 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
         Assert.Empty(colleagueEncounterList!.Items);
         Assert.Equal(0, colleagueEncounterList.TotalCount);
 
+        // The request ID itself must not be a direct-read shortcut either.
+        // A same-department peer without the reviewer grant receives the
+        // same not-found response as a nonexistent or out-of-scope request.
+        var colleagueRequestDetail = await sameDepartmentDoctor.GetAsync(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests/{request.Id:D}");
+        Assert.Equal(HttpStatusCode.NotFound, colleagueRequestDetail.StatusCode);
+
         // A valid but unrelated encounter filter returns no requests and does
         // not broaden the requester's existing own-request visibility.
         var unrelatedEncounterList = await doctor.GetFromJsonAsync<InpatientAdmissionRequestPage>(
