@@ -98,11 +98,37 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
         Assert.Single(doctorList!.Items);
         Assert.Equal(request.Id, doctorList.Items[0].Id);
 
+        // The doctor panel can retrieve one encounter's latest request without
+        // paging through the hospital's other admission requests.
+        var doctorEncounterList = await doctor.GetFromJsonAsync<InpatientAdmissionRequestPage>(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?encounterId={encounter.Id:D}");
+        Assert.NotNull(doctorEncounterList);
+        Assert.Single(doctorEncounterList!.Items);
+        Assert.Equal(request.Id, doctorEncounterList.Items[0].Id);
+
+        // A valid but unrelated encounter filter returns no requests and does
+        // not broaden the requester's existing own-request visibility.
+        var unrelatedEncounterList = await doctor.GetFromJsonAsync<InpatientAdmissionRequestPage>(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?encounterId={Guid.NewGuid():D}");
+        Assert.NotNull(unrelatedEncounterList);
+        Assert.Empty(unrelatedEncounterList!.Items);
+        Assert.Equal(0, unrelatedEncounterList.TotalCount);
+
+        var emptyEncounterFilter = await doctor.GetAsync(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?encounterId={Guid.Empty:D}");
+        Assert.Equal(HttpStatusCode.BadRequest, emptyEncounterFilter.StatusCode);
+
         var coordinatorList = await coordinator.GetFromJsonAsync<InpatientAdmissionRequestPage>(
             $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?status=Pending");
         Assert.NotNull(coordinatorList);
         Assert.Single(coordinatorList!.Items);
         Assert.Equal(request.Id, coordinatorList.Items[0].Id);
+
+        var coordinatorEncounterList = await coordinator.GetFromJsonAsync<InpatientAdmissionRequestPage>(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?encounterId={encounter.Id:D}");
+        Assert.NotNull(coordinatorEncounterList);
+        Assert.Single(coordinatorEncounterList!.Items);
+        Assert.Equal(request.Id, coordinatorEncounterList.Items[0].Id);
 
         var approval = await coordinator.PostAsJsonAsync(
             $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests/{request.Id:D}/approve",
