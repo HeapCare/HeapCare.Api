@@ -114,6 +114,10 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
         Assert.Empty(unrelatedEncounterList!.Items);
         Assert.Equal(0, unrelatedEncounterList.TotalCount);
 
+        var emptyEncounterFilter = await doctor.GetAsync(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?encounterId={Guid.Empty:D}");
+        Assert.Equal(HttpStatusCode.BadRequest, emptyEncounterFilter.StatusCode);
+
         var coordinatorList = await coordinator.GetFromJsonAsync<InpatientAdmissionRequestPage>(
             $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?status=Pending");
         Assert.NotNull(coordinatorList);
