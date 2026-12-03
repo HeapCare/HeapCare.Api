@@ -291,6 +291,24 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.Equal(ClinicalPrivilegeStatuses.Active, activation.Value!.Status);
         }
 
+        // An approved privilege is effective only while all linked identity,
+        // credential, staff assignment and scope prerequisites remain current.
+        using (var authorizationScope = _factory.Services.CreateScope())
+        {
+            authorizationScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var authorization = authorizationScope.ServiceProvider
+                .GetRequiredService<IClinicalPrivilegeAuthorizationService>();
+            var effectiveBeforeCredentialRevocation = await authorization.HasEffectivePrivilegeAsync(
+                TestJwtTokenFactory.Issuer,
+                clinicianSubject,
+                hospitalId,
+                departmentId,
+                ClinicianCapabilityCodes.OpdEncounterSign,
+                CancellationToken.None);
+
+            Assert.True(effectiveBeforeCredentialRevocation);
+        }
+
         Guid secondPrivilegeId;
         using (var requesterScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
         {
@@ -356,6 +374,21 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.Equal(requesterSubject, privilege.GrantedBySubject);
             Assert.Equal(reviewerSubject, privilege.ApprovedBySubject);
             Assert.NotNull(privilege.ApprovedAtUtc);
+            // The privilege record remains Active for audit/history, but new
+            // clinical actions must fail immediately after credential revocation.
+            Assert.Equal(ClinicalPrivilegeStatuses.Active, privilege.Status);
+
+            var authorization = verifyScope.ServiceProvider
+                .GetRequiredService<IClinicalPrivilegeAuthorizationService>();
+            var effectiveAfterCredentialRevocation = await authorization.HasEffectivePrivilegeAsync(
+                TestJwtTokenFactory.Issuer,
+                clinicianSubject,
+                hospitalId,
+                departmentId,
+                ClinicianCapabilityCodes.OpdEncounterSign,
+                CancellationToken.None);
+
+            Assert.False(effectiveAfterCredentialRevocation);
         }
     }
 
