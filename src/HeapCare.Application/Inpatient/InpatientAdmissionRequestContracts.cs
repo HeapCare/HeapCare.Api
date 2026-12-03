@@ -16,7 +16,8 @@ public sealed record InpatientAdmissionRequestDecisionInput(string Reason);
 public sealed record InpatientAdmissionRequestPageRequest(
     int Page = 1,
     int PageSize = 25,
-    string? Status = null)
+    string? Status = null,
+    Guid? EncounterId = null)
 {
     public int SafePageSize => PageSize < 1 ? 25 : Math.Min(PageSize, 100);
     public int SafePage => Page < 1 ? 1 : Math.Min(Page, int.MaxValue / SafePageSize);
