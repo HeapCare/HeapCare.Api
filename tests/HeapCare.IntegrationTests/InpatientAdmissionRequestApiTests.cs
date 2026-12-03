@@ -23,6 +23,7 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
         var data = await SeedHospitalAsync();
         const string registrarSubject = "ipd-request-frontdesk";
         const string doctorSubject = "ipd-request-verified-doctor";
+        const string sameDepartmentDoctorSubject = "ipd-request-same-department-doctor";
         const string coordinatorSubject = "ipd-request-admission-coordinator";
 
         await factory.SeedTenantMembershipAsync(
@@ -38,9 +39,21 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, data.HospitalId)],
             subject: coordinatorSubject);
 
+        // A second doctor has the same department-scoped request permission.
+        // This must not let them read a colleague's request by guessing its
+        // encounter ID; requester visibility is actor-specific, not department-wide.
+        await factory.SeedTenantMembershipAsync(
+            data.TenantId, TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Department, data.HospitalId, data.DepartmentId)],
+            subject: sameDepartmentDoctorSubject);
+
         await SeedScopedPermissionsAsync(
             data.TenantId, data.HospitalId, "ipd-request-doctor",
             [InpatientPermissions.AdmissionRequest], doctorSubject);
+        await SeedScopedPermissionsAsync(
+            data.TenantId, data.HospitalId, "ipd-request-same-department-doctor",
+            [InpatientPermissions.AdmissionRequest],
+            sameDepartmentDoctorSubject);
         await SeedScopedPermissionsAsync(
             data.TenantId, data.HospitalId, "ipd-admission-coordinator",
             [InpatientPermissions.AdmissionApprove],
@@ -52,6 +65,7 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
 
         using var registrar = CreateClient(data.TenantId, registrarSubject);
         using var doctor = CreateClient(data.TenantId, doctorSubject);
+        using var sameDepartmentDoctor = CreateClient(data.TenantId, sameDepartmentDoctorSubject);
         using var coordinator = CreateClient(data.TenantId, coordinatorSubject);
 
         var encounter = await CreateSignedEncounterAsync(
@@ -105,6 +119,15 @@ public sealed class InpatientAdmissionRequestApiTests(FacilityApiFactory factory
         Assert.NotNull(doctorEncounterList);
         Assert.Single(doctorEncounterList!.Items);
         Assert.Equal(request.Id, doctorEncounterList.Items[0].Id);
+
+        // A different verified requester in the same department has the
+        // same API permission and department scope, but cannot discover the
+        // first doctor's request by supplying its known encounter ID.
+        var colleagueEncounterList = await sameDepartmentDoctor.GetFromJsonAsync<InpatientAdmissionRequestPage>(
+            $"/api/v1/hospitals/{data.HospitalId:D}/ipd/admission-requests?encounterId={encounter.Id:D}");
+        Assert.NotNull(colleagueEncounterList);
+        Assert.Empty(colleagueEncounterList!.Items);
+        Assert.Equal(0, colleagueEncounterList.TotalCount);
 
         // A valid but unrelated encounter filter returns no requests and does
         // not broaden the requester's existing own-request visibility.
