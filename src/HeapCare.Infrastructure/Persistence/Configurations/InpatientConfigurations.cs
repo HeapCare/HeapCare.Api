@@ -188,6 +188,18 @@ public sealed class InpatientAdmissionRequestConfiguration
             .IsUnique()
             .HasFilter("\"Status\" = 'Pending'");
 
+        // Supports encounter-specific history reads ordered newest first across all lifecycle states.
+        b.HasIndex(x => new
+        {
+            x.TenantId,
+            x.HospitalId,
+            x.EncounterId,
+            x.RequestedAtUtc,
+            x.Id
+        })
+            .IsDescending(false, false, false, true, false)
+            .HasDatabaseName("IX_ipd_admission_requests_encounter_history");
+
         b.HasOne<Hospital>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.HospitalId })
             .HasPrincipalKey(x => new { x.TenantId, x.Id })

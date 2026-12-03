@@ -932,6 +932,10 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("\"Status\" = 'Pending'");
 
+                    b.HasIndex("TenantId", "HospitalId", "EncounterId", "RequestedAtUtc", "Id")
+                        .IsDescending(false, false, false, true, false)
+                        .HasDatabaseName("IX_ipd_admission_requests_encounter_history");
+
                     b.HasIndex("TenantId", "HospitalId", "PatientId");
 
                     b.HasIndex("TenantId", "HospitalId", "RequestedDepartmentId");
