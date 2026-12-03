@@ -173,11 +173,12 @@ public static class InpatientEndpoints
             CancellationToken cancellationToken,
             int page = 1,
             int pageSize = 25,
-            string? status = null) =>
+            string? status = null,
+            Guid? encounterId = null) =>
         {
             var result = await service.ListAsync(
                 hospitalId,
-                new InpatientAdmissionRequestPageRequest(page, pageSize, status),
+                new InpatientAdmissionRequestPageRequest(page, pageSize, status, encounterId),
                 GetActor(user),
                 cancellationToken);
             return result.IsSuccess
