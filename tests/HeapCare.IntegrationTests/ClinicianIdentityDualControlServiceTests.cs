@@ -291,6 +291,12 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.Equal(ClinicalPrivilegeStatuses.Active, activation.Value!.Status);
         }
 
+        // The signing authorization service must resolve the same effective
+        // OIDC identity, staff link, verified credential and Active scoped
+        // privilege that were just approved through the dual-control workflow.
+        Assert.True(await HasEffectiveSigningPrivilegeAsync(
+            tenantId, clinicianSubject, hospitalId, departmentId));
+
         Guid secondPrivilegeId;
         using (var requesterScope = CreateAuthorizedActorScope(tenantId, requesterSubject))
         {
@@ -322,6 +328,12 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.True(revoked.IsSuccess, revoked.Error);
             Assert.Equal(CredentialEvidenceStatuses.Revoked, revoked.Value!.Status);
             Assert.Null(revoked.Value.VerifiedAtUtc);
+
+            // Revoking a credential invalidates an already-Active signing
+            // privilege at decision time; the privilege row itself remains
+            // Active so the authorization check must independently fail closed.
+            Assert.False(await HasEffectiveSigningPrivilegeAsync(
+                tenantId, clinicianSubject, hospitalId, departmentId));
 
             var activationAfterRevocation = await service.ReviewPrivilegeAsync(
                 staffId,
@@ -356,7 +368,26 @@ public sealed class ClinicianIdentityDualControlServiceTests
             Assert.Equal(requesterSubject, privilege.GrantedBySubject);
             Assert.Equal(reviewerSubject, privilege.ApprovedBySubject);
             Assert.NotNull(privilege.ApprovedAtUtc);
+            Assert.Equal(ClinicalPrivilegeStatuses.Active, privilege.Status);
         }
+    }
+
+    private async Task<bool> HasEffectiveSigningPrivilegeAsync(
+        Guid tenantId,
+        string subject,
+        Guid hospitalId,
+        Guid departmentId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var authorization = scope.ServiceProvider.GetRequiredService<IClinicalPrivilegeAuthorizationService>();
+        return await authorization.HasEffectivePrivilegeAsync(
+            TestJwtTokenFactory.Issuer,
+            subject,
+            hospitalId,
+            departmentId,
+            ClinicianCapabilityCodes.OpdEncounterSign,
+            CancellationToken.None);
     }
 
     private IServiceScope CreateAuthorizedActorScope(Guid tenantId, string subject)
