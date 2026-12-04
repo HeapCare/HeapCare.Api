@@ -41,6 +41,15 @@ public sealed class CurrentStaffContextApiTests
         {
             facilityScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
             var facilityDb = facilityScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            facilityDb.Tenants.Add(new Tenant
+            {
+                Id = tenantId,
+                Name = "Current Staff Context Test Tenant",
+                Slug = $"csc-{tenantId:N}",
+                Status = TenantStatuses.Active
+            });
+            await facilityDb.SaveChangesAsync();
+
             facilityDb.Hospitals.Add(new Hospital
             {
                 Id = hospitalId,
