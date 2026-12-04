@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using HeapCare.Application.Appointments;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Staff;
 using HeapCare.Application.Tenancy;
@@ -70,8 +71,12 @@ public sealed class ClinicianIdentityService(
         // scoped memberships must not learn about their assignments outside the
         // effective organization scopes carried by their current role assignments.
         // Do not require staff.read here: ClinicalUser intentionally lacks it.
-        var authorizedScopes = roleAssignments.Assignments
-            .SelectMany(assignment => assignment.Scopes)
+        // This context exists to support the provider-filtered appointment
+        // worklist. Apply the same permission-specific scopes as appointment
+        // listing; do not borrow broader scopes from unrelated role assignments.
+        // This remains independent of staff.read and clinician-governance grants.
+        var authorizedScopes = roleAssignments
+            .GetAuthorizedScopes(AppointmentPermissions.AppointmentRead)
             .Distinct()
             .ToArray();
         var authorizedAssignments = db.StaffAssignments.AsNoTracking().Where(_ => false);
