@@ -31,40 +31,67 @@ public sealed class CurrentStaffContextApiTests
 
         // ClinicalUser intentionally has no staff.read or clinician.identity.read
         // grant. The endpoint returns only the caller's own minimal profile context.
+        var hospitalId = Guid.NewGuid();
+        var departmentId = Guid.NewGuid();
+        var otherDepartmentId = Guid.NewGuid();
+
+        // Membership scope rows reference the hospital and department through
+        // tenant-aware foreign keys, so seed the hierarchy before memberships.
+        using (var facilityScope = _factory.Services.CreateScope())
+        {
+            facilityScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var facilityDb = facilityScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            facilityDb.Tenants.Add(new Tenant
+            {
+                Id = tenantId,
+                Name = "Current Staff Context Test Tenant",
+                Slug = $"csc-{tenantId:N}",
+                Status = TenantStatuses.Active
+            });
+            await facilityDb.SaveChangesAsync();
+
+            facilityDb.Hospitals.Add(new Hospital
+            {
+                Id = hospitalId,
+                Name = "Current Staff Context Test Hospital",
+                Code = $"CSC-{Guid.NewGuid():N}"[..12]
+            });
+            await facilityDb.SaveChangesAsync();
+
+            facilityDb.Departments.AddRange(
+                new Department
+                {
+                    Id = departmentId,
+                    HospitalId = hospitalId,
+                    Name = "Medicine",
+                    Code = $"MED-{Guid.NewGuid():N}"[..10]
+                },
+                new Department
+                {
+                    Id = otherDepartmentId,
+                    HospitalId = hospitalId,
+                    Name = "Cardiology",
+                    Code = $"CAR-{Guid.NewGuid():N}"[..10]
+                });
+            await facilityDb.SaveChangesAsync();
+        }
+
         await _factory.SeedTenantMembershipAsync(
             tenantId, TenantRoles.ClinicalUser,
-            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
             subject: currentSubject);
         await _factory.SeedTenantMembershipAsync(
             tenantId, TenantRoles.ClinicalUser,
-            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
             subject: otherSubject);
 
         Guid currentStaffId;
         Guid otherStaffId;
-        Guid hospitalId;
-        Guid departmentId;
 
         using (var seedScope = _factory.Services.CreateScope())
         {
             seedScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
             var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
-
-            var hospital = new Hospital
-            {
-                Name = "Current Staff Context Test Hospital",
-                Code = $"CSC-{Guid.NewGuid():N}"[..12]
-            };
-            db.Hospitals.Add(hospital);
-            await db.SaveChangesAsync();
-
-            var department = new Department
-            {
-                HospitalId = hospital.Id,
-                Name = "Medicine",
-                Code = $"MED-{Guid.NewGuid():N}"[..10]
-            };
-            db.Departments.Add(department);
 
             var currentProfile = new StaffProfile
             {
@@ -90,16 +117,32 @@ public sealed class CurrentStaffContextApiTests
                 new StaffAssignment
                 {
                     StaffProfileId = currentProfile.Id,
-                    HospitalId = hospital.Id,
-                    DepartmentId = department.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = departmentId,
                     EffectiveFrom = effectiveFrom,
                     IsActive = true
                 },
                 new StaffAssignment
                 {
                     StaffProfileId = otherProfile.Id,
-                    HospitalId = hospital.Id,
-                    DepartmentId = department.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = departmentId,
+                    EffectiveFrom = effectiveFrom,
+                    IsActive = true
+                },
+                new StaffAssignment
+                {
+                    StaffProfileId = currentProfile.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = otherDepartmentId,
+                    EffectiveFrom = effectiveFrom,
+                    IsActive = true
+                },
+                new StaffAssignment
+                {
+                    StaffProfileId = otherProfile.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = otherDepartmentId,
                     EffectiveFrom = effectiveFrom,
                     IsActive = true
                 });
@@ -141,8 +184,6 @@ public sealed class CurrentStaffContextApiTests
             await db.SaveChangesAsync();
             currentStaffId = currentProfile.Id;
             otherStaffId = otherProfile.Id;
-            hospitalId = hospital.Id;
-            departmentId = department.Id;
         }
 
         using var currentClient = CreateClient(tenantId, currentSubject);
