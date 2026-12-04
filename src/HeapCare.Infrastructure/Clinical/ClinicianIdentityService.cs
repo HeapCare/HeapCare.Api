@@ -66,7 +66,43 @@ public sealed class ClinicianIdentityService(
         if (!profileIsActive)
             return Fail<CurrentStaffContextDto>("The linked staff profile is inactive.", 404);
 
-        var assignments = await db.StaffAssignments.AsNoTracking()
+        // Self-context is not a staff-directory permission. Still, a user with
+        // scoped memberships must not learn about their assignments outside the
+        // effective organization scopes carried by their current role assignments.
+        // Do not require staff.read here: ClinicalUser intentionally lacks it.
+        var authorizedScopes = roleAssignments.Assignments
+            .SelectMany(assignment => assignment.Scopes)
+            .Distinct()
+            .ToArray();
+        var authorizedAssignments = db.StaffAssignments.AsNoTracking().Where(_ => false);
+        if (authorizedScopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant))
+        {
+            authorizedAssignments = db.StaffAssignments.AsNoTracking();
+        }
+        else
+        {
+            foreach (var scope in authorizedScopes)
+            {
+                if (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+                    scope.HospitalId is Guid allowedHospitalId)
+                {
+                    authorizedAssignments = authorizedAssignments.Union(
+                        db.StaffAssignments.AsNoTracking().Where(assignment =>
+                            assignment.HospitalId == allowedHospitalId));
+                }
+                else if (scope.ScopeType == OrganizationScopeTypes.Department &&
+                         scope.HospitalId is Guid allowedDepartmentHospitalId &&
+                         scope.DepartmentId is Guid allowedDepartmentId)
+                {
+                    authorizedAssignments = authorizedAssignments.Union(
+                        db.StaffAssignments.AsNoTracking().Where(assignment =>
+                            assignment.HospitalId == allowedDepartmentHospitalId &&
+                            assignment.DepartmentId == allowedDepartmentId));
+                }
+            }
+        }
+
+        var assignments = await authorizedAssignments
             .Where(x => x.StaffProfileId == staffProfileId && x.IsActive)
             .OrderBy(x => x.HospitalId)
             .ThenBy(x => x.DepartmentId)
