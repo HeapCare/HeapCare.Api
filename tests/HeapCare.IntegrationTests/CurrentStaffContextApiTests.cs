@@ -29,8 +29,8 @@ public sealed class CurrentStaffContextApiTests
         const string currentSubject = "current-staff-context-clinician";
         const string otherSubject = "other-staff-context-clinician";
 
-        // ClinicalUser intentionally has no staff.read or clinician.identity.read
-        // grant. The endpoint returns only the caller's own minimal profile context.
+        // PatientRegistrar has appointment.read but does not have staff.read or
+        // clinician.identity.read. The caller still receives only their own profile.
         var hospitalId = Guid.NewGuid();
         var departmentId = Guid.NewGuid();
         var otherDepartmentId = Guid.NewGuid();
@@ -77,11 +77,11 @@ public sealed class CurrentStaffContextApiTests
         }
 
         await _factory.SeedTenantMembershipAsync(
-            tenantId, TenantRoles.ClinicalUser,
+            tenantId, TenantRoles.PatientRegistrar,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
             subject: currentSubject);
         await _factory.SeedTenantMembershipAsync(
-            tenantId, TenantRoles.ClinicalUser,
+            tenantId, TenantRoles.PatientRegistrar,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
             subject: otherSubject);
 
