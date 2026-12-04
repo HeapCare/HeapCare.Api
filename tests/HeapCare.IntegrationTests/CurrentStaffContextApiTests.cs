@@ -34,6 +34,39 @@ public sealed class CurrentStaffContextApiTests
         var hospitalId = Guid.NewGuid();
         var departmentId = Guid.NewGuid();
         var otherDepartmentId = Guid.NewGuid();
+
+        // Membership scope rows reference the hospital and department through
+        // tenant-aware foreign keys, so seed the hierarchy before memberships.
+        using (var facilityScope = _factory.Services.CreateScope())
+        {
+            facilityScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var facilityDb = facilityScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            facilityDb.Hospitals.Add(new Hospital
+            {
+                Id = hospitalId,
+                Name = "Current Staff Context Test Hospital",
+                Code = $"CSC-{Guid.NewGuid():N}"[..12]
+            });
+            await facilityDb.SaveChangesAsync();
+
+            facilityDb.Departments.AddRange(
+                new Department
+                {
+                    Id = departmentId,
+                    HospitalId = hospitalId,
+                    Name = "Medicine",
+                    Code = $"MED-{Guid.NewGuid():N}"[..10]
+                },
+                new Department
+                {
+                    Id = otherDepartmentId,
+                    HospitalId = hospitalId,
+                    Name = "Cardiology",
+                    Code = $"CAR-{Guid.NewGuid():N}"[..10]
+                });
+            await facilityDb.SaveChangesAsync();
+        }
+
         await _factory.SeedTenantMembershipAsync(
             tenantId, TenantRoles.ClinicalUser,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
@@ -50,31 +83,6 @@ public sealed class CurrentStaffContextApiTests
         {
             seedScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
             var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
-
-            var hospital = new Hospital
-            {
-                Id = hospitalId,
-                Name = "Current Staff Context Test Hospital",
-                Code = $"CSC-{Guid.NewGuid():N}"[..12]
-            };
-            db.Hospitals.Add(hospital);
-            await db.SaveChangesAsync();
-
-            var department = new Department
-            {
-                Id = departmentId,
-                HospitalId = hospital.Id,
-                Name = "Medicine",
-                Code = $"MED-{Guid.NewGuid():N}"[..10]
-            };
-            var otherDepartment = new Department
-            {
-                Id = otherDepartmentId,
-                HospitalId = hospital.Id,
-                Name = "Cardiology",
-                Code = $"CAR-{Guid.NewGuid():N}"[..10]
-            };
-            db.Departments.AddRange(department, otherDepartment);
 
             var currentProfile = new StaffProfile
             {
@@ -100,32 +108,32 @@ public sealed class CurrentStaffContextApiTests
                 new StaffAssignment
                 {
                     StaffProfileId = currentProfile.Id,
-                    HospitalId = hospital.Id,
-                    DepartmentId = department.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = departmentId,
                     EffectiveFrom = effectiveFrom,
                     IsActive = true
                 },
                 new StaffAssignment
                 {
                     StaffProfileId = otherProfile.Id,
-                    HospitalId = hospital.Id,
-                    DepartmentId = department.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = departmentId,
                     EffectiveFrom = effectiveFrom,
                     IsActive = true
                 },
                 new StaffAssignment
                 {
                     StaffProfileId = currentProfile.Id,
-                    HospitalId = hospital.Id,
-                    DepartmentId = otherDepartment.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = otherDepartmentId,
                     EffectiveFrom = effectiveFrom,
                     IsActive = true
                 },
                 new StaffAssignment
                 {
                     StaffProfileId = otherProfile.Id,
-                    HospitalId = hospital.Id,
-                    DepartmentId = otherDepartment.Id,
+                    HospitalId = hospitalId,
+                    DepartmentId = otherDepartmentId,
                     EffectiveFrom = effectiveFrom,
                     IsActive = true
                 });
