@@ -1,0 +1,277 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using HeapCare.Api.Middleware;
+using HeapCare.Application.Clinical;
+using HeapCare.Application.Tenancy;
+using HeapCare.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace HeapCare.IntegrationTests;
+
+[Collection("PostgreSQL integration")]
+public sealed class CurrentStaffContextApiTests
+{
+    private readonly FacilityApiFactory _factory;
+
+    public CurrentStaffContextApiTests(FacilityApiFactory factory)
+    {
+        _factory = factory;
+        _factory.ResetDatabase();
+    }
+
+    [Fact]
+    public async Task CurrentStaffContextReturnsOnlyTheAuthenticatedUsersActiveLinkWithoutStaffRead()
+    {
+        var tenantId = Guid.NewGuid();
+        const string currentSubject = "current-staff-context-clinician";
+        const string otherSubject = "other-staff-context-clinician";
+
+        // ClinicalUser intentionally has no staff.read or clinician.identity.read
+        // grant. The endpoint returns only the caller's own minimal profile context.
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: currentSubject);
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: otherSubject);
+
+        Guid currentStaffId;
+        Guid otherStaffId;
+        Guid hospitalId;
+        Guid departmentId;
+
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            seedScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+
+            var hospital = new Hospital
+            {
+                Name = "Current Staff Context Test Hospital",
+                Code = $"CSC-{Guid.NewGuid():N}"[..12]
+            };
+            db.Hospitals.Add(hospital);
+            await db.SaveChangesAsync();
+
+            var department = new Department
+            {
+                HospitalId = hospital.Id,
+                Name = "Medicine",
+                Code = $"MED-{Guid.NewGuid():N}"[..10]
+            };
+            db.Departments.Add(department);
+
+            var currentProfile = new StaffProfile
+            {
+                StaffCode = $"CSC-{Guid.NewGuid():N}"[..18],
+                GivenName = "Synthetic",
+                FamilyName = "Current User",
+                ProviderDesignation = "Consultant",
+                IsActive = true
+            };
+            var otherProfile = new StaffProfile
+            {
+                StaffCode = $"CSC-{Guid.NewGuid():N}"[..18],
+                GivenName = "Synthetic",
+                FamilyName = "Other User",
+                ProviderDesignation = "Consultant",
+                IsActive = true
+            };
+            db.StaffProfiles.AddRange(currentProfile, otherProfile);
+            await db.SaveChangesAsync();
+
+            var effectiveFrom = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30);
+            db.StaffAssignments.AddRange(
+                new StaffAssignment
+                {
+                    StaffProfileId = currentProfile.Id,
+                    HospitalId = hospital.Id,
+                    DepartmentId = department.Id,
+                    EffectiveFrom = effectiveFrom,
+                    IsActive = true
+                },
+                new StaffAssignment
+                {
+                    StaffProfileId = otherProfile.Id,
+                    HospitalId = hospital.Id,
+                    DepartmentId = department.Id,
+                    EffectiveFrom = effectiveFrom,
+                    IsActive = true
+                });
+
+            var identities = await db.UserIdentities.AsNoTracking()
+                .Where(x => x.Issuer == TestJwtTokenFactory.Issuer &&
+                            (x.Subject == currentSubject || x.Subject == otherSubject))
+                .ToDictionaryAsync(x => x.Subject, x => x.Id);
+
+            var now = DateTimeOffset.UtcNow;
+            db.StaffIdentityLinks.AddRange(
+                new StaffIdentityLink
+                {
+                    StaffProfileId = currentProfile.Id,
+                    UserIdentityId = identities[currentSubject],
+                    Status = StaffIdentityLinkStatuses.Active,
+                    RequestedAtUtc = now,
+                    RequestedByIssuer = TestJwtTokenFactory.Issuer,
+                    RequestedBySubject = "independent-link-requester",
+                    ApprovedAtUtc = now,
+                    ApprovedByIssuer = TestJwtTokenFactory.Issuer,
+                    ApprovedBySubject = "independent-link-reviewer",
+                    ReasonCode = "integration-test-approved"
+                },
+                new StaffIdentityLink
+                {
+                    StaffProfileId = otherProfile.Id,
+                    UserIdentityId = identities[otherSubject],
+                    Status = StaffIdentityLinkStatuses.Active,
+                    RequestedAtUtc = now,
+                    RequestedByIssuer = TestJwtTokenFactory.Issuer,
+                    RequestedBySubject = "independent-link-requester",
+                    ApprovedAtUtc = now,
+                    ApprovedByIssuer = TestJwtTokenFactory.Issuer,
+                    ApprovedBySubject = "independent-link-reviewer",
+                    ReasonCode = "integration-test-approved"
+                });
+
+            await db.SaveChangesAsync();
+            currentStaffId = currentProfile.Id;
+            otherStaffId = otherProfile.Id;
+            hospitalId = hospital.Id;
+            departmentId = department.Id;
+        }
+
+        using var currentClient = CreateClient(tenantId, currentSubject);
+        using var otherClient = CreateClient(tenantId, otherSubject);
+
+        var currentResponse = await currentClient.GetAsync("/api/v1/me/staff-context");
+        Assert.Equal(HttpStatusCode.OK, currentResponse.StatusCode);
+        var currentContext = await currentResponse.Content.ReadFromJsonAsync<CurrentStaffContextDto>();
+        Assert.NotNull(currentContext);
+        Assert.Equal(currentStaffId, currentContext!.StaffProfileId);
+        var currentAssignment = Assert.Single(currentContext.Assignments);
+        Assert.Equal(hospitalId, currentAssignment.HospitalId);
+        Assert.Equal(departmentId, currentAssignment.DepartmentId);
+
+        var payload = await currentResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("staffCode", payload, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("givenName", payload, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("userIdentityId", payload, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(currentSubject, payload, StringComparison.Ordinal);
+
+        // A second authenticated user receives their own link, never the first
+        // user's staff profile. No client-supplied staff ID is accepted.
+        var otherResponse = await otherClient.GetAsync("/api/v1/me/staff-context");
+        Assert.Equal(HttpStatusCode.OK, otherResponse.StatusCode);
+        var otherContext = await otherResponse.Content.ReadFromJsonAsync<CurrentStaffContextDto>();
+        Assert.NotNull(otherContext);
+        Assert.Equal(otherStaffId, otherContext!.StaffProfileId);
+        Assert.NotEqual(currentStaffId, otherContext.StaffProfileId);
+    }
+
+    [Fact]
+    public async Task CurrentStaffContextDoesNotResolveRevokedLinksOrInactiveProfiles()
+    {
+        var tenantId = Guid.NewGuid();
+        const string revokedSubject = "revoked-staff-context-clinician";
+        const string inactiveSubject = "inactive-staff-context-clinician";
+
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.ClinicalUser, subject: revokedSubject);
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.ClinicalUser, subject: inactiveSubject);
+
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            seedScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+
+            var hospital = new Hospital
+            {
+                Name = "Staff Context Lifecycle Test Hospital",
+                Code = $"SCL-{Guid.NewGuid():N}"[..12]
+            };
+            db.Hospitals.Add(hospital);
+            await db.SaveChangesAsync();
+
+            var revokedProfile = new StaffProfile
+            {
+                StaffCode = $"SCL-{Guid.NewGuid():N}"[..18],
+                GivenName = "Synthetic",
+                FamilyName = "Revoked",
+                IsActive = true
+            };
+            var inactiveProfile = new StaffProfile
+            {
+                StaffCode = $"SCL-{Guid.NewGuid():N}"[..18],
+                GivenName = "Synthetic",
+                FamilyName = "Inactive",
+                IsActive = false
+            };
+            db.StaffProfiles.AddRange(revokedProfile, inactiveProfile);
+
+            var identities = await db.UserIdentities.AsNoTracking()
+                .Where(x => x.Issuer == TestJwtTokenFactory.Issuer &&
+                            (x.Subject == revokedSubject || x.Subject == inactiveSubject))
+                .ToDictionaryAsync(x => x.Subject, x => x.Id);
+            var now = DateTimeOffset.UtcNow;
+
+            db.StaffIdentityLinks.AddRange(
+                new StaffIdentityLink
+                {
+                    StaffProfileId = revokedProfile.Id,
+                    UserIdentityId = identities[revokedSubject],
+                    Status = StaffIdentityLinkStatuses.Revoked,
+                    RequestedAtUtc = now,
+                    RequestedByIssuer = TestJwtTokenFactory.Issuer,
+                    RequestedBySubject = "independent-link-requester",
+                    ApprovedAtUtc = now,
+                    ApprovedByIssuer = TestJwtTokenFactory.Issuer,
+                    ApprovedBySubject = "independent-link-reviewer",
+                    RevokedAtUtc = now,
+                    RevokedByIssuer = TestJwtTokenFactory.Issuer,
+                    RevokedBySubject = "independent-link-reviewer",
+                    ReasonCode = "integration-test-revoked"
+                },
+                new StaffIdentityLink
+                {
+                    StaffProfileId = inactiveProfile.Id,
+                    UserIdentityId = identities[inactiveSubject],
+                    Status = StaffIdentityLinkStatuses.Active,
+                    RequestedAtUtc = now,
+                    RequestedByIssuer = TestJwtTokenFactory.Issuer,
+                    RequestedBySubject = "independent-link-requester",
+                    ApprovedAtUtc = now,
+                    ApprovedByIssuer = TestJwtTokenFactory.Issuer,
+                    ApprovedBySubject = "independent-link-reviewer",
+                    ReasonCode = "integration-test-approved"
+                });
+
+            await db.SaveChangesAsync();
+        }
+
+        using var revokedClient = CreateClient(tenantId, revokedSubject);
+        using var inactiveClient = CreateClient(tenantId, inactiveSubject);
+
+        var revokedResponse = await revokedClient.GetAsync("/api/v1/me/staff-context");
+        var inactiveResponse = await inactiveClient.GetAsync("/api/v1/me/staff-context");
+
+        Assert.Equal(HttpStatusCode.NotFound, revokedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, inactiveResponse.StatusCode);
+    }
+
+    private HttpClient CreateClient(Guid tenantId, string subject)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", TestJwtTokenFactory.CreateToken(subject));
+        client.DefaultRequestHeaders.Add(
+            TenantContextMiddleware.HeaderName,
+            tenantId.ToString("D"));
+        return client;
+    }
+}
