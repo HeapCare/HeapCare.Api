@@ -29,8 +29,8 @@ public sealed class CurrentStaffContextApiTests
         const string currentSubject = "current-staff-context-clinician";
         const string otherSubject = "other-staff-context-clinician";
 
-        // ClinicalUser intentionally has no staff.read or clinician.identity.read
-        // grant. The endpoint returns only the caller's own minimal profile context.
+        // PatientRegistrar has appointment.read but does not have staff.read or
+        // clinician.identity.read. The caller still receives only their own profile.
         var hospitalId = Guid.NewGuid();
         var departmentId = Guid.NewGuid();
         var otherDepartmentId = Guid.NewGuid();
@@ -77,11 +77,11 @@ public sealed class CurrentStaffContextApiTests
         }
 
         await _factory.SeedTenantMembershipAsync(
-            tenantId, TenantRoles.ClinicalUser,
+            tenantId, TenantRoles.PatientRegistrar,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
             subject: currentSubject);
         await _factory.SeedTenantMembershipAsync(
-            tenantId, TenantRoles.ClinicalUser,
+            tenantId, TenantRoles.PatientRegistrar,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
             subject: otherSubject);
 
@@ -303,6 +303,114 @@ public sealed class CurrentStaffContextApiTests
 
         Assert.Equal(HttpStatusCode.NotFound, revokedResponse.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, inactiveResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task CurrentStaffContextReturnsNoAssignmentsWithoutAppointmentRead()
+    {
+        var tenantId = Guid.NewGuid();
+        const string subject = "staff-context-without-appointment-read";
+
+        Guid hospitalId;
+        Guid departmentId;
+        Guid staffProfileId;
+
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            seedScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            db.Tenants.Add(new Tenant
+            {
+                Id = tenantId,
+                Name = "Staff Context Without Appointment Read Tenant",
+                Slug = $"sca-{tenantId:N}",
+                Status = TenantStatuses.Active
+            });
+            await db.SaveChangesAsync();
+
+            var hospital = new Hospital
+            {
+                Name = "Staff Context Without Appointment Read Hospital",
+                Code = $"SCA-{Guid.NewGuid():N}"[..12]
+            };
+            db.Hospitals.Add(hospital);
+            await db.SaveChangesAsync();
+
+            var department = new Department
+            {
+                HospitalId = hospital.Id,
+                Name = "Medicine",
+                Code = $"MED-{Guid.NewGuid():N}"[..10]
+            };
+            db.Departments.Add(department);
+            await db.SaveChangesAsync();
+
+            hospitalId = hospital.Id;
+            departmentId = department.Id;
+        }
+
+        // ClinicalUser has no appointment.read grant. A broad tenant membership
+        // must not expose the linked clinician's appointment assignments.
+        await _factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.ClinicalUser,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: subject);
+
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            seedScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var profile = new StaffProfile
+            {
+                StaffCode = $"SCA-{Guid.NewGuid():N}"[..18],
+                GivenName = "Synthetic",
+                FamilyName = "Unassigned",
+                ProviderDesignation = "Consultant",
+                IsActive = true
+            };
+            db.StaffProfiles.Add(profile);
+            await db.SaveChangesAsync();
+
+            db.StaffAssignments.Add(new StaffAssignment
+            {
+                StaffProfileId = profile.Id,
+                HospitalId = hospitalId,
+                DepartmentId = departmentId,
+                EffectiveFrom = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30),
+                IsActive = true
+            });
+
+            var identityId = await db.UserIdentities.AsNoTracking()
+                .Where(x => x.Issuer == TestJwtTokenFactory.Issuer && x.Subject == subject)
+                .Select(x => x.Id)
+                .SingleAsync();
+            var now = DateTimeOffset.UtcNow;
+            db.StaffIdentityLinks.Add(new StaffIdentityLink
+            {
+                StaffProfileId = profile.Id,
+                UserIdentityId = identityId,
+                Status = StaffIdentityLinkStatuses.Active,
+                RequestedAtUtc = now,
+                RequestedByIssuer = TestJwtTokenFactory.Issuer,
+                RequestedBySubject = "independent-link-requester",
+                ApprovedAtUtc = now,
+                ApprovedByIssuer = TestJwtTokenFactory.Issuer,
+                ApprovedBySubject = "independent-link-reviewer",
+                ReasonCode = "integration-test-approved-without-appointment-read"
+            });
+            await db.SaveChangesAsync();
+            staffProfileId = profile.Id;
+        }
+
+        using var client = CreateClient(tenantId, subject);
+        var response = await client.GetAsync("/api/v1/me/staff-context");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var context = await response.Content.ReadFromJsonAsync<CurrentStaffContextDto>();
+        Assert.NotNull(context);
+        Assert.Equal(staffProfileId, context!.StaffProfileId);
+        Assert.Empty(context.Assignments);
     }
 
     private HttpClient CreateClient(Guid tenantId, string subject)
