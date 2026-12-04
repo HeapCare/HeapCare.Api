@@ -25,6 +25,62 @@ public sealed class ClinicianIdentityService(
     private string? Subject =>
         httpContextAccessor.HttpContext?.User.FindFirst("sub")?.Value;
 
+    /// <summary>
+    /// Resolves only the authenticated user's explicitly approved staff link
+    /// within the active tenant. This is self-context, not staff-directory access
+    /// and does not grant clinical authority.
+    /// </summary>
+    public async Task<ClinicianIdentityResult<CurrentStaffContextDto>> GetCurrentStaffContextAsync(
+        CancellationToken ct)
+    {
+        if (!HasActor())
+            return Fail<CurrentStaffContextDto>("Validated actor identity is required.", 401);
+
+        var identityId = await db.UserIdentities.AsNoTracking()
+            .Where(x => x.Issuer == Issuer && x.Subject == Subject)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(ct);
+        if (!identityId.HasValue)
+            return Fail<CurrentStaffContextDto>("No staff profile is linked to this account.", 404);
+
+        // StaffIdentityLinks are tenant-filtered by HeapCareDbContext. Resolve
+        // the active link for this exact OIDC issuer+subject; never match by email,
+        // name, designation or a client-supplied staff ID.
+        var linkedStaffIds = await db.StaffIdentityLinks.AsNoTracking()
+            .Where(x => x.UserIdentityId == identityId.Value &&
+                        x.Status == StaffIdentityLinkStatuses.Active)
+            .Select(x => x.StaffProfileId)
+            .Distinct()
+            .Take(2)
+            .ToListAsync(ct);
+
+        if (linkedStaffIds.Count == 0)
+            return Fail<CurrentStaffContextDto>("No active staff profile link is configured for this account.", 404);
+        if (linkedStaffIds.Count > 1)
+            return Fail<CurrentStaffContextDto>(
+                "More than one active staff profile link is configured. Contact the tenant administrator.", 409);
+
+        var staffProfileId = linkedStaffIds[0];
+        var profileIsActive = await db.StaffProfiles.AsNoTracking()
+            .AnyAsync(x => x.Id == staffProfileId && x.IsActive, ct);
+        if (!profileIsActive)
+            return Fail<CurrentStaffContextDto>("The linked staff profile is inactive.", 404);
+
+        var assignments = await db.StaffAssignments.AsNoTracking()
+            .Where(x => x.StaffProfileId == staffProfileId && x.IsActive)
+            .OrderBy(x => x.HospitalId)
+            .ThenBy(x => x.DepartmentId)
+            .ThenBy(x => x.EffectiveFrom)
+            .Select(x => new CurrentStaffAssignmentDto(
+                x.HospitalId,
+                x.DepartmentId,
+                x.EffectiveFrom,
+                x.EffectiveTo))
+            .ToListAsync(ct);
+
+        return Ok(new CurrentStaffContextDto(staffProfileId, assignments));
+    }
+
     public async Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RequestLinkAsync(
         ClinicianIdentityLinkRequest input, CancellationToken ct)
     {
