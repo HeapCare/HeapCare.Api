@@ -87,8 +87,19 @@ public sealed record ClinicianIdentityResult<T>(T? Value, string? Error, int Sta
     public static ClinicianIdentityResult<T> Failure(string error, int statusCode) => new(default, error, statusCode);
 }
 
+public sealed record CurrentStaffContextDto(
+    Guid StaffProfileId,
+    IReadOnlyList<CurrentStaffAssignmentDto> Assignments);
+
+public sealed record CurrentStaffAssignmentDto(
+    Guid HospitalId,
+    Guid? DepartmentId,
+    DateOnly EffectiveFrom,
+    DateOnly? EffectiveTo);
+
 public interface IClinicianIdentityService
 {
+    Task<ClinicianIdentityResult<CurrentStaffContextDto>> GetCurrentStaffContextAsync(CancellationToken ct);
     Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RequestLinkAsync(ClinicianIdentityLinkRequest input, CancellationToken ct);
     Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> ApproveLinkAsync(Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
     Task<ClinicianIdentityResult<ClinicianIdentityLinkDto>> RejectLinkAsync(Guid staffId, Guid linkId, ClinicianIdentityLinkReview input, CancellationToken ct);
