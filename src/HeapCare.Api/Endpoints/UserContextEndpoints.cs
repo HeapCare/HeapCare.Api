@@ -1,4 +1,5 @@
 using HeapCare.Api.Security;
+using HeapCare.Application.Clinical;
 using HeapCare.Application.Tenancy;
 
 namespace HeapCare.Api;
@@ -51,6 +52,29 @@ public static class UserContextEndpoints
                     items, result.Page, result.PageSize, result.TotalCount));
             })
             .WithName("ListCurrentUserTenantContexts");
+
+        // This tenant-scoped route is intentionally separate from the
+        // user-scoped multi-tenant context endpoint above. TenantContextMiddleware
+        // verifies active membership and applies the current tenant filter.
+        var tenantGroup = endpoints
+            .MapGroup("/api/v1/me")
+            .WithTags("User context")
+            .WithMetadata(TenantScopedEndpointMetadata.Instance)
+            .RequireAuthorization();
+
+        tenantGroup.MapGet("/staff-context", async (
+                IClinicianIdentityService clinicianIdentityService,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await clinicianIdentityService.GetCurrentStaffContextAsync(cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(result.Value)
+                    : Results.Problem(
+                        title: "Current staff context unavailable",
+                        detail: result.Error,
+                        statusCode: result.StatusCode);
+            })
+            .WithName("GetCurrentStaffContext");
 
         return endpoints;
     }
