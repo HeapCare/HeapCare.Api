@@ -1,7 +1,7 @@
 # Inpatient (IPD) API contract
 
-**Status:** Initial ADT and bed-placement API plus OPD-linked admission request/approval are implemented on `feat/ipd-admission-request-mainline-20261201`; this branch is not yet merged or enabled for production use. Positive access remains gated by the hospital-approved IPD permission matrix.  
-**Runtime scope:** Admission creation, admission list/detail, OPD-linked admission request and decision workflow, first bed assignment and same-Hospital bed transfer.  
+**Status:** The IPD ADT routes, OPD-linked admission-request lifecycle and read-only bed-occupancy endpoint are present on `main`. The read-only board was added in [API #204](https://github.com/HeapCare/HeapCare.Api/pull/204) after assignment-scope hardening in [API #201](https://github.com/HeapCare/HeapCare.Api/pull/201). This is an implementation status only: IPD access remains fail-closed for baseline roles and no hospital policy or production activation is implied.  
+**Runtime scope:** Admission creation and list/detail, OPD-linked admission request and decision workflow, first bed assignment, same-Hospital bed transfer, and a paginated read-only bed-occupancy board.  
 **Not implemented:** Inpatient admission cancellation and discharge endpoints/services. Cancelling a pending admission request is separate from cancelling an already-created inpatient admission.
 
 This document describes the current API implementation. It does not approve hospital policy, clinical privileges or role grants. See the [IPD workflow approval worksheet](https://github.com/HeapCare/HeapCare.Doc/blob/main/product/workflows/ipd-hospital-policy-decision-worksheet.md) and [ADR-018](https://github.com/HeapCare/HeapCare.Doc/blob/main/architecture/decisions/ADR-018-inpatient-ADT-bed-management-boundaries.md) for the decision boundary.
@@ -19,7 +19,7 @@ The dedicated permission identifiers are:
 
 | API policy | Permission | Operation |
 |---|---|---|
-| `InpatientRead` | `inpatient.read` | List and read admissions |
+| `InpatientRead` | `inpatient.read` | List/read admissions and view read-only bed occupancy |
 | `InpatientAdmit` | `inpatient.admit` | Create an admission |
 | `InpatientBedAssign` | `inpatient.bed.assign` | Assign the first bed |
 | `InpatientBedTransfer` | `inpatient.bed.transfer` | Transfer an active placement |
@@ -38,6 +38,7 @@ Base path: `/api/v1/hospitals/{hospitalId}/ipd`
 |---|---|---|---|
 | POST | `/admissions` | `InpatientAdmit` | Create an inpatient episode |
 | GET | `/admissions` | `InpatientRead` | List admissions with paging and optional status |
+| GET | `/beds` | `InpatientRead` | Read paginated bed occupancy and facility labels only; no patient/admission identity or bed-readiness state |
 | GET | `/admissions/{admissionId}` | `InpatientRead` | Read an admission and visible placement history |
 | POST | `/admissions/{admissionId}/bed-placement` | `InpatientBedAssign` | Assign the first bed |
 | POST | `/admissions/{admissionId}/bed-transfer` | `InpatientBedTransfer` | Transfer to another bed in the same Hospital |
@@ -80,6 +81,14 @@ Request statuses are `Pending`, `Approved`, `Rejected` and `Cancelled`. The sour
 
 This is an implementation checkpoint, not clinical/security approval or production enablement. The hospital-approved IPD role matrix and operational rules remain separate governance decisions.
 
+### Mainline update — 5 December 2026
+
+- The endpoint inventory on API `main` includes `GET /api/v1/hospitals/{hospitalId}/ipd/beds`, protected by the dedicated `InpatientRead` policy.
+- API [#201](https://github.com/HeapCare/HeapCare.Api/pull/201) merged the canonical same-assignment authorization hardening. API [#204](https://github.com/HeapCare/HeapCare.Api/pull/204) merged the read-only bed occupancy endpoint as `873204e3aa6421f9290f2c564ba927fc60a4dd7b`.
+- The bed-board service derives visibility from tenant/hospital/department scope on the same active assignment and returns facility labels plus active/occupied flags only. PostgreSQL integration coverage includes department and hospital scope, split-assignment non-borrowing, inactive-but-occupied state, fail-closed context and identifier-free serialization.
+- Local [#97](https://github.com/HeapCare/HeapCare.Local/pull/97) is adding real-Keycloak negative-access acceptance for this endpoint across the five baseline tenant roles and PlatformOperator. Its exact-head full-stack run remains a separate pending acceptance gate.
+- No baseline role receives `inpatient.read`, `inpatient.admit`, `inpatient.bed.assign`, `inpatient.bed.transfer`, `inpatient.admission.cancel` or `inpatient.admission.discharge`. The initial bed board is read-only and does not establish readiness/reservation policy.
+
 ### Create an admission
 
 `POST /admissions`
@@ -121,6 +130,23 @@ A tenant-wide or selected-Hospital scope can list admissions at that Hospital. A
 The response contains the admission and only the placement history visible to the caller's organization scope. A department-only member can read an admission only when its current placement is in an assigned department; an admission without a current placement is not visible through a department-only scope. Historical movements outside the caller's assigned departments are omitted.
 
 Requests for a missing or out-of-scope admission return a non-disclosing `404 Not Found`.
+
+### Read the bed occupancy board
+
+`GET /beds?page=1&pageSize=100`
+
+The endpoint requires `inpatient.read` and returns a paginated, read-only view. The page contains `items`, `page`, `pageSize`, `totalCount` and `totalPages`. Each item contains Department, Ward, Room and Bed identifiers/labels, the bed number, `isActive` and `isOccupied`. It deliberately does not return patient, admission, MRN, encounter or clinical identifiers.
+
+The default and maximum page size are 100. A page below 1 is normalized to 1; a page size below 1 uses the default, and values above 100 are capped at 100. Rows have stable ordering by Department, Ward, Room, Bed number and Bed ID.
+
+Visibility is calculated from the same active persisted role assignment that supplies `inpatient.read`:
+
+- A Tenant- or Hospital-scoped `inpatient.read` assignment can view the requested Hospital's board.
+- An exact Department-scoped assignment sees only beds in that Department.
+- A parent Hospital context by itself does not grant hospital-wide visibility; a qualifying read assignment is still required.
+- An uninitialized or tenant-mismatched role-assignment context fails closed.
+
+Occupancy reflects an unended inpatient bed-placement record at the requested Hospital. Inactive beds remain visible and activity/occupancy are separate flags so an inactive-but-occupied bed is not hidden. `Unoccupied` means only that there is no active placement; it does not mean cleaned, reserved, ready or clinically available. The board has no bed assignment, transfer, reservation, cleaning or readiness controls.
 
 ### Assign the first bed
 
