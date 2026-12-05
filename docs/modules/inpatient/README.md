@@ -26,7 +26,7 @@ The dedicated permission identifiers are:
 | `InpatientAdmissionCancel` | `inpatient.admission.cancel` | Reserved for a future cancellation operation |
 | `InpatientDischarge` | `inpatient.admission.discharge` | Reserved for a future discharge operation |
 
-**Current grant state:** none of these permissions is granted to HospitalAdmin, FacilityManager, FacilityViewer, PatientRegistrar or ClinicalUser. PlatformOperator is a separate global identity and receives no implicit tenant clinical access. Consequently, existing roles receive HTTP 403 from the implemented IPD routes until a hospital-approved role/operation/scope matrix is accepted and implemented through a separate reviewed change.
+**Current grant state:** none of the six ADT/bed permissions listed above is granted to HospitalAdmin, FacilityManager, FacilityViewer, PatientRegistrar or ClinicalUser. PlatformOperator is a separate global identity and receives no implicit tenant clinical access. These baseline identities therefore receive HTTP 403 from the ADT and bed-board routes. Admission-request routes use the separate `inpatient.admission.request` and `inpatient.admission.approve` permissions; those remain custom-role and verified-clinician/reviewer-governance gated and are not inherited by baseline roles.
 
 Do not reuse OPD, patient-registration, facility or billing permissions to open IPD.
 
