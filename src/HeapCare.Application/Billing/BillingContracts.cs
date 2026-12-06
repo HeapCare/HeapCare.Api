@@ -36,6 +36,9 @@ public sealed record InvoiceDto(
     Guid Id, Guid HospitalId, Guid QueueEntryId, Guid PatientId, string InvoiceNumber,
     DateTimeOffset IssuedAtUtc, string Status, decimal Subtotal, decimal AmountPaid,
     decimal BalanceDue, IReadOnlyList<InvoiceLineDto> Lines);
+public sealed record PendingInvoiceVisitDto(int TokenNumber, string Status, DateTimeOffset CheckedInAtUtc);
+public sealed record PendingInvoiceVisitPage(
+    IReadOnlyList<PendingInvoiceVisitDto> Items, int Page, int PageSize, int TotalCount);
 public sealed record PaymentCreateInput(decimal Amount, string Method, string? Reference);
 public sealed record PaymentDto(Guid Id, Guid InvoiceId, string ReceiptNumber, decimal Amount, string Method, string? Reference, DateTimeOffset PaidAtUtc);
 public sealed record ReceiptDto(string ReceiptNumber, string InvoiceNumber, Guid HospitalId, Guid PatientId, decimal Amount, string Method, string? Reference, DateTimeOffset PaidAtUtc);
@@ -55,6 +58,8 @@ public interface IBillingService
     Task<BillingResult<InvoiceDto>> CreateInvoiceAsync(Guid hospitalId, InvoiceCreateInput input, CancellationToken ct);
     Task<BillingResult<InvoiceDto>> GetInvoiceAsync(Guid hospitalId, Guid invoiceId, CancellationToken ct);
     Task<BillingResult<InvoiceDto>> GetInvoiceForVisitAsync(Guid hospitalId, Guid queueEntryId, CancellationToken ct);
+    Task<BillingResult<PendingInvoiceVisitPage>> ListPendingInvoiceVisitsAsync(
+        Guid hospitalId, Guid departmentId, DateOnly businessDate, int page, int pageSize, CancellationToken ct);
     Task<BillingResult<IReadOnlyList<PaymentDto>>> ListPaymentsAsync(Guid hospitalId, Guid invoiceId, CancellationToken ct);
     Task<BillingResult<PaymentDto>> RecordPaymentAsync(Guid hospitalId, Guid invoiceId, PaymentCreateInput input, CancellationToken ct);
     Task<BillingResult<ReceiptDto>> GetReceiptAsync(Guid hospitalId, Guid paymentId, CancellationToken ct);

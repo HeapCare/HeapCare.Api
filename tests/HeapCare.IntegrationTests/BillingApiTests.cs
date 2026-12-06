@@ -395,6 +395,75 @@ public sealed class BillingApiTests
     }
 
     [Fact]
+    public async Task PendingInvoiceWorklistIsDepartmentScopedPagedAndContainsNoPatientIdentity()
+    {
+        var tenantId = Guid.NewGuid();
+        var (hospitalId, departmentId, billedQueueEntryId, patientId) = await SeedVisitAsync(tenantId);
+        var otherDepartmentId = await SeedDepartmentAsync(tenantId, hospitalId, "Cardiology", "CARD");
+
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)]);
+        await _factory.SeedTenantMembershipAsync(
+            tenantId, TenantRoles.PatientRegistrar,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Department, hospitalId, departmentId)],
+            subject: "pending-invoice-department-cashier");
+
+        using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
+        using var cashier = CreateClient(tenantId, "pending-invoice-department-cashier");
+
+        var serviceResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/billing/service-items",
+            new BillingServiceItemInput("CONSULT", "OPD Consultation", "Consultation", 500m));
+        Assert.Equal(HttpStatusCode.Created, serviceResponse.StatusCode);
+        var serviceItem = await serviceResponse.Content.ReadFromJsonAsync<BillingServiceItemDto>();
+        Assert.NotNull(serviceItem);
+
+        var invoiceResponse = await cashier.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/billing/invoices",
+            new InvoiceCreateInput(billedQueueEntryId, [new InvoiceLineInput(serviceItem!.Id, 1)]));
+        Assert.Equal(HttpStatusCode.Created, invoiceResponse.StatusCode);
+
+        var oldest = new DateTimeOffset(2026, 11, 24, 8, 0, 0, TimeSpan.Zero);
+        await SeedQueueEntryAsync(tenantId, hospitalId, departmentId, patientId, 2, "InProgress", oldest);
+        await SeedQueueEntryAsync(tenantId, hospitalId, departmentId, patientId, 4, "Completed", oldest.AddMinutes(10));
+        await SeedQueueEntryAsync(tenantId, hospitalId, departmentId, patientId, 3, "Waiting", oldest.AddMinutes(5));
+        await SeedQueueEntryAsync(tenantId, hospitalId, otherDepartmentId, patientId, 9, "InProgress", oldest.AddMinutes(-5));
+
+        var firstPageResponse = await cashier.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/billing/visits/pending-invoice" +
+            $"?departmentId={departmentId:D}&businessDate=2026-11-24&page=1&pageSize=1");
+        Assert.Equal(HttpStatusCode.OK, firstPageResponse.StatusCode);
+        var firstPageBody = await firstPageResponse.Content.ReadAsStringAsync();
+        var firstPage = await firstPageResponse.Content.ReadFromJsonAsync<PendingInvoiceVisitPage>();
+        Assert.NotNull(firstPage);
+        Assert.Equal(1, firstPage!.Page);
+        Assert.Equal(1, firstPage.PageSize);
+        Assert.Equal(2, firstPage.TotalCount);
+        var firstItem = Assert.Single(firstPage.Items);
+        Assert.Equal(2, firstItem.TokenNumber);
+        Assert.Equal("InProgress", firstItem.Status);
+        Assert.Equal(oldest, firstItem.CheckedInAtUtc);
+
+        var secondPage = await cashier.GetFromJsonAsync<PendingInvoiceVisitPage>(
+            $"/api/v1/hospitals/{hospitalId:D}/billing/visits/pending-invoice" +
+            $"?departmentId={departmentId:D}&businessDate=2026-11-24&page=2&pageSize=1");
+        Assert.NotNull(secondPage);
+        Assert.Equal(4, Assert.Single(secondPage!.Items).TokenNumber);
+
+        Assert.DoesNotContain(patientId.ToString("D"), firstPageBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("patientId", firstPageBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("queueEntryId", firstPageBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Asha", firstPageBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Patil", firstPageBody, StringComparison.OrdinalIgnoreCase);
+
+        var outOfScopeResponse = await cashier.GetAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/billing/visits/pending-invoice" +
+            $"?departmentId={otherDepartmentId:D}&businessDate=2026-11-24");
+        Assert.Equal(HttpStatusCode.NotFound, outOfScopeResponse.StatusCode);
+    }
+
+    [Fact]
     public async Task ConcurrentPaymentsCannotOverpayAnInvoice()
     {
         var tenantId = Guid.NewGuid();
@@ -440,6 +509,46 @@ public sealed class BillingApiTests
         Assert.Equal(300m, refreshed!.AmountPaid);
         Assert.Equal(200m, refreshed.BalanceDue);
         Assert.Equal(InvoiceStatuses.PartiallyPaid, refreshed.Status);
+    }
+
+    private async Task<Guid> SeedDepartmentAsync(
+        Guid tenantId, Guid hospitalId, string name, string code)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var department = new Department { HospitalId = hospitalId, Name = name, Code = code };
+        db.Departments.Add(department);
+        await db.SaveChangesAsync();
+        return department.Id;
+    }
+
+    private async Task SeedQueueEntryAsync(
+        Guid tenantId,
+        Guid hospitalId,
+        Guid departmentId,
+        Guid patientId,
+        int tokenNumber,
+        string status,
+        DateTimeOffset checkedInAtUtc)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        db.QueueEntries.Add(new QueueEntry
+        {
+            HospitalId = hospitalId,
+            DepartmentId = departmentId,
+            PatientId = patientId,
+            QueueDateLocal = new DateOnly(2026, 11, 24),
+            TimeZoneId = "Asia/Kolkata",
+            TokenNumber = tokenNumber,
+            Status = status,
+            CheckedInAtUtc = checkedInAtUtc,
+            StartedAtUtc = status == "InProgress" ? checkedInAtUtc : null,
+            CompletedAtUtc = status == "Completed" ? checkedInAtUtc : null
+        });
+        await db.SaveChangesAsync();
     }
 
     private async Task<(Guid HospitalId, Guid DepartmentId, Guid QueueEntryId, Guid PatientId)> SeedVisitAsync(Guid tenantId)

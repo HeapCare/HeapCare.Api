@@ -42,6 +42,16 @@ public static class BillingEndpoints
                 : Results.Problem(title: "Invoice creation failed", detail: result.Error, statusCode: result.StatusCode);
         }).WithName("CreateBillingInvoice").RequireAuthorization(AuthorizationPolicies.BillingInvoiceManage);
 
+        group.MapGet("/visits/pending-invoice", async (
+            Guid hospitalId, Guid departmentId, DateOnly businessDate, IBillingService service,
+            CancellationToken ct, int page = 1, int pageSize = 25) =>
+        {
+            var result = await service.ListPendingInvoiceVisitsAsync(
+                hospitalId, departmentId, businessDate, page, pageSize, ct);
+            return result.IsSuccess ? Results.Ok(result.Value) :
+                Results.Problem(title: "Pending billing visits unavailable", detail: result.Error, statusCode: result.StatusCode);
+        }).WithName("ListPendingBillingVisits").RequireAuthorization(AuthorizationPolicies.BillingInvoiceManage);
+
         group.MapGet("/visits/{queueEntryId:guid}/invoice", async (Guid hospitalId, Guid queueEntryId, IBillingService service, CancellationToken ct) =>
         {
             var result = await service.GetInvoiceForVisitAsync(hospitalId, queueEntryId, ct);
