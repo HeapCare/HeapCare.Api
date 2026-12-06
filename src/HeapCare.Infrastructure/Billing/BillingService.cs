@@ -139,6 +139,44 @@ public sealed class BillingService(
         return BillingResult<InvoiceDto>.Success(ToInvoiceDto(invoice, lines, paid));
     }
 
+    public async Task<BillingResult<PendingInvoiceVisitPage>> ListPendingInvoiceVisitsAsync(
+        Guid hospitalId, Guid departmentId, DateOnly businessDate, int page, int pageSize, CancellationToken ct)
+    {
+        if (departmentId == Guid.Empty || businessDate == default)
+            return BillingResult<PendingInvoiceVisitPage>.Failure("A department and business date are required.", 400);
+
+        // Verify the requested department against the same active role assignment
+        // that grants invoice management; a route-level policy is not sufficient.
+        if (!roleAssignmentContext.CanManageDepartment(BillingPermissions.InvoiceManage, hospitalId, departmentId))
+            return BillingResult<PendingInvoiceVisitPage>.Failure("Billing visits not found.", 404);
+
+        page = Math.Max(1, Math.Min(page, 2_000_000));
+        pageSize = pageSize < 1 ? 25 : Math.Min(pageSize, 100);
+
+        var query = db.QueueEntries.AsNoTracking().Where(entry =>
+            entry.HospitalId == hospitalId &&
+            entry.DepartmentId == departmentId &&
+            entry.QueueDateLocal == businessDate &&
+            (entry.Status == "InProgress" || entry.Status == "Completed") &&
+            !db.BillingInvoices.Any(invoice =>
+                invoice.HospitalId == hospitalId && invoice.QueueEntryId == entry.Id));
+
+        var totalCount = await query.CountAsync(ct);
+        var items = await query
+            .OrderBy(entry => entry.CheckedInAtUtc)
+            .ThenBy(entry => entry.TokenNumber)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(entry => new PendingInvoiceVisitDto(
+                entry.TokenNumber,
+                entry.Status,
+                entry.CheckedInAtUtc!.Value))
+            .ToListAsync(ct);
+
+        return BillingResult<PendingInvoiceVisitPage>.Success(
+            new PendingInvoiceVisitPage(items, page, pageSize, totalCount));
+    }
+
     public async Task<BillingResult<InvoiceDto>> GetInvoiceForVisitAsync(
         Guid hospitalId, Guid queueEntryId, CancellationToken ct)
     {
