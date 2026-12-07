@@ -75,7 +75,7 @@ public static class BillingEndpoints
         })
         .WithName("GetBillingInvoicePatientIdentity")
         .RequireAuthorization(AuthorizationPolicies.BillingInvoiceRead)
-        .RequireAuthorization(AuthorizationPolicies.PatientIdentityRead);
+        .RequireAuthorization(AuthorizationPolicies.BillingPatientIdentityRead);
 
         group.MapGet("/invoices/{invoiceId:guid}/payments", async (
             Guid hospitalId, Guid invoiceId, IBillingService service, CancellationToken ct) =>
