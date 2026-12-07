@@ -66,6 +66,17 @@ public static class BillingEndpoints
                 Results.Problem(title: "Invoice not found", detail: result.Error, statusCode: result.StatusCode);
         }).WithName("GetBillingInvoice").RequireAuthorization(AuthorizationPolicies.BillingInvoiceRead);
 
+        group.MapGet("/invoices/{invoiceId:guid}/patient-identity", async (
+            Guid hospitalId, Guid invoiceId, IBillingService service, CancellationToken ct) =>
+        {
+            var result = await service.GetInvoicePatientIdentityAsync(hospitalId, invoiceId, ct);
+            return result.IsSuccess ? Results.Ok(result.Value) :
+                Results.Problem(title: "Invoice patient identity not found", detail: result.Error, statusCode: result.StatusCode);
+        })
+        .WithName("GetBillingInvoicePatientIdentity")
+        .RequireAuthorization(AuthorizationPolicies.BillingInvoiceRead)
+        .RequireAuthorization(AuthorizationPolicies.PatientIdentityRead);
+
         group.MapGet("/invoices/{invoiceId:guid}/payments", async (
             Guid hospitalId, Guid invoiceId, IBillingService service, CancellationToken ct) =>
         {

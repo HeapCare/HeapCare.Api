@@ -36,6 +36,14 @@ public sealed record InvoiceDto(
     Guid Id, Guid HospitalId, Guid QueueEntryId, Guid PatientId, string InvoiceNumber,
     DateTimeOffset IssuedAtUtc, string Status, decimal Subtotal, decimal AmountPaid,
     decimal BalanceDue, IReadOnlyList<InvoiceLineDto> Lines);
+
+/// <summary>
+/// Minimum-necessary patient identity for a single Hospital invoice.
+/// Date of birth and other chart demographics are intentionally not part of this contract.
+/// </summary>
+public sealed record BillingInvoicePatientIdentityDto(
+    string PatientName,
+    string? MedicalRecordNumber);
 public sealed record PendingInvoiceVisitDto(int TokenNumber, string Status, DateTimeOffset CheckedInAtUtc);
 public sealed record PendingInvoiceVisitPage(
     IReadOnlyList<PendingInvoiceVisitDto> Items, int Page, int PageSize, int TotalCount);
@@ -57,6 +65,8 @@ public interface IBillingService
     Task<BillingResult<IReadOnlyList<BillingServiceItemDto>>> ListServiceItemsAsync(Guid hospitalId, bool includeInactive, CancellationToken ct);
     Task<BillingResult<InvoiceDto>> CreateInvoiceAsync(Guid hospitalId, InvoiceCreateInput input, CancellationToken ct);
     Task<BillingResult<InvoiceDto>> GetInvoiceAsync(Guid hospitalId, Guid invoiceId, CancellationToken ct);
+    Task<BillingResult<BillingInvoicePatientIdentityDto>> GetInvoicePatientIdentityAsync(
+        Guid hospitalId, Guid invoiceId, CancellationToken ct);
     Task<BillingResult<InvoiceDto>> GetInvoiceForVisitAsync(Guid hospitalId, Guid queueEntryId, CancellationToken ct);
     Task<BillingResult<PendingInvoiceVisitPage>> ListPendingInvoiceVisitsAsync(
         Guid hospitalId, Guid departmentId, DateOnly businessDate, int page, int pageSize, CancellationToken ct);

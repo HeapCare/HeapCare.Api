@@ -1,4 +1,5 @@
 using HeapCare.Application.Billing;
+using HeapCare.Application.Patients;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -137,6 +138,73 @@ public sealed class BillingService(
                 x.Id, x.ServiceCode, x.Description, x.Quantity, x.UnitPrice, x.LineTotal)).ToListAsync(ct);
         var paid = await db.BillingPayments.Where(x => x.InvoiceId == invoice.Id).SumAsync(x => (decimal?)x.Amount, ct) ?? 0m;
         return BillingResult<InvoiceDto>.Success(ToInvoiceDto(invoice, lines, paid));
+    }
+
+    public async Task<BillingResult<BillingInvoicePatientIdentityDto>> GetInvoicePatientIdentityAsync(
+        Guid hospitalId, Guid invoiceId, CancellationToken ct)
+    {
+        if (hospitalId == Guid.Empty || invoiceId == Guid.Empty)
+            return BillingResult<BillingInvoicePatientIdentityDto>.Failure("Invoice not found.", 404);
+
+        var invoice = await db.BillingInvoices.AsNoTracking()
+            .Where(value => value.Id == invoiceId && value.HospitalId == hospitalId)
+            .Select(value => new { value.PatientId, value.DepartmentId })
+            .FirstOrDefaultAsync(ct);
+
+        if (invoice is null)
+            return BillingResult<BillingInvoicePatientIdentityDto>.Failure("Invoice not found.", 404);
+
+        // Both grants must belong to the same active assignment. A caller cannot
+        // combine invoice.read from one assignment with patient.identity.read
+        // from another, even when both assignments belong to the same membership.
+        var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(
+            BillingPermissions.InvoiceRead,
+            PatientPermissions.IdentityRead);
+        var hasMatchingScope = authorizedScopes.Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Tenant ||
+            (scope.ScopeType == OrganizationScopeTypes.Hospital &&
+             scope.HospitalId == hospitalId) ||
+            (scope.ScopeType == OrganizationScopeTypes.Department &&
+             scope.HospitalId == hospitalId &&
+             scope.DepartmentId == invoice.DepartmentId));
+
+        if (!hasMatchingScope)
+            return BillingResult<BillingInvoicePatientIdentityDto>.Failure("Invoice not found.", 404);
+
+        // Resolve identity only from the registration for the selected Hospital.
+        // The query deliberately does not select DateOfBirth or any chart fields.
+        var patient = await db.HospitalPatientRegistrations.AsNoTracking()
+            .Where(registration =>
+                registration.HospitalId == hospitalId &&
+                registration.PatientId == invoice.PatientId)
+            .Select(registration => new
+            {
+                registration.Patient.GivenName,
+                registration.Patient.MiddleName,
+                registration.Patient.FamilyName
+            })
+            .SingleOrDefaultAsync(ct);
+
+        if (patient is null)
+            return BillingResult<BillingInvoicePatientIdentityDto>.Failure("Invoice not found.", 404);
+
+        var medicalRecordNumber = await db.PatientIdentifiers.AsNoTracking()
+            .Where(identifier =>
+                identifier.HospitalId == hospitalId &&
+                identifier.PatientId == invoice.PatientId &&
+                identifier.TypeCode == PatientIdentifierTypes.MedicalRecordNumber)
+            .Select(identifier => identifier.Value)
+            .SingleOrDefaultAsync(ct);
+
+        var patientName = string.Join(" ", new[]
+        {
+            patient.GivenName,
+            patient.MiddleName,
+            patient.FamilyName
+        }.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+        return BillingResult<BillingInvoicePatientIdentityDto>.Success(
+            new BillingInvoicePatientIdentityDto(patientName, medicalRecordNumber));
     }
 
     public async Task<BillingResult<PendingInvoiceVisitPage>> ListPendingInvoiceVisitsAsync(
