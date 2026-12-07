@@ -160,7 +160,6 @@ public sealed class BillingService(
             BillingPermissions.InvoiceRead,
             BillingPermissions.PatientIdentityRead);
         var hasMatchingScope = authorizedScopes.Any(scope =>
-            scope.ScopeType == OrganizationScopeTypes.Tenant ||
             (scope.ScopeType == OrganizationScopeTypes.Hospital &&
              scope.HospitalId == hospitalId) ||
             (scope.ScopeType == OrganizationScopeTypes.Department &&
