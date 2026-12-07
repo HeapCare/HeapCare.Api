@@ -9,6 +9,9 @@ namespace HeapCare.Infrastructure.Persistence.Migrations;
 [Migration("20261207120000_AddTenantAdminAndNonClinicalRoleAssignment")]
 public partial class AddTenantAdminAndNonClinicalRoleAssignment : Migration
 {
+    protected override void BuildTargetModel(ModelBuilder modelBuilder) =>
+        HeapCareDbContextModelSnapshot.BuildModelForMigration(modelBuilder);
+
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.Sql("""
