@@ -205,6 +205,129 @@ public sealed class BillingService(
             new BillingInvoicePatientIdentityDto(patientName, medicalRecordNumber));
     }
 
+    public async Task<BillingResult<BillingPatientLedgerPage>> SearchPatientLedgerAsync(
+        Guid hospitalId, BillingPatientLedgerSearchInput input, CancellationToken ct)
+    {
+        if (hospitalId == Guid.Empty || input is null ||
+            string.IsNullOrWhiteSpace(input.SearchText) || input.SearchText.Length > 100)
+            return BillingResult<BillingPatientLedgerPage>.Failure("A patient name prefix or exact Hospital MRN is required.", 400);
+
+        var normalizedSearch = PatientNameNormalizer.Normalize(input.SearchText);
+        if (normalizedSearch is null || normalizedSearch.Length < 3)
+            return BillingResult<BillingPatientLedgerPage>.Failure("Enter at least three characters to search the patient ledger.", 400);
+
+        // Billing identity/ledger access requires an explicit Hospital or Department
+        // scope on the same active assignment; Tenant-scoped assignments are rejected.
+        var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(
+            BillingPermissions.InvoiceRead,
+            BillingPermissions.PatientIdentityRead);
+        var hasHospitalWideScope = authorizedScopes.Any(scope =>
+            scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId);
+        var authorizedDepartmentIds = authorizedScopes
+            .Where(scope =>
+                scope.ScopeType == OrganizationScopeTypes.Department &&
+                scope.HospitalId == hospitalId &&
+                scope.DepartmentId is not null)
+            .Select(scope => scope.DepartmentId!.Value)
+            .Distinct()
+            .ToArray();
+
+        if (!hasHospitalWideScope && authorizedDepartmentIds.Length == 0)
+            return BillingResult<BillingPatientLedgerPage>.Failure("Patient billing ledger not found.", 404);
+
+        if (input.DepartmentId is Guid requestedDepartmentId)
+        {
+            if (requestedDepartmentId == Guid.Empty ||
+                (!hasHospitalWideScope && !authorizedDepartmentIds.Contains(requestedDepartmentId)))
+                return BillingResult<BillingPatientLedgerPage>.Failure("Patient billing ledger not found.", 404);
+        }
+
+        var page = Math.Clamp(input.Page, 1, 2_000_000);
+        var pageSize = input.PageSize < 1 ? 25 : Math.Min(input.PageSize, 25);
+
+        var query =
+            from invoice in db.BillingInvoices.AsNoTracking()
+            join registration in db.HospitalPatientRegistrations.AsNoTracking()
+                on new { invoice.TenantId, invoice.HospitalId, invoice.PatientId }
+                equals new { registration.TenantId, registration.HospitalId, registration.PatientId }
+            join patient in db.Patients.AsNoTracking()
+                on new { registration.TenantId, registration.PatientId }
+                equals new { patient.TenantId, PatientId = patient.Id }
+            where invoice.HospitalId == hospitalId
+            select new { Invoice = invoice, Patient = patient };
+
+        if (input.DepartmentId is Guid departmentId)
+            query = query.Where(row => row.Invoice.DepartmentId == departmentId);
+        else if (!hasHospitalWideScope)
+            query = query.Where(row => authorizedDepartmentIds.Contains(row.Invoice.DepartmentId));
+
+        // Name search is prefix-only on normalized name components. MRN is an
+        // exact match against the selected Hospital's normalized local identifier.
+        query = query.Where(row =>
+            row.Patient.NormalizedGivenName.StartsWith(normalizedSearch) ||
+            (row.Patient.NormalizedMiddleName ?? string.Empty).StartsWith(normalizedSearch) ||
+            (row.Patient.NormalizedFamilyName ?? string.Empty).StartsWith(normalizedSearch) ||
+            db.PatientIdentifiers.Any(identifier =>
+                identifier.HospitalId == hospitalId &&
+                identifier.PatientId == row.Invoice.PatientId &&
+                identifier.TypeCode == PatientIdentifierTypes.MedicalRecordNumber &&
+                identifier.NormalizedValue == normalizedSearch));
+
+        var totalCount = await query.CountAsync(ct);
+        var rows = await query
+            .OrderByDescending(row => row.Invoice.IssuedAtUtc)
+            .ThenBy(row => row.Invoice.InvoiceNumber)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(row => new
+            {
+                row.Patient.GivenName,
+                row.Patient.MiddleName,
+                row.Patient.FamilyName,
+                row.Invoice.InvoiceNumber,
+                row.Invoice.IssuedAtUtc,
+                row.Invoice.Status,
+                row.Invoice.Subtotal,
+                MedicalRecordNumber = db.PatientIdentifiers
+                    .Where(identifier =>
+                        identifier.HospitalId == hospitalId &&
+                        identifier.PatientId == row.Invoice.PatientId &&
+                        identifier.TypeCode == PatientIdentifierTypes.MedicalRecordNumber)
+                    .Select(identifier => identifier.Value)
+                    .FirstOrDefault(),
+                AmountPaid = db.BillingPayments
+                    .Where(payment =>
+                        payment.HospitalId == hospitalId &&
+                        payment.InvoiceId == row.Invoice.Id)
+                    .Select(payment => (decimal?)payment.Amount)
+                    .Sum() ?? 0m
+            })
+            .ToListAsync(ct);
+
+        var items = rows.Select(row =>
+        {
+            var patientName = string.Join(" ", new[]
+            {
+                row.GivenName,
+                row.MiddleName,
+                row.FamilyName
+            }.Where(value => !string.IsNullOrWhiteSpace(value)));
+
+            return new BillingPatientLedgerEntryDto(
+                patientName,
+                row.MedicalRecordNumber,
+                row.InvoiceNumber,
+                row.IssuedAtUtc,
+                row.Status,
+                row.Subtotal,
+                row.AmountPaid,
+                row.Subtotal - row.AmountPaid);
+        }).ToArray();
+
+        return BillingResult<BillingPatientLedgerPage>.Success(
+            new BillingPatientLedgerPage(items, page, pageSize, totalCount));
+    }
+
     public async Task<BillingResult<PendingInvoiceVisitPage>> ListPendingInvoiceVisitsAsync(
         Guid hospitalId, Guid departmentId, DateOnly businessDate, int page, int pageSize, CancellationToken ct)
     {

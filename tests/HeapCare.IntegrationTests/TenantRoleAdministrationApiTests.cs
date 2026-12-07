@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
@@ -253,6 +254,47 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         // Both membership assignments must succeed independently. The assigned
         // clinician-governance role is intentionally not a tenant-role-catalogue
         // management role, so these users are not expected to list role definitions.
+    }
+
+    [Fact]
+    public async Task HospitalAdmin_CannotCreateBillingIdentityRoleWithoutExplicitBillingIdentityGrant()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            subject: "rbac-billing-identity-default-admin");
+
+        using var admin = CreateClient("rbac-billing-identity-default-admin", tenantId);
+        using var contexts = await admin.GetFromJsonAsync<JsonDocument>(
+            "/api/v1/me/tenant-contexts?page=1&pageSize=50");
+        Assert.NotNull(contexts);
+        var context = contexts!.RootElement.GetProperty("items")
+            .EnumerateArray()
+            .Single(value => value.GetProperty("tenantId").GetGuid() == tenantId);
+        var effectivePermissions = context.GetProperty("permissions")
+            .EnumerateArray()
+            .Select(value => value.GetString())
+            .ToArray();
+
+        Assert.DoesNotContain(BillingPermissions.PatientIdentityRead, effectivePermissions);
+
+        var createRole = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Unapproved Billing Identity Reader",
+                description = "A baseline HospitalAdmin cannot grant the new billing identity capability.",
+                permissionCodes = new[]
+                {
+                    BillingPermissions.InvoiceRead,
+                    BillingPermissions.PatientIdentityRead
+                },
+                reason = "Verify the separate billing identity permission remains ungranted by default."
+            });
+
+        Assert.Equal(HttpStatusCode.Forbidden, createRole.StatusCode);
     }
 
     [Fact]

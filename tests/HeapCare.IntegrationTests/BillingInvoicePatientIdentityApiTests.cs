@@ -271,6 +271,172 @@ public sealed class BillingInvoicePatientIdentityApiTests
         Assert.DoesNotContain("HOSP-A-000123", body, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PatientLedgerSearch_ReturnsOnlySelectedHospitalIdentityAndBoundedInvoiceRows()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId, TestJwtTokenFactory.Subject, fixture.HospitalA);
+
+        using var client = CreateClient(fixture.TenantId);
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("Asha", Page: 1, PageSize: 100));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        var page = await response.Content.ReadFromJsonAsync<BillingPatientLedgerPage>();
+        Assert.NotNull(page);
+        Assert.Equal(25, page!.PageSize);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(2, page.Items.Count);
+        Assert.All(page.Items, item =>
+        {
+            Assert.Equal("Asha Meera Patil", item.PatientName);
+            Assert.Equal("HOSP-A-000123", item.MedicalRecordNumber);
+            Assert.DoesNotContain("HOSP-B-000987", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("1990-01-02", body, StringComparison.Ordinal);
+        });
+        Assert.Contains(page.Items, item => item.InvoiceNumber == "INV-IDENTITY-A");
+        Assert.Contains(page.Items, item => item.InvoiceNumber == "INV-IDENTITY-DEPT-B");
+        Assert.DoesNotContain("PatientId", body, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PatientLedgerSearch_UsesExactHospitalLocalMrn()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId, TestJwtTokenFactory.Subject, fixture.HospitalA);
+
+        using var client = CreateClient(fixture.TenantId);
+        var localMrn = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("HOSP-A-000123"));
+        var siblingHospitalMrn = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("HOSP-B-000987"));
+
+        Assert.Equal(HttpStatusCode.OK, localMrn.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, siblingHospitalMrn.StatusCode);
+        var localPage = await localMrn.Content.ReadFromJsonAsync<BillingPatientLedgerPage>();
+        var siblingPage = await siblingHospitalMrn.Content.ReadFromJsonAsync<BillingPatientLedgerPage>();
+        Assert.NotNull(localPage);
+        Assert.NotNull(siblingPage);
+        Assert.Equal(2, localPage!.TotalCount);
+        Assert.Empty(siblingPage!.Items);
+    }
+
+    [Fact]
+    public async Task PatientLedgerSearch_DeniesSplitPermissionsAcrossAssignments()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)],
+            subject: "billing-ledger-split-user");
+        await SeedSplitIdentityPermissionsAsync(
+            fixture.TenantId, "billing-ledger-split-user", fixture.HospitalA);
+
+        using var client = CreateClient(fixture.TenantId, "billing-ledger-split-user");
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("Asha"));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PatientLedgerSearch_RestrictsDepartmentScopedAssignmentAndHidesPeerDepartment()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)],
+            subject: "billing-ledger-department-user");
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId, "billing-ledger-department-user", fixture.HospitalA, fixture.DepartmentA);
+
+        using var client = CreateClient(fixture.TenantId, "billing-ledger-department-user");
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("Asha"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<BillingPatientLedgerPage>();
+        Assert.NotNull(page);
+        var entry = Assert.Single(page!.Items);
+        Assert.Equal("INV-IDENTITY-A", entry.InvoiceNumber);
+        Assert.Equal("HOSP-A-000123", entry.MedicalRecordNumber);
+
+        var peerDepartment = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("Asha", DepartmentId: fixture.DepartmentB));
+        Assert.Equal(HttpStatusCode.NotFound, peerDepartment.StatusCode);
+    }
+
+    [Fact]
+    public async Task PatientLedgerAndInvoiceIdentity_DenyTenantWideScopeEvenWhenBothPermissionsAreAssigned()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: "billing-ledger-tenant-wide-user");
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId,
+            "billing-ledger-tenant-wide-user",
+            fixture.HospitalA,
+            tenantWideScope: true);
+
+        using var client = CreateClient(fixture.TenantId, "billing-ledger-tenant-wide-user");
+        var identityResponse = await client.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+        var ledgerResponse = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("Asha"));
+
+        Assert.Equal(HttpStatusCode.NotFound, identityResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, ledgerResponse.StatusCode);
+        Assert.DoesNotContain("Asha", await identityResponse.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        var ledgerBody = await ledgerResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", ledgerBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", ledgerBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PatientLedgerSearch_RejectsShortSearchTerms()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId, TestJwtTokenFactory.Subject, fixture.HospitalA);
+
+        using var client = CreateClient(fixture.TenantId);
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("As"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private async Task<InvoiceFixture> SeedInvoicesAsync()
     {
         var tenantId = Guid.NewGuid();

@@ -45,6 +45,35 @@ public sealed record InvoiceDto(
 public sealed record BillingInvoicePatientIdentityDto(
     string PatientName,
     string? MedicalRecordNumber);
+
+/// <summary>
+/// Bounded patient-wise invoice ledger search. SearchText is accepted only in the request body
+/// so patient names and MRNs are not placed in URL/query-string access logs.
+/// </summary>
+public sealed record BillingPatientLedgerSearchInput(
+    string SearchText,
+    Guid? DepartmentId = null,
+    int Page = 1,
+    int PageSize = 25);
+
+/// <summary>
+/// Minimum-necessary patient/invoice row. Internal PatientId and all DOB/chart demographics are excluded.
+/// </summary>
+public sealed record BillingPatientLedgerEntryDto(
+    string PatientName,
+    string? MedicalRecordNumber,
+    string InvoiceNumber,
+    DateTimeOffset IssuedAtUtc,
+    string Status,
+    decimal Subtotal,
+    decimal AmountPaid,
+    decimal BalanceDue);
+
+public sealed record BillingPatientLedgerPage(
+    IReadOnlyList<BillingPatientLedgerEntryDto> Items,
+    int Page,
+    int PageSize,
+    int TotalCount);
 public sealed record PendingInvoiceVisitDto(int TokenNumber, string Status, DateTimeOffset CheckedInAtUtc);
 public sealed record PendingInvoiceVisitPage(
     IReadOnlyList<PendingInvoiceVisitDto> Items, int Page, int PageSize, int TotalCount);
@@ -68,6 +97,8 @@ public interface IBillingService
     Task<BillingResult<InvoiceDto>> GetInvoiceAsync(Guid hospitalId, Guid invoiceId, CancellationToken ct);
     Task<BillingResult<BillingInvoicePatientIdentityDto>> GetInvoicePatientIdentityAsync(
         Guid hospitalId, Guid invoiceId, CancellationToken ct);
+    Task<BillingResult<BillingPatientLedgerPage>> SearchPatientLedgerAsync(
+        Guid hospitalId, BillingPatientLedgerSearchInput input, CancellationToken ct);
     Task<BillingResult<InvoiceDto>> GetInvoiceForVisitAsync(Guid hospitalId, Guid queueEntryId, CancellationToken ct);
     Task<BillingResult<PendingInvoiceVisitPage>> ListPendingInvoiceVisitsAsync(
         Guid hospitalId, Guid departmentId, DateOnly businessDate, int page, int pageSize, CancellationToken ct);

@@ -77,6 +77,17 @@ public static class BillingEndpoints
         .RequireAuthorization(AuthorizationPolicies.BillingInvoiceRead)
         .RequireAuthorization(AuthorizationPolicies.BillingPatientIdentityRead);
 
+        group.MapPost("/patient-ledger/search", async (
+            Guid hospitalId, BillingPatientLedgerSearchInput request, IBillingService service, CancellationToken ct) =>
+        {
+            var result = await service.SearchPatientLedgerAsync(hospitalId, request, ct);
+            return result.IsSuccess ? Results.Ok(result.Value) :
+                Results.Problem(title: "Patient billing ledger unavailable", detail: result.Error, statusCode: result.StatusCode);
+        })
+        .WithName("SearchBillingPatientLedger")
+        .RequireAuthorization(AuthorizationPolicies.BillingInvoiceRead)
+        .RequireAuthorization(AuthorizationPolicies.BillingPatientIdentityRead);
+
         group.MapGet("/invoices/{invoiceId:guid}/payments", async (
             Guid hospitalId, Guid invoiceId, IBillingService service, CancellationToken ct) =>
         {
