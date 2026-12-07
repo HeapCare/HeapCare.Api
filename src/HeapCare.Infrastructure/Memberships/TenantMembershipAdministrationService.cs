@@ -111,7 +111,7 @@ public sealed partial class TenantMembershipAdministrationService(
         {
             var isInitialAdmin =
                 existing.IsActive &&
-                existing.Role is TenantRoles.TenantAdmin or TenantRoles.HospitalAdmin &&
+                (existing.Role is TenantRoles.TenantAdmin or TenantRoles.HospitalAdmin) &&
                 existing.Scopes.Count == 1 &&
                 existing.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
 
