@@ -228,6 +228,10 @@ public static class TenantPermissionCatalog
                 "View invoices", "Read invoices visible within the assigned organization scope.",
                 TenantPermissionRisk.Sensitive),
             new TenantPermissionDefinition(
+                BillingPermissions.PatientIdentityRead, "Billing", "billing.patient.identity", "read",
+                "View billing patient identity", "Read only patient name and selected-Hospital MRN for billing when invoice-read is granted on the same active scoped assignment.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
                 BillingPermissions.InvoiceManage, "Billing", "invoice", "manage",
                 "Create invoices", "Create invoices under supported billing workflows.",
                 TenantPermissionRisk.Critical),
