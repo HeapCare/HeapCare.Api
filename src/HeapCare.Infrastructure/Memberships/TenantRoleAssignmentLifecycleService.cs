@@ -97,7 +97,11 @@ public sealed partial class TenantMembershipAdministrationService
                 "The requested organization scope exceeds your delegated membership-management scope.", 403);
 
         var roleValidation = await ValidateRoleAssignmentAsync(
-            input.RoleCode, tenantId, scopeResolution.Scopes, cancellationToken);
+            input.RoleCode,
+            tenantId,
+            scopeResolution.Scopes,
+            cancellationToken,
+            enforceHospitalAdminHospitalScope: true);
         if (roleValidation.Error is not null)
             return Failure<TenantRoleAssignmentDto>(roleValidation.Error, roleValidation.StatusCode);
         if (!roleValidation.RoleId.HasValue)
@@ -235,12 +239,16 @@ public sealed partial class TenantMembershipAdministrationService
         if (roleCode is null)
             return Failure<TenantRoleAssignmentDto>("The assigned role is no longer active.", 409);
 
+        var oldScopes = ToAssignmentScopes(assignment);
+        var scopeChanged = !oldScopes.ToHashSet().SetEquals(scopeResolution.Scopes);
         var roleValidation = await ValidateRoleAssignmentAsync(
-            roleCode, tenantId, scopeResolution.Scopes, cancellationToken);
+            roleCode,
+            tenantId,
+            scopeResolution.Scopes,
+            cancellationToken,
+            enforceHospitalAdminHospitalScope: scopeChanged);
         if (roleValidation.Error is not null)
             return Failure<TenantRoleAssignmentDto>(roleValidation.Error, roleValidation.StatusCode);
-
-        var oldScopes = ToAssignmentScopes(assignment);
         var previousState = CreateAssignmentSnapshot(
             roleCode,
             assignment.Status,
