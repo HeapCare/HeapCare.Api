@@ -4,6 +4,7 @@ public static class BillingPermissions
 {
     public const string CatalogueManage = "billing.catalogue.manage";
     public const string InvoiceRead = "billing.invoice.read";
+    public const string PatientIdentityRead = "billing.patient.identity.read";
     public const string InvoiceManage = "billing.invoice.manage";
     public const string PaymentManage = "billing.payment.manage";
     public const string ReportRead = "billing.report.read";
