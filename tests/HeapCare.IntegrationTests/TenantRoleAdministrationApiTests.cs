@@ -349,6 +349,18 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         var membership = await membershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
         Assert.NotNull(membership);
 
+        var tenantAdminAssignment = await tenantAdmin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = role.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Department, hospitalId, departmentId } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "TenantAdmin must not delegate the separately governed billing identity capability."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, tenantAdminAssignment.StatusCode);
+
         var assignmentResponse = await admin.PostAsJsonAsync(
             $"/api/v1/tenant/memberships/{membership!.Id:D}/role-assignments",
             new
