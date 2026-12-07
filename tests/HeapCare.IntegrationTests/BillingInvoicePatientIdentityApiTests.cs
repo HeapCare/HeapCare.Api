@@ -71,8 +71,9 @@ public sealed class BillingInvoicePatientIdentityApiTests
         var fixture = await SeedInvoicesAsync();
         await _factory.SeedTenantMembershipAsync(
             fixture.TenantId,
-            TenantRoles.HospitalAdmin,
-            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)],
+            subject: "billing-split-identity-user");
         await SeedSplitIdentityPermissionsAsync(fixture.TenantId, "billing-split-identity-user", fixture.HospitalA);
 
         using var client = CreateClient(fixture.TenantId, "billing-split-identity-user");
