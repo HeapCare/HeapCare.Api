@@ -369,7 +369,7 @@ public sealed partial class TenantMembershipAdministrationService
         }
 
         if (membership.IsActive &&
-            role.Code == TenantRoles.HospitalAdmin &&
+            (role.Code == TenantRoles.TenantAdmin || role.Code == TenantRoles.HospitalAdmin) &&
             assignment.Scopes.Any(value => value.ScopeType == OrganizationScopeTypes.Tenant) &&
             assignment.EffectiveFromUtc <= now &&
             (!assignment.EffectiveUntilUtc.HasValue || assignment.EffectiveUntilUtc.Value > now) &&
@@ -377,7 +377,7 @@ public sealed partial class TenantMembershipAdministrationService
                 tenantId, membershipId, assignmentId, now, cancellationToken))
         {
             return Failure<TenantRoleAssignmentDto>(
-                "The last effective tenant-wide HospitalAdmin assignment cannot be revoked or expired.", 409);
+                "The last effective tenant-wide administrator assignment cannot be revoked or expired.", 409);
         }
 
         var actor = await GetCurrentAssignmentAuditActorAsync(tenantId, cancellationToken);
@@ -438,14 +438,14 @@ public sealed partial class TenantMembershipAdministrationService
         if (!await LockTenantAsync(tenantId, cancellationToken))
             return false;
 
-        var adminRoleId = await db.TenantRoles
+        var adminRoleIds = await db.TenantRoles
             .IgnoreQueryFilters()
             .Where(value => value.TenantId == tenantId &&
-                            value.Code == TenantRoles.HospitalAdmin &&
+                            (value.Code == TenantRoles.TenantAdmin || value.Code == TenantRoles.HospitalAdmin) &&
                             value.IsActive)
             .Select(value => value.Id)
-            .SingleOrDefaultAsync(cancellationToken);
-        if (adminRoleId == Guid.Empty)
+            .ToArrayAsync(cancellationToken);
+        if (adminRoleIds.Length == 0)
             return false;
 
         return await db.MembershipRoleAssignments
@@ -454,7 +454,7 @@ public sealed partial class TenantMembershipAdministrationService
                 value.TenantId == tenantId &&
                 value.Id != excludedAssignmentId &&
                 value.MembershipId != excludedMembershipId &&
-                value.RoleId == adminRoleId &&
+                adminRoleIds.Contains(value.RoleId) &&
                 value.Status == MembershipRoleAssignmentStatuses.Active &&
                 value.EffectiveFromUtc <= now &&
                 (!value.EffectiveUntilUtc.HasValue || value.EffectiveUntilUtc.Value > now) &&
