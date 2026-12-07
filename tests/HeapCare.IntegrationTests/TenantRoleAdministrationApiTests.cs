@@ -470,8 +470,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                 TenantRoles.HospitalAdmin,
                 TenantRoles.FacilityManager,
                 TenantRoles.FacilityViewer,
-                TenantRoles.PatientRegistrar,
-                TenantRoles.ClinicalUser
+                TenantRoles.PatientRegistrar
             })
             {
                 var baselineRole = Assert.Single(roles!, role =>
@@ -479,6 +478,11 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                 Assert.DoesNotContain(InpatientPermissions.AdmissionRequest, baselineRole.PermissionCodes);
                 Assert.DoesNotContain(InpatientPermissions.AdmissionApprove, baselineRole.PermissionCodes);
             }
+
+            Assert.DoesNotContain(roles!, role =>
+                role.IsSystem && role.Code == TenantRoles.ClinicalUser);
+            Assert.DoesNotContain(roles!, role =>
+                role.IsSystem && role.Code == TenantRoles.TenantAdmin);
         }
 
     [Fact]
@@ -661,8 +665,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             TenantRoles.HospitalAdmin,
             TenantRoles.FacilityManager,
             TenantRoles.FacilityViewer,
-            TenantRoles.PatientRegistrar,
-            TenantRoles.ClinicalUser
+            TenantRoles.PatientRegistrar
         })
         {
             var baselineRole = Assert.Single(roles!, role =>
@@ -672,6 +675,11 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             Assert.DoesNotContain(baselineRole.PermissionCodes, code =>
                 catalogueRolePermissions.Contains(code, StringComparer.Ordinal));
         }
+
+        Assert.DoesNotContain(roles!, role =>
+            role.IsSystem && role.Code == TenantRoles.ClinicalUser);
+        Assert.DoesNotContain(roles!, role =>
+            role.IsSystem && role.Code == TenantRoles.TenantAdmin);
     }
 
     [Fact]
