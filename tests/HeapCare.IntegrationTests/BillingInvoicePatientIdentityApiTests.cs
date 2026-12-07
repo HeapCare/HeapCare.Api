@@ -452,7 +452,7 @@ public sealed class BillingInvoicePatientIdentityApiTests
         var role = new TenantRole
         {
             TenantId = tenantId,
-            Code = $"billing-patient-identity-reader-{Guid.NewGuid():N}",
+            Code = $"bill-id-read-{Guid.NewGuid():N}",
             Name = "Billing Patient Identity Reader",
             Description = "Synthetic test role with invoice read and billing patient identity read.",
             IsSystem = false,
