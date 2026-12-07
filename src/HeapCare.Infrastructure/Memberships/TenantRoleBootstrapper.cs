@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HeapCare.Infrastructure.Memberships;
 
 /// <summary>
-/// Creates the five immutable system roles for a tenant provisioned after the
+/// Creates the canonical system roles for a tenant provisioned after the
 /// persisted-RBAC migration. Existing tenants are seeded by the migration itself.
 /// </summary>
 internal static class TenantRoleBootstrapper
