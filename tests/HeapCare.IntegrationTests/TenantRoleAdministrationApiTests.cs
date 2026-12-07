@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using HeapCare.Api.Middleware;
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
@@ -253,6 +254,139 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         // Both membership assignments must succeed independently. The assigned
         // clinician-governance role is intentionally not a tenant-role-catalogue
         // management role, so these users are not expected to list role definitions.
+    }
+
+    [Fact]
+    public async Task TenantWideHospitalAdmin_CanDelegateBillingPatientIdentityThroughScopedCustomRoleButTenantAdminCannot()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            subject: "rbac-billing-identity-admin");
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.TenantAdmin,
+            subject: "rbac-billing-identity-tenant-admin");
+
+        using var admin = CreateClient("rbac-billing-identity-admin", tenantId);
+        var availablePermissions = await admin.GetFromJsonAsync<PermissionDefinitionResponse[]>(
+            "/api/v1/tenant/roles/permissions");
+        Assert.NotNull(availablePermissions);
+        Assert.Contains(availablePermissions!, permission =>
+            permission.Code == BillingPermissions.PatientIdentityRead &&
+            permission.Risk == TenantPermissionRisk.Critical);
+
+        var permissionsToDelegate = new[]
+        {
+            BillingPermissions.InvoiceRead,
+            BillingPermissions.PatientIdentityRead
+        };
+        var createRole = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Scoped Billing Patient Identity Reader",
+                description = "Can read invoice data and the minimum patient identity required by Billing.",
+                permissionCodes = permissionsToDelegate,
+                reason = "Provision a separately assigned billing identity capability after hospital finance/privacy review."
+            });
+
+        Assert.Equal(HttpStatusCode.Created, createRole.StatusCode);
+        var role = await createRole.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(role);
+        Assert.False(role!.IsSystem);
+        Assert.Equal(
+            permissionsToDelegate.OrderBy(value => value, StringComparer.Ordinal),
+            role.PermissionCodes.OrderBy(value => value, StringComparer.Ordinal));
+
+        var systemRoles = await admin.GetFromJsonAsync<TenantRoleResponse[]>("/api/v1/tenant/roles");
+        Assert.NotNull(systemRoles);
+        foreach (var baselineRole in systemRoles!.Where(value => value.IsSystem))
+        {
+            Assert.DoesNotContain(BillingPermissions.PatientIdentityRead, baselineRole.PermissionCodes);
+        }
+
+        using var tenantAdmin = CreateClient("rbac-billing-identity-tenant-admin", tenantId);
+        var tenantAdminCreate = await tenantAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Tenant Admin Must Not Delegate Billing Identity",
+                description = "TenantAdmin has no Billing or patient identity access.",
+                permissionCodes = permissionsToDelegate,
+                reason = "Negative assertion for the explicit billing identity delegation boundary."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, tenantAdminCreate.StatusCode);
+
+        var hospitalResponse = await admin.PostAsJsonAsync(
+            "/api/v1/hospitals",
+            new { name = "Billing Identity Scope Hospital", code = "RBAC-BILL-ID" });
+        Assert.Equal(HttpStatusCode.Created, hospitalResponse.StatusCode);
+        using var hospitalJson = await hospitalResponse.Content.ReadFromJsonAsync<JsonDocument>();
+        Assert.NotNull(hospitalJson);
+        var hospitalId = hospitalJson!.RootElement.GetProperty("id").GetGuid();
+
+        var departmentResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/departments",
+            new { name = "Billing Identity Scope Department", code = "RBAC-BILL-ID-MED" });
+        Assert.Equal(HttpStatusCode.Created, departmentResponse.StatusCode);
+        using var departmentJson = await departmentResponse.Content.ReadFromJsonAsync<JsonDocument>();
+        Assert.NotNull(departmentJson);
+        var departmentId = departmentJson!.RootElement.GetProperty("id").GetGuid();
+
+        var membershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-billing-identity-reader",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, membershipResponse.StatusCode);
+        var membership = await membershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(membership);
+
+        var assignmentResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = role.Code,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Department, hospitalId, departmentId } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Assign billing identity access to one Department after approval."
+            });
+        var assignmentBody = await assignmentResponse.Content.ReadAsStringAsync();
+        Assert.True(
+            assignmentResponse.StatusCode == HttpStatusCode.Created,
+            $"Billing identity assignment returned {(int)assignmentResponse.StatusCode}: {assignmentBody}");
+
+        using var member = CreateClient("rbac-billing-identity-reader", tenantId);
+        using var contexts = await member.GetFromJsonAsync<JsonDocument>(
+            "/api/v1/me/tenant-contexts?page=1&pageSize=50");
+        Assert.NotNull(contexts);
+        var matchingContext = contexts!.RootElement.GetProperty("items")
+            .EnumerateArray()
+            .Single(value => value.GetProperty("tenantId").GetGuid() == tenantId);
+        var effectivePermissions = matchingContext.GetProperty("permissions")
+            .EnumerateArray()
+            .Select(value => value.GetString())
+            .ToArray();
+        Assert.Contains(BillingPermissions.InvoiceRead, effectivePermissions);
+        Assert.Contains(BillingPermissions.PatientIdentityRead, effectivePermissions);
+
+        using var adminContexts = await admin.GetFromJsonAsync<JsonDocument>(
+            "/api/v1/me/tenant-contexts?page=1&pageSize=50");
+        Assert.NotNull(adminContexts);
+        var adminContext = adminContexts!.RootElement.GetProperty("items")
+            .EnumerateArray()
+            .Single(value => value.GetProperty("tenantId").GetGuid() == tenantId);
+        Assert.DoesNotContain(
+            BillingPermissions.PatientIdentityRead,
+            adminContext.GetProperty("permissions").EnumerateArray().Select(value => value.GetString()));
     }
 
     [Fact]
