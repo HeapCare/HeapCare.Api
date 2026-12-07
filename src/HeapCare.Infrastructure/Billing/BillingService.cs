@@ -154,12 +154,11 @@ public sealed class BillingService(
         if (invoice is null)
             return BillingResult<BillingInvoicePatientIdentityDto>.Failure("Invoice not found.", 404);
 
-        // Both grants must belong to the same active assignment. A caller cannot
-        // combine invoice.read from one assignment with patient.identity.read
-        // from another, even when both assignments belong to the same membership.
+        // Both billing-purpose grants must belong to the same active assignment.
+        // General patient.identity.read does not implicitly authorize billing identity.
         var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(
             BillingPermissions.InvoiceRead,
-            PatientPermissions.IdentityRead);
+            BillingPermissions.PatientIdentityRead);
         var hasMatchingScope = authorizedScopes.Any(scope =>
             scope.ScopeType == OrganizationScopeTypes.Tenant ||
             (scope.ScopeType == OrganizationScopeTypes.Hospital &&
