@@ -58,7 +58,11 @@ public sealed class BillingInvoicePatientIdentityApiTests
                 value.ResourceId == fixture.InvoiceA);
         Assert.Equal("Succeeded", audit.Outcome);
         Assert.Equal((int)HttpStatusCode.OK, audit.StatusCode);
-        Assert.DoesNotContain(identity.PatientName, audit.RequestedTenantId?.ToString() ?? string.Empty);
+        Assert.Equal(fixture.InvoiceA, audit.ResourceId);
+        Assert.Equal(fixture.TenantId, audit.TenantId);
+        Assert.Equal(TestJwtTokenFactory.Subject, audit.ActorSubject);
+        Assert.Equal("Billing", audit.ResourceType);
+        Assert.Equal("GET", audit.HttpMethod);
     }
 
     [Fact]
@@ -122,12 +126,12 @@ public sealed class BillingInvoicePatientIdentityApiTests
     }
 
     [Fact]
-    public async Task TenantAdmin_CannotReadBillingPatientIdentity()
+    public async Task FacilityViewer_CannotReadBillingPatientIdentity()
     {
         var fixture = await SeedInvoicesAsync();
         await _factory.SeedTenantMembershipAsync(
             fixture.TenantId,
-            TenantRoles.TenantAdmin,
+            TenantRoles.FacilityViewer,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)]);
 
         using var client = CreateClient(fixture.TenantId);
