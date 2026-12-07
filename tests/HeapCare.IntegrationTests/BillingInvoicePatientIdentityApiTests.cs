@@ -209,6 +209,31 @@ public sealed class BillingInvoicePatientIdentityApiTests
     }
 
     [Fact]
+    public async Task InvoicePatientIdentity_DeniesTenantWideScopeEvenWhenBothBillingPermissionsAreAssigned()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: "billing-identity-tenant-wide-user");
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId,
+            "billing-identity-tenant-wide-user",
+            fixture.HospitalA,
+            tenantWideScope: true);
+
+        using var client = CreateClient(fixture.TenantId, "billing-identity-tenant-wide-user");
+        var response = await client.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task HospitalAdmin_CannotReadBillingPatientIdentityWithoutDedicatedPermission()
     {
         var fixture = await SeedInvoicesAsync();
@@ -439,7 +464,8 @@ public sealed class BillingInvoicePatientIdentityApiTests
         Guid tenantId,
         string subject,
         Guid hospitalId,
-        Guid? departmentId = null)
+        Guid? departmentId = null,
+        bool tenantWideScope = false)
     {
         using var scope = _factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
@@ -476,7 +502,14 @@ public sealed class BillingInvoicePatientIdentityApiTests
         var assignment = CreateAssignment(
             tenantId, membership.Id, role.Id, hospitalId,
             "Synthetic same-assignment billing identity permission.");
-        if (departmentId is Guid scopedDepartmentId)
+        if (tenantWideScope)
+        {
+            var assignmentScope = assignment.Scopes.Single();
+            assignmentScope.ScopeType = OrganizationScopeTypes.Tenant;
+            assignmentScope.HospitalId = null;
+            assignmentScope.DepartmentId = null;
+        }
+        else if (departmentId is Guid scopedDepartmentId)
         {
             var assignmentScope = assignment.Scopes.Single();
             assignmentScope.ScopeType = OrganizationScopeTypes.Department;
