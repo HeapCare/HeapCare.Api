@@ -1450,6 +1450,32 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             });
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        var targetMembershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-legacy-role-assignment-target",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, targetMembershipResponse.StatusCode);
+        var targetMembership =
+            await targetMembershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(targetMembership);
+
+        var directRoleAssignment = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{targetMembership!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = TenantRoles.ClinicalUser,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Verify the dedicated role-assignment endpoint cannot grant clinical system roles."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, directRoleAssignment.StatusCode);
     }
 
     private HttpClient CreateClient(string subject, Guid tenantId)
