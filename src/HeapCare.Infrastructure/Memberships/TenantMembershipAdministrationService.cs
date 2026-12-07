@@ -368,7 +368,6 @@ public sealed partial class TenantMembershipAdministrationService(
             cancellationToken);
         membership.Role = input.Role!;
         var currentScopes = ToScopes(membership);
-        var scopesChanged = !currentScopes.ToHashSet().SetEquals(resolution.Scopes);
 
         if (scopesChanged)
         {
