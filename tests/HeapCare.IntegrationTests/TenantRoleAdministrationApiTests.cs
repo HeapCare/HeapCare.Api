@@ -1413,8 +1413,8 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         Assert.DoesNotContain(TenantPermissions.FacilityDelete, tenantAdminGrants);
         Assert.DoesNotContain(PatientPermissions.Read, tenantAdminGrants);
         Assert.DoesNotContain(PatientPermissions.IdentityRead, tenantAdminGrants);
-        Assert.DoesNotContain(BillingPermissions.InvoiceRead, tenantAdminGrants);
-        Assert.DoesNotContain(BillingPermissions.PaymentManage, tenantAdminGrants);
+        Assert.DoesNotContain("billing.invoice.read", tenantAdminGrants);
+        Assert.DoesNotContain("billing.payment.manage", tenantAdminGrants);
         Assert.DoesNotContain(StaffPermissions.Read, tenantAdminGrants);
         Assert.DoesNotContain(OpdEncounterPermissions.Sign, tenantAdminGrants);
         Assert.DoesNotContain(InpatientPermissions.Read, tenantAdminGrants);
