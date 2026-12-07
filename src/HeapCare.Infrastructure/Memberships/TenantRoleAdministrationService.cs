@@ -1,5 +1,4 @@
 using System.Text.Json;
-using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Tenancy;
@@ -418,17 +417,7 @@ public sealed class TenantRoleAdministrationService(
     private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
         IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
         IsHospitalAdminDelegableIpdPermission(permissionCode) ||
-        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode) ||
-        IsHospitalAdminDelegableBillingPermission(permissionCode);
-
-    // Billing patient identity is not a built-in HospitalAdmin/TenantAdmin grant.
-    // A tenant-wide HospitalAdmin may explicitly delegate the capability as part
-    // of a custom role, but must already hold billing.invoice.read and membership.manage
-    // on the same active tenant-wide assignment. The assigned role remains
-    // Hospital/Department-scoped and the Billing service enforces both grants
-    // on that same scoped assignment at request time.
-    private static bool IsHospitalAdminDelegableBillingPermission(string permissionCode) =>
-        permissionCode == BillingPermissions.PatientIdentityRead;
+        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
 
     private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
         permissionCode is
