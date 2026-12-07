@@ -306,7 +306,7 @@ public sealed partial class TenantMembershipAdministrationService(
         var roleChanged = !string.Equals(membership.Role, input.Role, StringComparison.Ordinal);
         var scopesChanged = !ToScopes(membership).ToHashSet().SetEquals(resolution.Scopes);
         var validateExistingAdminScope =
-            scopesChanged && membership.Role is TenantRoles.TenantAdmin or TenantRoles.HospitalAdmin;
+            scopesChanged && (membership.Role is TenantRoles.TenantAdmin or TenantRoles.HospitalAdmin);
         Guid targetRoleId;
         if (roleChanged || validateExistingAdminScope)
         {
