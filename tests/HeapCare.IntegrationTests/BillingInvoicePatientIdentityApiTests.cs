@@ -97,6 +97,80 @@ public sealed class BillingInvoicePatientIdentityApiTests
     }
 
     [Fact]
+    public async Task InvoicePatientIdentity_RequiresBothPermissionsIndependently()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)],
+            subject: "billing-identity-invoice-only");
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)],
+            subject: "billing-identity-identity-only");
+
+        await SeedSinglePermissionAssignmentAsync(
+            fixture.TenantId,
+            "billing-identity-invoice-only",
+            fixture.HospitalA,
+            "billing-invoice-only",
+            BillingPermissions.InvoiceRead);
+        await SeedSinglePermissionAssignmentAsync(
+            fixture.TenantId,
+            "billing-identity-identity-only",
+            fixture.HospitalA,
+            "billing-identity-only",
+            PatientPermissions.IdentityRead);
+
+        using var invoiceOnly = CreateClient(fixture.TenantId, "billing-identity-invoice-only");
+        using var identityOnly = CreateClient(fixture.TenantId, "billing-identity-identity-only");
+
+        var invoiceOnlyResponse = await invoiceOnly.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+        var identityOnlyResponse = await identityOnly.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.Forbidden, invoiceOnlyResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, identityOnlyResponse.StatusCode);
+        Assert.DoesNotContain("Asha", await invoiceOnlyResponse.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Asha", await identityOnlyResponse.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InvoicePatientIdentity_DeniesCrossTenantInvoiceAndDoesNotDisclosePatientIdentity()
+    {
+        var tenantA = await SeedInvoicesAsync();
+        var tenantB = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            tenantA.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, tenantA.HospitalA)]);
+
+        using var client = CreateClient(tenantA.TenantId);
+        var response = await client.GetAsync(
+            $"/api/v1/hospitals/{tenantB.HospitalA:D}/billing/invoices/{tenantB.InvoiceA:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", body, StringComparison.Ordinal);
+
+        using var auditScope = _factory.Services.CreateScope();
+        auditScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantA.TenantId);
+        var db = auditScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var audit = await db.AuditEvents.AsNoTracking()
+            .SingleAsync(value =>
+                value.Action == "GetBillingInvoicePatientIdentity" &&
+                value.ResourceId == tenantB.InvoiceA);
+        Assert.Equal(tenantA.TenantId, audit.TenantId);
+        Assert.Equal(tenantA.TenantId, audit.RequestedTenantId);
+        Assert.Equal("Rejected", audit.Outcome);
+        Assert.Equal((int)HttpStatusCode.NotFound, audit.StatusCode);
+    }
+
+    [Fact]
     public async Task InvoicePatientIdentity_DeniesPeerDepartmentAndPeerHospitalScopes()
     {
         var fixture = await SeedInvoicesAsync();
@@ -389,6 +463,47 @@ public sealed class BillingInvoicePatientIdentityApiTests
         var identityAssignment = CreateAssignment(tenantId, membership.Id, identityRole.Id, hospitalId,
             "Patient-identity-only assignment for split permission regression.");
         db.MembershipRoleAssignments.AddRange(invoiceAssignment, identityAssignment);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task SeedSinglePermissionAssignmentAsync(
+        Guid tenantId,
+        string subject,
+        Guid hospitalId,
+        string roleCode,
+        string permissionCode)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var membership = await db.TenantMemberships
+            .SingleAsync(value =>
+                value.TenantId == tenantId &&
+                value.Issuer == TestJwtTokenFactory.Issuer &&
+                value.Subject == subject);
+
+        var role = new TenantRole
+        {
+            TenantId = tenantId,
+            Code = roleCode,
+            Name = roleCode,
+            Description = "Synthetic test role for one permission.",
+            IsSystem = false,
+            IsActive = true
+        };
+        db.TenantRoles.Add(role);
+        db.TenantRolePermissions.Add(new TenantRolePermission
+        {
+            TenantId = tenantId,
+            RoleId = role.Id,
+            PermissionCode = permissionCode
+        });
+        db.MembershipRoleAssignments.Add(CreateAssignment(
+            tenantId,
+            membership.Id,
+            role.Id,
+            hospitalId,
+            "Single permission regression test assignment."));
         await db.SaveChangesAsync();
     }
 
