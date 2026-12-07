@@ -54,8 +54,8 @@ public partial class AddTenantAdminAndNonClinicalRoleAssignment : Migration
                 ) THEN
                     RAISE EXCEPTION 'Cannot remove TenantAdmin while tenant memberships still reference it.';
                 END IF;
-            END
-            $$;
+            END;
+            $;
 
             DELETE FROM "tenant_role_permissions"
             WHERE "RoleId" IN (
