@@ -45,7 +45,7 @@ public partial class AddTenantAdminAndNonClinicalRoleAssignment : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.Sql("""
-            DO $$
+            DO $tenant_admin_rollback$
             BEGIN
                 IF EXISTS (
                     SELECT 1
@@ -55,7 +55,7 @@ public partial class AddTenantAdminAndNonClinicalRoleAssignment : Migration
                     RAISE EXCEPTION 'Cannot remove TenantAdmin while tenant memberships still reference it.';
                 END IF;
             END;
-            $;
+            $tenant_admin_rollback$;
 
             DELETE FROM "tenant_role_permissions"
             WHERE "RoleId" IN (
