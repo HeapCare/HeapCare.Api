@@ -1,4 +1,5 @@
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
 using HeapCare.Infrastructure.Persistence;
@@ -555,12 +556,12 @@ public sealed partial class TenantMembershipAdministrationService(
         if (permissionCodes.Count == 0 || targetScopes.Count == 0)
             return false;
 
-        // Prescription, IPD and clinician-governance permissions are assignable
-        // through governed custom roles only. A tenant-wide HospitalAdmin may
-        // create and assign these roles without already holding the delegated
-        // clinical capabilities. Target scope remains bounded by membership.manage,
-        // and ordinary permissions mixed into the role must remain on the same
-        // active HospitalAdmin assignment.
+        // Prescription, IPD, clinician-governance and billing-patient-identity
+        // permissions are assignable through governed custom roles only. A
+        // tenant-wide HospitalAdmin may create and assign these roles without
+        // already holding the delegated capability. Target scope remains bounded
+        // by membership.manage, and ordinary permissions mixed into the role must
+        // remain on the same active HospitalAdmin assignment.
         if (permissionCodes.Any(IsHospitalAdminDelegablePermission))
         {
             var ordinaryPermissions = permissionCodes
@@ -596,7 +597,8 @@ public sealed partial class TenantMembershipAdministrationService(
     private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
         IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
         IsHospitalAdminDelegableIpdPermission(permissionCode) ||
-        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
+        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode) ||
+        permissionCode == BillingPermissions.PatientIdentityRead;
 
     private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
         permissionCode is
