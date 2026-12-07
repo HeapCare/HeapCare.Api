@@ -92,7 +92,7 @@ The initial internal invoice/receipt references are operational identifiers only
 
 `POST /patient-ledger/search` accepts patient-name prefixes or an exact hospital-local MRN in the JSON request body. The search body is not placed in a URL or query string.
 
-The endpoint requires both `billing.invoice.read` and `billing.patient.identity.read` on the same active assignment. Its results are constrained to the selected Hospital and the Department scopes held by that assignment. A Hospital/Tenant-scoped assignment is still filtered to the single Hospital in the route; no cross-Hospital or cross-Tenant discovery is performed.
+The endpoint requires both `billing.invoice.read` and `billing.patient.identity.read` on the same active assignment. The assignment must have an explicit Hospital or Department scope matching the selected Hospital; Tenant-scoped assignments are rejected. Results are additionally filtered to the selected Hospital, and Department-scoped assignments see only their assigned Department. No cross-Hospital or cross-Tenant patient discovery is performed.
 
 The response is paginated (25 rows maximum per page) and returns only patient name, selected-Hospital MRN, invoice number, issue date, status, subtotal, amount paid and balance due. PatientId, DOB, phone, address, guardian details and clinical/chart content are not returned. Search requires at least three characters; names use prefix matching and MRNs use exact matching. No patient names or MRNs are written to audit metadata by the endpoint.
 
