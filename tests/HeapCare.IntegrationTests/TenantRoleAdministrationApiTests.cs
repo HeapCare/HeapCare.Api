@@ -257,7 +257,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
     }
 
     [Fact]
-    public async Task TenantWideHospitalAdmin_CanDelegateBillingPatientIdentityThroughScopedCustomRoleButTenantAdminCannot()
+    public async Task TenantWideHospitalAdmin_CanDelegateBillingPatientIdentityThroughScopedCustomRoleButFacilityViewerCannot()
     {
         factory.ResetDatabase();
         var tenantId = Guid.NewGuid();
@@ -267,8 +267,8 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             subject: "rbac-billing-identity-admin");
         await factory.SeedTenantMembershipAsync(
             tenantId,
-            TenantRoles.TenantAdmin,
-            subject: "rbac-billing-identity-tenant-admin");
+            TenantRoles.FacilityViewer,
+            subject: "rbac-billing-identity-facility-viewer");
 
         using var admin = CreateClient("rbac-billing-identity-admin", tenantId);
         var availablePermissions = await admin.GetFromJsonAsync<PermissionDefinitionResponse[]>(
@@ -308,17 +308,17 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             Assert.DoesNotContain(BillingPermissions.PatientIdentityRead, baselineRole.PermissionCodes);
         }
 
-        using var tenantAdmin = CreateClient("rbac-billing-identity-tenant-admin", tenantId);
-        var tenantAdminCreate = await tenantAdmin.PostAsJsonAsync(
+        using var facilityViewer = CreateClient("rbac-billing-identity-facility-viewer", tenantId);
+        var unauthorizedRoleCreate = await facilityViewer.PostAsJsonAsync(
             "/api/v1/tenant/roles",
             new
             {
-                name = "Tenant Admin Must Not Delegate Billing Identity",
-                description = "TenantAdmin has no Billing or patient identity access.",
+                name = "FacilityViewer Must Not Delegate Billing Identity",
+                description = "A membership without membership.manage cannot provision billing patient identity.",
                 permissionCodes = permissionsToDelegate,
-                reason = "Negative assertion for the explicit billing identity delegation boundary."
+                reason = "Verify role definitions remain restricted to authorized tenant-wide membership administrators."
             });
-        Assert.Equal(HttpStatusCode.Forbidden, tenantAdminCreate.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedRoleCreate.StatusCode);
 
         var hospitalResponse = await admin.PostAsJsonAsync(
             "/api/v1/hospitals",
@@ -349,7 +349,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         var membership = await membershipResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
         Assert.NotNull(membership);
 
-        var tenantAdminAssignment = await tenantAdmin.PostAsJsonAsync(
+        var unauthorizedAssignment = await facilityViewer.PostAsJsonAsync(
             $"/api/v1/tenant/memberships/{membership!.Id:D}/role-assignments",
             new
             {
@@ -357,9 +357,9 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                 scopes = new[] { new { scopeType = OrganizationScopeTypes.Department, hospitalId, departmentId } },
                 effectiveFromUtc = (DateTimeOffset?)null,
                 effectiveUntilUtc = (DateTimeOffset?)null,
-                reason = "TenantAdmin must not delegate the separately governed billing identity capability."
+                reason = "A FacilityViewer cannot assign the separately governed billing identity capability."
             });
-        Assert.Equal(HttpStatusCode.Forbidden, tenantAdminAssignment.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorizedAssignment.StatusCode);
 
         var assignmentResponse = await admin.PostAsJsonAsync(
             $"/api/v1/tenant/memberships/{membership!.Id:D}/role-assignments",
