@@ -1,0 +1,436 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using HeapCare.Api.Middleware;
+using HeapCare.Application.Billing;
+using HeapCare.Application.Patients;
+using HeapCare.Application.Tenancy;
+using HeapCare.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace HeapCare.IntegrationTests;
+
+[Collection("PostgreSQL integration")]
+public sealed class BillingInvoicePatientIdentityApiTests
+{
+    private readonly FacilityApiFactory _factory;
+
+    public BillingInvoicePatientIdentityApiTests(FacilityApiFactory factory)
+    {
+        _factory = factory;
+        _factory.ResetDatabase();
+    }
+
+    [Fact]
+    public async Task InvoicePatientIdentity_ReturnsNameAndSelectedHospitalMrnOnly_WhenOneAssignmentHasBothPermissions()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+
+        using var client = CreateClient(fixture.TenantId);
+        var response = await client.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        var identity = await response.Content.ReadFromJsonAsync<BillingInvoicePatientIdentityDto>();
+        Assert.NotNull(identity);
+        Assert.Equal("Asha Meera Patil", identity!.PatientName);
+        Assert.Equal("HOSP-A-000123", identity.MedicalRecordNumber);
+        Assert.DoesNotContain("HOSP-B-000987", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("dateOfBirth", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("1990-01-02", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("phone", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("address", body, StringComparison.OrdinalIgnoreCase);
+
+        using var auditScope = _factory.Services.CreateScope();
+        auditScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(fixture.TenantId);
+        var db = auditScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var audit = await db.AuditEvents.AsNoTracking()
+            .SingleAsync(value =>
+                value.Action == "GetBillingInvoicePatientIdentity" &&
+                value.ResourceId == fixture.InvoiceA);
+        Assert.Equal("Succeeded", audit.Outcome);
+        Assert.Equal((int)HttpStatusCode.OK, audit.StatusCode);
+        Assert.DoesNotContain(identity.PatientName, audit.RequestedTenantId?.ToString() ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task InvoicePatientIdentity_DeniesWhenInvoiceAndIdentityPermissionsAreSplitAcrossAssignments()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+        await SeedSplitIdentityPermissionsAsync(fixture.TenantId, "billing-split-identity-user", fixture.HospitalA);
+
+        using var client = CreateClient(fixture.TenantId, "billing-split-identity-user");
+        var response = await client.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", body, StringComparison.Ordinal);
+
+        using var auditScope = _factory.Services.CreateScope();
+        auditScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(fixture.TenantId);
+        var db = auditScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var audit = await db.AuditEvents.AsNoTracking()
+            .SingleAsync(value =>
+                value.Action == "GetBillingInvoicePatientIdentity" &&
+                value.ActorSubject == "billing-split-identity-user");
+        Assert.Equal("Rejected", audit.Outcome);
+        Assert.Equal((int)HttpStatusCode.NotFound, audit.StatusCode);
+    }
+
+    [Fact]
+    public async Task InvoicePatientIdentity_DeniesPeerDepartmentAndPeerHospitalScopes()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(
+                OrganizationScopeTypes.Department, fixture.HospitalA, fixture.DepartmentA)],
+            subject: "billing-identity-department-user");
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)],
+            subject: "billing-identity-hospital-user");
+
+        using var departmentUser = CreateClient(fixture.TenantId, "billing-identity-department-user");
+        using var hospitalUser = CreateClient(fixture.TenantId, "billing-identity-hospital-user");
+
+        var peerDepartment = await departmentUser.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceDepartmentB:D}/patient-identity");
+        var peerHospital = await hospitalUser.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalB:D}/billing/invoices/{fixture.InvoiceHospitalB:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.NotFound, peerDepartment.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, peerHospital.StatusCode);
+        Assert.DoesNotContain("Asha", await peerDepartment.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Asha", await peerHospital.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TenantAdmin_CannotReadBillingPatientIdentity()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.TenantAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)]);
+
+        using var client = CreateClient(fixture.TenantId);
+        var response = await client.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", body, StringComparison.Ordinal);
+    }
+
+    private async Task<InvoiceFixture> SeedInvoicesAsync()
+    {
+        var tenantId = Guid.NewGuid();
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+
+        db.Tenants.Add(new Tenant
+        {
+            Id = tenantId,
+            Name = "Billing patient identity tenant",
+            Slug = $"billing-identity-{tenantId:N}",
+            Status = TenantStatuses.Active
+        });
+        await db.SaveChangesAsync();
+        await _factory.SeedSystemRolesAsync(tenantId);
+
+        var hospitalA = new Hospital
+        {
+            TenantId = tenantId,
+            Name = "Billing Identity Hospital A",
+            Code = $"BIA-{Guid.NewGuid():N}"[..10]
+        };
+        var hospitalB = new Hospital
+        {
+            TenantId = tenantId,
+            Name = "Billing Identity Hospital B",
+            Code = $"BIB-{Guid.NewGuid():N}"[..10]
+        };
+        db.Hospitals.AddRange(hospitalA, hospitalB);
+        await db.SaveChangesAsync();
+
+        var departmentA = new Department
+        {
+            TenantId = tenantId,
+            HospitalId = hospitalA.Id,
+            Name = "Medicine A",
+            Code = "MED-A"
+        };
+        var departmentB = new Department
+        {
+            TenantId = tenantId,
+            HospitalId = hospitalA.Id,
+            Name = "Cardiology A",
+            Code = "CARD-A"
+        };
+        var departmentHospitalB = new Department
+        {
+            TenantId = tenantId,
+            HospitalId = hospitalB.Id,
+            Name = "Medicine B",
+            Code = "MED-B"
+        };
+        db.Departments.AddRange(departmentA, departmentB, departmentHospitalB);
+
+        var patient = new Patient
+        {
+            TenantId = tenantId,
+            GivenName = "Asha",
+            MiddleName = "Meera",
+            FamilyName = "Patil",
+            DateOfBirth = new DateOnly(1990, 1, 2)
+        };
+        db.Patients.Add(patient);
+        await db.SaveChangesAsync();
+
+        var registrations = new[]
+        {
+            new HospitalPatientRegistration
+            {
+                TenantId = tenantId,
+                HospitalId = hospitalA.Id,
+                PatientId = patient.Id,
+                RegisteredAtUtc = DateTimeOffset.UtcNow
+            },
+            new HospitalPatientRegistration
+            {
+                TenantId = tenantId,
+                HospitalId = hospitalB.Id,
+                PatientId = patient.Id,
+                RegisteredAtUtc = DateTimeOffset.UtcNow
+            }
+        };
+        db.HospitalPatientRegistrations.AddRange(registrations);
+        await db.SaveChangesAsync();
+
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var queueA = new QueueEntry
+        {
+            TenantId = tenantId,
+            HospitalId = hospitalA.Id,
+            DepartmentId = departmentA.Id,
+            PatientId = patient.Id,
+            QueueDateLocal = today,
+            TimeZoneId = "UTC",
+            TokenNumber = 1,
+            Status = QueueEntryStatuses.Completed,
+            CheckedInAtUtc = now.AddMinutes(-30),
+            CompletedAtUtc = now.AddMinutes(-5)
+        };
+        var queueDepartmentB = new QueueEntry
+        {
+            TenantId = tenantId,
+            HospitalId = hospitalA.Id,
+            DepartmentId = departmentB.Id,
+            PatientId = patient.Id,
+            QueueDateLocal = today,
+            TimeZoneId = "UTC",
+            TokenNumber = 1,
+            Status = QueueEntryStatuses.Completed,
+            CheckedInAtUtc = now.AddMinutes(-25),
+            CompletedAtUtc = now.AddMinutes(-4)
+        };
+        var queueHospitalB = new QueueEntry
+        {
+            TenantId = tenantId,
+            HospitalId = hospitalB.Id,
+            DepartmentId = departmentHospitalB.Id,
+            PatientId = patient.Id,
+            QueueDateLocal = today,
+            TimeZoneId = "UTC",
+            TokenNumber = 1,
+            Status = QueueEntryStatuses.Completed,
+            CheckedInAtUtc = now.AddMinutes(-20),
+            CompletedAtUtc = now.AddMinutes(-3)
+        };
+        db.QueueEntries.AddRange(queueA, queueDepartmentB, queueHospitalB);
+        await db.SaveChangesAsync();
+
+        var invoiceA = CreateInvoice(tenantId, hospitalA.Id, departmentA.Id, queueA.Id, patient.Id, "INV-IDENTITY-A");
+        var invoiceDepartmentB = CreateInvoice(tenantId, hospitalA.Id, departmentB.Id, queueDepartmentB.Id, patient.Id, "INV-IDENTITY-DEPT-B");
+        var invoiceHospitalB = CreateInvoice(tenantId, hospitalB.Id, departmentHospitalB.Id, queueHospitalB.Id, patient.Id, "INV-IDENTITY-HOSP-B");
+        db.BillingInvoices.AddRange(invoiceA, invoiceDepartmentB, invoiceHospitalB);
+
+        db.PatientIdentifiers.AddRange(
+            new PatientIdentifier
+            {
+                TenantId = tenantId,
+                HospitalId = hospitalA.Id,
+                PatientId = patient.Id,
+                TypeCode = PatientIdentifierTypes.MedicalRecordNumber,
+                Value = "HOSP-A-000123",
+                NormalizedValue = "HOSP-A-000123",
+                AssignedAtUtc = now
+            },
+            new PatientIdentifier
+            {
+                TenantId = tenantId,
+                HospitalId = hospitalB.Id,
+                PatientId = patient.Id,
+                TypeCode = PatientIdentifierTypes.MedicalRecordNumber,
+                Value = "HOSP-B-000987",
+                NormalizedValue = "HOSP-B-000987",
+                AssignedAtUtc = now
+            });
+        await db.SaveChangesAsync();
+
+        return new InvoiceFixture(
+            tenantId,
+            hospitalA.Id,
+            departmentA.Id,
+            departmentB.Id,
+            hospitalB.Id,
+            invoiceA.Id,
+            invoiceDepartmentB.Id,
+            invoiceHospitalB.Id);
+    }
+
+    private static BillingInvoice CreateInvoice(
+        Guid tenantId,
+        Guid hospitalId,
+        Guid departmentId,
+        Guid queueEntryId,
+        Guid patientId,
+        string invoiceNumber) =>
+        new()
+        {
+            TenantId = tenantId,
+            HospitalId = hospitalId,
+            DepartmentId = departmentId,
+            QueueEntryId = queueEntryId,
+            PatientId = patientId,
+            InvoiceNumber = invoiceNumber,
+            IssuedAtUtc = DateTimeOffset.UtcNow,
+            Status = InvoiceStatuses.Issued,
+            Subtotal = 100m
+        };
+
+    private async Task SeedSplitIdentityPermissionsAsync(
+        Guid tenantId,
+        string subject,
+        Guid hospitalId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var membership = await db.TenantMemberships
+            .SingleAsync(value => value.TenantId == tenantId &&
+                                  value.Issuer == TestJwtTokenFactory.Issuer &&
+                                  value.Subject == subject);
+
+        var previousAssignments = await db.MembershipRoleAssignments
+            .Include(value => value.Scopes)
+            .Where(value => value.TenantId == tenantId && value.MembershipId == membership.Id)
+            .ToListAsync();
+        db.MembershipRoleAssignments.RemoveRange(previousAssignments);
+
+        var invoiceRole = new TenantRole
+        {
+            TenantId = tenantId,
+            Code = "billing-invoice-reader-only",
+            Name = "Billing Invoice Reader Only",
+            Description = "Synthetic test role with invoice read only.",
+            IsSystem = false,
+            IsActive = true
+        };
+        var identityRole = new TenantRole
+        {
+            TenantId = tenantId,
+            Code = "billing-patient-identity-reader-only",
+            Name = "Patient Identity Reader Only",
+            Description = "Synthetic test role with patient identity read only.",
+            IsSystem = false,
+            IsActive = true
+        };
+        db.TenantRoles.AddRange(invoiceRole, identityRole);
+        db.TenantRolePermissions.AddRange(
+            new TenantRolePermission
+            {
+                TenantId = tenantId,
+                RoleId = invoiceRole.Id,
+                PermissionCode = BillingPermissions.InvoiceRead
+            },
+            new TenantRolePermission
+            {
+                TenantId = tenantId,
+                RoleId = identityRole.Id,
+                PermissionCode = PatientPermissions.IdentityRead
+            });
+
+        var invoiceAssignment = CreateAssignment(tenantId, membership.Id, invoiceRole.Id, hospitalId,
+            "Invoice-read-only assignment for split permission regression.");
+        var identityAssignment = CreateAssignment(tenantId, membership.Id, identityRole.Id, hospitalId,
+            "Patient-identity-only assignment for split permission regression.");
+        db.MembershipRoleAssignments.AddRange(invoiceAssignment, identityAssignment);
+        await db.SaveChangesAsync();
+    }
+
+    private static MembershipRoleAssignment CreateAssignment(
+        Guid tenantId,
+        Guid membershipId,
+        Guid roleId,
+        Guid hospitalId,
+        string reason)
+    {
+        var assignment = new MembershipRoleAssignment
+        {
+            TenantId = tenantId,
+            MembershipId = membershipId,
+            RoleId = roleId,
+            Status = MembershipRoleAssignmentStatuses.Active,
+            EffectiveFromUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+            Reason = reason
+        };
+        assignment.Scopes.Add(new MembershipRoleAssignmentScope
+        {
+            TenantId = tenantId,
+            RoleAssignmentId = assignment.Id,
+            ScopeType = OrganizationScopeTypes.Hospital,
+            HospitalId = hospitalId
+        });
+        return assignment;
+    }
+
+    private HttpClient CreateClient(Guid tenantId, string subject = TestJwtTokenFactory.Subject)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", TestJwtTokenFactory.CreateToken(subject: subject));
+        client.DefaultRequestHeaders.Add(TenantContextMiddleware.HeaderName, tenantId.ToString("D"));
+        return client;
+    }
+
+    private sealed record InvoiceFixture(
+        Guid TenantId,
+        Guid HospitalA,
+        Guid DepartmentA,
+        Guid DepartmentB,
+        Guid HospitalB,
+        Guid InvoiceA,
+        Guid InvoiceDepartmentB,
+        Guid InvoiceHospitalB);
+}
