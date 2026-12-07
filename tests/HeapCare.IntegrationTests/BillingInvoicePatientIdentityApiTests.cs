@@ -347,11 +347,9 @@ public sealed class BillingInvoicePatientIdentityApiTests
                                   value.Issuer == TestJwtTokenFactory.Issuer &&
                                   value.Subject == subject);
 
-        var previousAssignments = await db.MembershipRoleAssignments
-            .Include(value => value.Scopes)
-            .Where(value => value.TenantId == tenantId && value.MembershipId == membership.Id)
-            .ToListAsync();
-        db.MembershipRoleAssignments.RemoveRange(previousAssignments);
+        // Keep the seeded FacilityViewer assignment intact. It has neither
+        // invoice-read nor patient-identity-read; the two custom grants below
+        // are deliberately split across separate active assignments.
 
         var invoiceRole = new TenantRole
         {
