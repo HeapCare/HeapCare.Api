@@ -102,7 +102,7 @@ public sealed class TenantMembershipApiTests
             .ToListAsync();
 
         var membership = Assert.Single(memberships);
-        Assert.Equal(TenantRoles.HospitalAdmin, membership.Role);
+        Assert.Equal(TenantRoles.TenantAdmin, membership.Role);
         Assert.True(membership.IsActive);
         var tenantScope = Assert.Single(membership.Scopes);
         Assert.Equal(OrganizationScopeTypes.Tenant, tenantScope.ScopeType);
@@ -365,7 +365,7 @@ public sealed class TenantMembershipApiTests
             new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalB });
         var tenantWideMemberId = await CreateMembershipAsync(
             "scoped-list-tenant-wide-member",
-            TenantRoles.HospitalAdmin,
+            TenantRoles.FacilityViewer,
             new { scopeType = OrganizationScopeTypes.Tenant });
 
         var scopedAdminResponse = await tenantAdmin.PostAsJsonAsync(
@@ -938,7 +938,7 @@ public sealed class TenantMembershipApiTests
             var persistedAdmin = await baselineDb.TenantMemberships.IgnoreQueryFilters()
                 .AsNoTracking()
                 .SingleAsync(value => value.Id == adminMembershipId);
-            Assert.Equal(TenantRoles.HospitalAdmin, persistedAdmin.Role);
+            Assert.Equal(TenantRoles.TenantAdmin, persistedAdmin.Role);
             Assert.True(persistedAdmin.IsActive);
         }
     }
