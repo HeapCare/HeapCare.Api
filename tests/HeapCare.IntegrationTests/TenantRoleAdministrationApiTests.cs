@@ -419,7 +419,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
                 {
                     issuer = TestJwtTokenFactory.Issuer,
                     subject = "rbac-ipd-requester-assignment-target",
-                    role = TenantRoles.ClinicalUser,
+                    role = TenantRoles.FacilityViewer,
                     scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
                 });
             Assert.Equal(HttpStatusCode.Created, requesterMembershipResponse.StatusCode);
@@ -610,7 +610,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             {
                 issuer = TestJwtTokenFactory.Issuer,
                 subject = "rbac-prescription-clinician",
-                role = TenantRoles.ClinicalUser,
+                role = TenantRoles.FacilityViewer,
                 scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
             });
         Assert.Equal(HttpStatusCode.Created, clinicianMembershipResponse.StatusCode);
@@ -748,7 +748,7 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             {
                 issuer = TestJwtTokenFactory.Issuer,
                 subject = "rbac-prescription-restricted-target",
-                role = TenantRoles.ClinicalUser,
+                role = TenantRoles.FacilityViewer,
                 scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
             });
         Assert.Equal(HttpStatusCode.Created, prescriptionTargetResponse.StatusCode);
