@@ -364,6 +364,36 @@ public sealed class BillingInvoicePatientIdentityApiTests
     }
 
     [Fact]
+    public async Task PatientLedgerAndInvoiceIdentity_DenyTenantWideScopeEvenWhenBothPermissionsAreAssigned()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: "billing-ledger-tenant-wide-user");
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId,
+            "billing-ledger-tenant-wide-user",
+            fixture.HospitalA,
+            tenantWideScope: true);
+
+        using var client = CreateClient(fixture.TenantId, "billing-ledger-tenant-wide-user");
+        var identityResponse = await client.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+        var ledgerResponse = await client.PostAsJsonAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/patient-ledger/search",
+            new BillingPatientLedgerSearchInput("Asha"));
+
+        Assert.Equal(HttpStatusCode.NotFound, identityResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, ledgerResponse.StatusCode);
+        Assert.DoesNotContain("Asha", await identityResponse.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        var ledgerBody = await ledgerResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", ledgerBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", ledgerBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task PatientLedgerSearch_RejectsShortSearchTerms()
     {
         var fixture = await SeedInvoicesAsync();
@@ -575,7 +605,8 @@ public sealed class BillingInvoicePatientIdentityApiTests
         Guid tenantId,
         string subject,
         Guid hospitalId,
-        Guid? departmentId = null)
+        Guid? departmentId = null,
+        bool tenantWideScope = false)
     {
         using var scope = _factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
@@ -612,7 +643,14 @@ public sealed class BillingInvoicePatientIdentityApiTests
         var assignment = CreateAssignment(
             tenantId, membership.Id, role.Id, hospitalId,
             "Synthetic same-assignment billing identity permission.");
-        if (departmentId is Guid scopedDepartmentId)
+        if (tenantWideScope)
+        {
+            var assignmentScope = assignment.Scopes.Single();
+            assignmentScope.ScopeType = OrganizationScopeTypes.Tenant;
+            assignmentScope.HospitalId = null;
+            assignmentScope.DepartmentId = null;
+        }
+        else if (departmentId is Guid scopedDepartmentId)
         {
             var assignmentScope = assignment.Scopes.Single();
             assignmentScope.ScopeType = OrganizationScopeTypes.Department;
