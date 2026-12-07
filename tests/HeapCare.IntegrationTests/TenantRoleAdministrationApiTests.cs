@@ -1312,6 +1312,146 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             value.TenantId == tenantId && value.Name == "Cross Assignment Escalation"));
     }
 
+    [Fact]
+    public async Task TenantAdmin_DelegatesOnlyAllowlistedNonClinicalRolesAndScopesHospitalAdminToOneHospital()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.TenantAdmin,
+            subject: "rbac-tenant-admin-operational");
+
+        using var admin = CreateClient("rbac-tenant-admin-operational", tenantId);
+        var hospitalResponse = await admin.PostAsJsonAsync(
+            "/api/v1/hospitals",
+            new { name = "TenantAdmin Scope Hospital", code = "TENANT-ADMIN-SCOPE" });
+        Assert.Equal(HttpStatusCode.Created, hospitalResponse.StatusCode);
+        var hospital = await hospitalResponse.Content.ReadFromJsonAsync<HospitalResponse>();
+        Assert.NotNull(hospital);
+
+        var hospitalAdminResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-delegated-hospital-admin",
+                role = TenantRoles.HospitalAdmin,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospital!.Id }
+                }
+            });
+        var hospitalAdminBody = await hospitalAdminResponse.Content.ReadAsStringAsync();
+        Assert.True(
+            hospitalAdminResponse.StatusCode == HttpStatusCode.Created,
+            $"Hospital-scoped HospitalAdmin delegation returned {(int)hospitalAdminResponse.StatusCode}: {hospitalAdminBody}");
+
+        var facilityManagerResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-delegated-facility-manager",
+                role = TenantRoles.FacilityManager,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospital.Id }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Created, facilityManagerResponse.StatusCode);
+
+        var tenantWideHospitalAdmin = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-forbidden-tenant-wide-hospital-admin",
+                role = TenantRoles.HospitalAdmin,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, tenantWideHospitalAdmin.StatusCode);
+
+        var clinicalUser = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-forbidden-clinical-user",
+                role = TenantRoles.ClinicalUser,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospital.Id }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, clinicalUser.StatusCode);
+
+        var anotherTenantAdmin = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-forbidden-tenant-admin-delegation",
+                role = TenantRoles.TenantAdmin,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, anotherTenantAdmin.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var tenantAdminRole = await db.TenantRoles.AsNoTracking()
+            .SingleAsync(value => value.TenantId == tenantId && value.Code == TenantRoles.TenantAdmin);
+        var tenantAdminGrants = await db.TenantRolePermissions.AsNoTracking()
+            .Where(value => value.TenantId == tenantId && value.RoleId == tenantAdminRole.Id)
+            .Select(value => value.PermissionCode)
+            .ToHashSetAsync(StringComparer.Ordinal);
+
+        Assert.Contains(TenantPermissions.FacilityRead, tenantAdminGrants);
+        Assert.Contains(TenantPermissions.FacilityWrite, tenantAdminGrants);
+        Assert.Contains(TenantPermissions.MembershipManage, tenantAdminGrants);
+        Assert.DoesNotContain(TenantPermissions.FacilityDelete, tenantAdminGrants);
+        Assert.DoesNotContain(PatientPermissions.Read, tenantAdminGrants);
+        Assert.DoesNotContain(PatientPermissions.IdentityRead, tenantAdminGrants);
+        Assert.DoesNotContain(BillingPermissions.InvoiceRead, tenantAdminGrants);
+        Assert.DoesNotContain(BillingPermissions.PaymentManage, tenantAdminGrants);
+        Assert.DoesNotContain(StaffPermissions.Read, tenantAdminGrants);
+        Assert.DoesNotContain(OpdEncounterPermissions.Sign, tenantAdminGrants);
+        Assert.DoesNotContain(InpatientPermissions.Read, tenantAdminGrants);
+
+        var hospitalAdminMembership = await db.TenantMemberships.AsNoTracking()
+            .SingleAsync(value => value.TenantId == tenantId && value.Subject == "rbac-delegated-hospital-admin");
+        var delegatedScope = await db.TenantMembershipScopes.AsNoTracking()
+            .SingleAsync(value => value.MembershipId == hospitalAdminMembership.Id);
+        Assert.Equal(OrganizationScopeTypes.Hospital, delegatedScope.ScopeType);
+        Assert.Equal(hospital.Id, delegatedScope.HospitalId);
+        Assert.Null(delegatedScope.DepartmentId);
+    }
+
+    [Fact]
+    public async Task LegacyHospitalAdmin_CannotAssignClinicalUserThroughTheRetainedSystemAssignmentGrant()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            subject: "rbac-legacy-hospital-admin");
+
+        using var admin = CreateClient("rbac-legacy-hospital-admin", tenantId);
+        var response = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-legacy-forbidden-clinical-user",
+                role = TenantRoles.ClinicalUser,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     private HttpClient CreateClient(string subject, Guid tenantId)
     {
         var client = factory.CreateClient();
