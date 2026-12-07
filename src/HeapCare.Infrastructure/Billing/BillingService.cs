@@ -216,8 +216,8 @@ public sealed class BillingService(
         if (normalizedSearch is null || normalizedSearch.Length < 3)
             return BillingResult<BillingPatientLedgerPage>.Failure("Enter at least three characters to search the patient ledger.", 400);
 
-        // The selected Hospital is always an explicit filter. A Tenant-scoped
-        // assignment does not turn this into a cross-Hospital search.
+        // Billing identity/ledger access requires an explicit Hospital or Department
+        // scope on the same active assignment; Tenant-scoped assignments are rejected.
         var authorizedScopes = roleAssignmentContext.GetAuthorizedScopes(
             BillingPermissions.InvoiceRead,
             BillingPermissions.PatientIdentityRead);
