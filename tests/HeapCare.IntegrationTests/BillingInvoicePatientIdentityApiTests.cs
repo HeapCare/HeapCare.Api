@@ -32,6 +32,8 @@ public sealed class BillingInvoicePatientIdentityApiTests
             fixture.TenantId,
             TenantRoles.HospitalAdmin,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId, TestJwtTokenFactory.Subject, fixture.HospitalA);
 
         using var client = CreateClient(fixture.TenantId);
         var response = await client.GetAsync(
@@ -122,7 +124,7 @@ public sealed class BillingInvoicePatientIdentityApiTests
             "billing-identity-identity-only",
             fixture.HospitalA,
             "billing-identity-only",
-            PatientPermissions.IdentityRead);
+            BillingPermissions.PatientIdentityRead);
 
         using var invoiceOnly = CreateClient(fixture.TenantId, "billing-identity-invoice-only");
         using var identityOnly = CreateClient(fixture.TenantId, "billing-identity-identity-only");
@@ -147,6 +149,8 @@ public sealed class BillingInvoicePatientIdentityApiTests
             tenantA.TenantId,
             TenantRoles.HospitalAdmin,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, tenantA.HospitalA)]);
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            tenantA.TenantId, TestJwtTokenFactory.Subject, tenantA.HospitalA);
 
         using var client = CreateClient(tenantA.TenantId);
         var response = await client.GetAsync(
@@ -185,6 +189,10 @@ public sealed class BillingInvoicePatientIdentityApiTests
             TenantRoles.HospitalAdmin,
             scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)],
             subject: "billing-identity-hospital-user");
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId, "billing-identity-department-user", fixture.HospitalA, fixture.DepartmentA);
+        await SeedBillingPatientIdentityPermissionAssignmentAsync(
+            fixture.TenantId, "billing-identity-hospital-user", fixture.HospitalA);
 
         using var departmentUser = CreateClient(fixture.TenantId, "billing-identity-department-user");
         using var hospitalUser = CreateClient(fixture.TenantId, "billing-identity-hospital-user");
@@ -198,6 +206,25 @@ public sealed class BillingInvoicePatientIdentityApiTests
         Assert.Equal(HttpStatusCode.NotFound, peerHospital.StatusCode);
         Assert.DoesNotContain("Asha", await peerDepartment.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.DoesNotContain("Asha", await peerHospital.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HospitalAdmin_CannotReadBillingPatientIdentityWithoutDedicatedPermission()
+    {
+        var fixture = await SeedInvoicesAsync();
+        await _factory.SeedTenantMembershipAsync(
+            fixture.TenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, fixture.HospitalA)]);
+
+        using var client = CreateClient(fixture.TenantId);
+        var response = await client.GetAsync(
+            $"/api/v1/hospitals/{fixture.HospitalA:D}/billing/invoices/{fixture.InvoiceA:D}/patient-identity");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Asha", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("HOSP-A-000123", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -408,6 +435,58 @@ public sealed class BillingInvoicePatientIdentityApiTests
             Subtotal = 100m
         };
 
+    private async Task SeedBillingPatientIdentityPermissionAssignmentAsync(
+        Guid tenantId,
+        string subject,
+        Guid hospitalId,
+        Guid? departmentId = null)
+    {
+        using var scope = _factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var membership = await db.TenantMemberships
+            .SingleAsync(value => value.TenantId == tenantId &&
+                                  value.Issuer == TestJwtTokenFactory.Issuer &&
+                                  value.Subject == subject);
+
+        var role = new TenantRole
+        {
+            TenantId = tenantId,
+            Code = $"billing-patient-identity-reader-{Guid.NewGuid():N}",
+            Name = "Billing Patient Identity Reader",
+            Description = "Synthetic test role with invoice read and billing patient identity read.",
+            IsSystem = false,
+            IsActive = true
+        };
+        db.TenantRoles.Add(role);
+        db.TenantRolePermissions.AddRange(
+            new TenantRolePermission
+            {
+                TenantId = tenantId,
+                RoleId = role.Id,
+                PermissionCode = BillingPermissions.InvoiceRead
+            },
+            new TenantRolePermission
+            {
+                TenantId = tenantId,
+                RoleId = role.Id,
+                PermissionCode = BillingPermissions.PatientIdentityRead
+            });
+
+        var assignment = CreateAssignment(
+            tenantId, membership.Id, role.Id, hospitalId,
+            "Synthetic same-assignment billing identity permission.");
+        if (departmentId is Guid scopedDepartmentId)
+        {
+            var assignmentScope = assignment.Scopes.Single();
+            assignmentScope.ScopeType = OrganizationScopeTypes.Department;
+            assignmentScope.DepartmentId = scopedDepartmentId;
+        }
+
+        db.MembershipRoleAssignments.Add(assignment);
+        await db.SaveChangesAsync();
+    }
+
     private async Task SeedSplitIdentityPermissionsAsync(
         Guid tenantId,
         string subject,
@@ -455,7 +534,7 @@ public sealed class BillingInvoicePatientIdentityApiTests
             {
                 TenantId = tenantId,
                 RoleId = identityRole.Id,
-                PermissionCode = PatientPermissions.IdentityRead
+                PermissionCode = BillingPermissions.PatientIdentityRead
             });
 
         var invoiceAssignment = CreateAssignment(tenantId, membership.Id, invoiceRole.Id, hospitalId,
