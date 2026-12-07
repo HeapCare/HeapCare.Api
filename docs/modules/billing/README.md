@@ -86,3 +86,14 @@ These are initial application role mappings, not a substitute for pilot role rev
 GST/tax calculation and statutory invoice format, legal invoice series, discounts/waivers, invoice cancellation/credit notes, refunds/reversals, deposits/advances, insurance/TPA, payment gateway, accounting integration, cashier close/shift reconciliation, ageing and advanced finance reports. See the product [OPD billing foundation and deferred scope](https://github.com/HeapCare/Compilecare.Doc/blob/main/product/workflows/opd-billing-foundation.md).
 
 The initial internal invoice/receipt references are operational identifiers only. Do not represent them as compliant tax invoices until finance/legal validation is complete.
+
+
+## Patient-wise billing ledger search
+
+`POST /patient-ledger/search` accepts patient-name prefixes or an exact hospital-local MRN in the JSON request body. The search body is not placed in a URL or query string.
+
+The endpoint requires both `billing.invoice.read` and `billing.patient.identity.read` on the same active assignment. Its results are constrained to the selected Hospital and the Department scopes held by that assignment. A Hospital/Tenant-scoped assignment is still filtered to the single Hospital in the route; no cross-Hospital or cross-Tenant discovery is performed.
+
+The response is paginated (25 rows maximum per page) and returns only patient name, selected-Hospital MRN, invoice number, issue date, status, subtotal, amount paid and balance due. PatientId, DOB, phone, address, guardian details and clinical/chart content are not returned. Search requires at least three characters; names use prefix matching and MRNs use exact matching. No patient names or MRNs are written to audit metadata by the endpoint.
+
+The dedicated `billing.patient.identity.read` permission is not included in any built-in role default. An authorized Hospital must explicitly provision the separate capability on the same scoped assignment as invoice-read after its own finance/privacy review.
