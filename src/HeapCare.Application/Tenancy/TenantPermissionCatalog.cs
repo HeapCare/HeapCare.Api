@@ -63,6 +63,14 @@ public static class TenantPermissionCatalog
                 "Create and update facilities", "Create and update the facility hierarchy; deletion is a separate permission.",
                 TenantPermissionRisk.Sensitive),
             new TenantPermissionDefinition(
+                TenantPermissions.FacilitySiteRead, "Facility sites", "facility.site", "read",
+                "View operating sites", "Read physical site metadata and explicit CareFacility-to-site associations; this does not grant access to patient or clinical records.",
+                TenantPermissionRisk.Sensitive, IsAssignable: false, IsSystemOnly: true),
+            new TenantPermissionDefinition(
+                TenantPermissions.FacilitySiteManage, "Facility sites", "facility.site", "manage",
+                "Manage operating sites", "Create and update campus/branch metadata and explicit CareFacility-to-site associations under one Tenant; site relationships do not grant patient, staff, clinical or billing access.",
+                TenantPermissionRisk.Critical, IsAssignable: false, IsSystemOnly: true),
+            new TenantPermissionDefinition(
                 TenantPermissions.FacilityDelete, "Facilities", "facility", "delete",
                 "Delete facilities", "Delete eligible facility records subject to relationship and lifecycle rules.",
                 TenantPermissionRisk.Critical),
@@ -330,6 +338,8 @@ public static class TenantPermissionCatalog
                 PermissionCodes(
                     TenantPermissions.FacilityRead,
                     TenantPermissions.FacilityWrite,
+                    TenantPermissions.FacilitySiteRead,
+                    TenantPermissions.FacilitySiteManage,
                     TenantPermissions.MembershipManage,
                     TenantPermissions.MembershipRoleAssignNonClinicalSystem)),
             new TenantSystemRoleDefinition(
