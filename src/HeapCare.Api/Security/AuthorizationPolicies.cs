@@ -18,6 +18,8 @@ public static class AuthorizationPolicies
     public const string FacilityRead = "FacilityRead";
     public const string FacilityWrite = "FacilityWrite";
     public const string FacilityDelete = "FacilityDelete";
+    public const string FacilitySiteRead = "FacilitySiteRead";
+    public const string FacilitySiteManage = "FacilitySiteManage";
     public const string TenantMembershipManage = "TenantMembershipManage";
     public const string PlatformOperator = "PlatformOperator";
     public const string PatientRead = "PatientRead";
@@ -98,6 +100,12 @@ public static class AuthorizationPolicies
         options.AddPolicy(FacilityDelete, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.FacilityDelete)));
+        options.AddPolicy(FacilitySiteRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.FacilitySiteRead)));
+        options.AddPolicy(FacilitySiteManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.FacilitySiteManage)));
         options.AddPolicy(TenantMembershipManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.MembershipManage)));
