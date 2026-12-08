@@ -341,7 +341,7 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
             new
             {
                 invitedEmail = "tenant-admin-invitee@example.test",
-                roleAssignments = new[]
+                roleAssignments = new object[]
                 {
                     new
                     {
