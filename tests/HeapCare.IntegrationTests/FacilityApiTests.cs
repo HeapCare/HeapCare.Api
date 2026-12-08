@@ -237,6 +237,20 @@ public sealed class FacilityApiTests
         Assert.Equal("MAPPED", site.Code);
         Assert.Null(site.ParentSiteId);
         Assert.Null(site.TimeZoneId);
+
+        using var update = await client.PutAsJsonAsync(
+            $"{hospitals}/{hospitalId:D}",
+            new { name = "Renamed Mapped Hospital", code = "MAPPED-UPDATED" });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        var updatedCareFacility = await db.CareFacilities.SingleAsync(
+            facility => facility.LegacyHospitalId == hospitalId);
+        var updatedSite = await db.FacilitySites.SingleAsync(
+            value => value.Id == mapping.FacilitySiteId);
+        Assert.Equal("Renamed Mapped Hospital", updatedCareFacility.Name);
+        Assert.Equal("MAPPED-UPDATED", updatedCareFacility.Code);
+        Assert.Equal("Renamed Mapped Hospital", updatedSite.Name);
+        Assert.Equal("MAPPED-UPDATED", updatedSite.Code);
     }
 
     [Fact]
