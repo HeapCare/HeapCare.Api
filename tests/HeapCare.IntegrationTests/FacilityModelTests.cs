@@ -234,6 +234,65 @@ public sealed class FacilityModelTests
     }
 
     [Fact]
+    public void CareFacilitySiteModel_EnforcesTenantScopedLegacyMappingAndNonInheritedSiteRelationships()
+    {
+        using var db = CreateContext();
+
+        var careFacility = db.Model.FindEntityType(typeof(CareFacility))!;
+        Assert.Contains(careFacility.GetKeys(), key =>
+            key.Properties.Select(property => property.Name)
+                .SequenceEqual([nameof(TenantOwnedEntity.TenantId), nameof(TenantOwnedEntity.Id)]));
+
+        var legacyHospital = Assert.Single(careFacility.GetForeignKeys(), fk =>
+            fk.PrincipalEntityType.ClrType == typeof(Hospital));
+        Assert.Equal(DeleteBehavior.Restrict, legacyHospital.DeleteBehavior);
+        Assert.Equal(
+            new[] { nameof(TenantOwnedEntity.TenantId), nameof(CareFacility.LegacyHospitalId) },
+            legacyHospital.Properties.Select(property => property.Name));
+        Assert.Contains(
+            careFacility.GetCheckConstraints(),
+            constraint => constraint.Name == "CK_care_facilities_kind_legacy_hospital");
+
+        var oneCareFacilityPerLegacyHospital = Assert.Single(careFacility.GetIndexes(), index =>
+            index.IsUnique &&
+            index.Properties.Select(property => property.Name)
+                .SequenceEqual([nameof(TenantOwnedEntity.TenantId), nameof(CareFacility.LegacyHospitalId)]));
+        Assert.Equal("\"LegacyHospitalId\" IS NOT NULL", oneCareFacilityPerLegacyHospital.GetFilter());
+
+        var site = db.Model.FindEntityType(typeof(FacilitySite))!;
+        var parentRelationship = Assert.Single(site.GetForeignKeys(), fk =>
+            fk.PrincipalEntityType.ClrType == typeof(FacilitySite));
+        Assert.Equal(DeleteBehavior.Restrict, parentRelationship.DeleteBehavior);
+        Assert.Equal(
+            new[] { nameof(TenantOwnedEntity.TenantId), nameof(FacilitySite.ParentSiteId) },
+            parentRelationship.Properties.Select(property => property.Name));
+        Assert.Contains(site.GetCheckConstraints(), constraint =>
+            constraint.Name == "CK_facility_sites_kind");
+        Assert.Contains(site.GetCheckConstraints(), constraint =>
+            constraint.Name == "CK_facility_sites_not_own_parent");
+
+        var association = db.Model.FindEntityType(typeof(CareFacilitySite))!;
+        var facilityRelationship = Assert.Single(association.GetForeignKeys(), fk =>
+            fk.PrincipalEntityType.ClrType == typeof(CareFacility));
+        var siteRelationship = Assert.Single(association.GetForeignKeys(), fk =>
+            fk.PrincipalEntityType.ClrType == typeof(FacilitySite));
+        Assert.Equal(DeleteBehavior.Restrict, facilityRelationship.DeleteBehavior);
+        Assert.Equal(DeleteBehavior.Restrict, siteRelationship.DeleteBehavior);
+        Assert.Equal(
+            new[] { nameof(TenantOwnedEntity.TenantId), nameof(CareFacilitySite.CareFacilityId) },
+            facilityRelationship.Properties.Select(property => property.Name));
+        Assert.Equal(
+            new[] { nameof(TenantOwnedEntity.TenantId), nameof(CareFacilitySite.FacilitySiteId) },
+            siteRelationship.Properties.Select(property => property.Name));
+
+        var uniquePrimarySite = Assert.Single(association.GetIndexes(), index =>
+            index.IsUnique &&
+            index.Properties.Select(property => property.Name)
+                .SequenceEqual([nameof(TenantOwnedEntity.TenantId), nameof(CareFacilitySite.CareFacilityId)]));
+        Assert.Equal("\"IsPrimary\" = TRUE", uniquePrimarySite.GetFilter());
+    }
+
+    [Fact]
     public void TenantOwnedEntities_UseVersionAsConcurrencyToken()
     {
         using var db = CreateContext();
