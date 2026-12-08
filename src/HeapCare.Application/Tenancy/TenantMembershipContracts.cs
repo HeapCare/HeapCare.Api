@@ -16,6 +16,8 @@ public static class TenantPermissions
     public const string FacilityRead = "facility.read";
     public const string FacilityWrite = "facility.write";
     public const string FacilityDelete = "facility.delete";
+    public const string FacilitySiteRead = "facility.site.read";
+    public const string FacilitySiteManage = "facility.site.manage";
     public const string MembershipManage = "membership.manage";
     // Legacy system-role assignment grant retained on existing HospitalAdmin assignments.
     // The API now enforces an explicit operational-role allowlist for this capability.
