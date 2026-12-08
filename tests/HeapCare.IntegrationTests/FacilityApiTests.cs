@@ -245,6 +245,9 @@ public sealed class FacilityApiTests
             new { name = "Renamed Mapped Hospital", code = "MAPPED-UPDATED" });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
 
+        // The API request updated these rows through a separate request scope.
+        // Clear this test scope's tracked pre-update entities before re-reading PostgreSQL.
+        db.ChangeTracker.Clear();
         var updatedCareFacility = await db.CareFacilities.SingleAsync(
             facility => facility.LegacyHospitalId == hospitalId);
         var updatedSite = await db.FacilitySites.SingleAsync(
