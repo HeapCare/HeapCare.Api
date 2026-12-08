@@ -224,9 +224,18 @@ public sealed partial class FacilityService
         if (hospital is null)
             return NotFound<bool>();
 
-        // Keep the compatibility unlink, operating-facility cleanup and Hospital
-        // delete atomic while respecting the restrictive FK dependency order.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Tenant-scoped API requests already run inside AuditEventMiddleware's
+        // request transaction. Join it with a savepoint rather than nesting a
+        // transaction on the same connection. Direct service calls still receive
+        // an owned transaction so the multi-stage delete stays atomic.
+        const string savepointName = "hospital_delete";
+        var transaction = db.Database.CurrentTransaction;
+        var ownsTransaction = transaction is null;
+        if (ownsTransaction)
+            transaction = await db.Database.BeginTransactionAsync(ct);
+        else
+            await transaction!.CreateSavepointAsync(savepointName, ct);
+
         try
         {
             var careFacility = await db.CareFacilities.FirstOrDefaultAsync(
@@ -276,22 +285,64 @@ public sealed partial class FacilityService
 
             // The legacy Hospital remains the last row removed; if departments,
             // registrations or other Hospital-owned data still exist, the restrictive
-            // FK fails and the transaction restores the registry rows above.
+            // FK fails and the savepoint restores the registry rows above.
             db.Hospitals.Remove(hospital);
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+
+            if (ownsTransaction)
+                await transaction!.CommitAsync(ct);
+            else
+                await transaction!.ReleaseSavepointAsync(savepointName, ct);
+
             return FacilityResult<bool>.Success(true);
         }
         catch (DbUpdateConcurrencyException)
         {
-            await transaction.RollbackAsync(ct);
+            if (ownsTransaction)
+            {
+                await transaction!.RollbackAsync(CancellationToken.None);
+            }
+            else
+            {
+                await transaction!.RollbackToSavepointAsync(savepointName, CancellationToken.None);
+                await transaction!.ReleaseSavepointAsync(savepointName, CancellationToken.None);
+            }
+
             return ConcurrencyConflict<bool>();
         }
         catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
         {
-            await transaction.RollbackAsync(ct);
+            if (ownsTransaction)
+            {
+                await transaction!.RollbackAsync(CancellationToken.None);
+            }
+            else
+            {
+                await transaction!.RollbackToSavepointAsync(savepointName, CancellationToken.None);
+                await transaction!.ReleaseSavepointAsync(savepointName, CancellationToken.None);
+            }
+
             return Conflict<bool>(
                 "Hospital, operating facility, or linked site contains dependent records and cannot be deleted.");
+        }
+        catch
+        {
+            if (ownsTransaction)
+            {
+                await transaction!.RollbackAsync(CancellationToken.None);
+            }
+            else
+            {
+                await transaction!.RollbackToSavepointAsync(savepointName, CancellationToken.None);
+                await transaction!.ReleaseSavepointAsync(savepointName, CancellationToken.None);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (ownsTransaction && transaction is not null)
+                await transaction.DisposeAsync();
         }
     }
 }
