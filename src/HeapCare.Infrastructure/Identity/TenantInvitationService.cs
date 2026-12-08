@@ -626,12 +626,49 @@ public sealed class TenantInvitationService(
             .Select(value => value.PermissionCode)
             .ToArrayAsync(cancellationToken);
 
-        var requiredPermissions = role.IsSystem
-            ? new[] { TenantPermissions.MembershipManage, TenantPermissions.MembershipRoleAssignSystem }
-            : new[] { TenantPermissions.MembershipManage }.Concat(permissions)
-                .Distinct(StringComparer.Ordinal).ToArray();
+        IReadOnlyList<OrganizationScope> delegatedScopes;
+        if (role.IsSystem)
+        {
+            // Invitation-time role grants must use the same non-clinical allowlist
+            // as direct membership and role-assignment operations. ClinicalUser
+            // and TenantAdmin remain unavailable through ordinary invitations.
+            if (!TenantPermissionCatalog.CanAssignNonClinicalSystemRole(role.Code))
+                return ValidatedInvitationRoleResult.Failure(
+                    "This system role is not available through operational role delegation.",
+                    403);
 
-        var delegatedScopes = roleAssignmentContext.GetAuthorizedScopes(requiredPermissions);
+            // A newly invited HospitalAdmin is an operational administrator for
+            // one physical hospital only; invitations must not create a tenant-wide
+            // or multi-Hospital administrator.
+            if (role.Code == TenantRoles.HospitalAdmin &&
+                (scopeResult.Scopes.Count != 1 ||
+                 scopeResult.Scopes[0].ScopeType != OrganizationScopeTypes.Hospital ||
+                 !scopeResult.Scopes[0].HospitalId.HasValue))
+            {
+                return ValidatedInvitationRoleResult.Failure(
+                    "New HospitalAdmin assignments must be scoped to exactly one Hospital. Tenant-wide and multi-Hospital assignments are not allowed.",
+                    403);
+            }
+
+            // Preserve the legacy HospitalAdmin delegation capability while
+            // allowing the narrow TenantAdmin-only non-clinical capability.
+            // Each permission pair is evaluated on the same active assignment.
+            delegatedScopes = roleAssignmentContext.GetAuthorizedScopes(
+                    new[] { TenantPermissions.MembershipManage, TenantPermissions.MembershipRoleAssignSystem })
+                .Concat(roleAssignmentContext.GetAuthorizedScopes(
+                    new[] { TenantPermissions.MembershipManage, TenantPermissions.MembershipRoleAssignNonClinicalSystem }))
+                .Distinct()
+                .ToArray();
+        }
+        else
+        {
+            var requiredPermissions = new[] { TenantPermissions.MembershipManage }
+                .Concat(permissions)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            delegatedScopes = roleAssignmentContext.GetAuthorizedScopes(requiredPermissions);
+        }
+
         if (!CanScopesBeManagedBy(scopeResult.Scopes, delegatedScopes))
             return ValidatedInvitationRoleResult.Failure(
                 role.IsSystem
