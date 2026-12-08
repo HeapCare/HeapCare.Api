@@ -216,6 +216,50 @@ public partial class AddCareFacilityAndSiteRegistry : Migration
 
                 IF EXISTS (
                     SELECT 1
+                    FROM "care_facilities" AS cf
+                    JOIN "hospitals" AS h
+                      ON h."TenantId" = cf."TenantId"
+                     AND h."Id" = cf."LegacyHospitalId"
+                    WHERE cf."Name" IS DISTINCT FROM h."Name"
+                       OR cf."Code" IS DISTINCT FROM h."Code"
+                       OR cf."IsActive" IS NOT TRUE
+                ) THEN
+                    RAISE EXCEPTION 'Cannot roll back CareFacility registry after operational owner data has diverged from its Hospital compatibility record.';
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1
+                    FROM "facility_sites" AS fs
+                    JOIN "hospitals" AS h
+                      ON h."TenantId" = fs."TenantId"
+                     AND h."Id" = fs."Id"
+                    WHERE fs."Name" IS DISTINCT FROM h."Name"
+                       OR fs."Code" IS DISTINCT FROM h."Code"
+                       OR fs."SiteKind" <> 'Hospital'
+                       OR fs."IsActive" IS NOT TRUE
+                       OR fs."ParentSiteId" IS NOT NULL
+                       OR fs."TimeZoneId" IS NOT NULL
+                ) THEN
+                    RAISE EXCEPTION 'Cannot roll back CareFacility registry after primary Hospital site details have been independently changed.';
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1
+                    FROM "care_facilities" AS cf
+                    WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM "care_facility_sites" AS cfs
+                        WHERE cfs."TenantId" = cf."TenantId"
+                          AND cfs."CareFacilityId" = cf."Id"
+                          AND cfs."IsPrimary" = TRUE
+                          AND cfs."FacilitySiteId" = cf."LegacyHospitalId"
+                    )
+                ) THEN
+                    RAISE EXCEPTION 'Cannot roll back CareFacility registry while a CareFacility has lost its legacy primary Hospital site mapping.';
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1
                     FROM "facility_sites" AS fs
                     WHERE fs."ParentSiteId" IS NOT NULL
                        OR NOT EXISTS (
