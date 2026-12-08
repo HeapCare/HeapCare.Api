@@ -168,6 +168,27 @@ public sealed partial class FacilityService
         {
             careFacility.Name = name;
             careFacility.Code = code;
+
+            // Until site management is independently exposed, keep the legacy
+            // Hospital's mapped primary physical site aligned as well. Once a
+            // CareFacility is re-mapped to another primary site, this compatibility
+            // update deliberately leaves that independently managed site untouched.
+            var primarySiteLink = await db.CareFacilitySites
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    link => link.CareFacilityId == careFacility.Id && link.IsPrimary,
+                    ct);
+            if (primarySiteLink?.FacilitySiteId == id)
+            {
+                var primarySite = await db.FacilitySites.FirstOrDefaultAsync(
+                    site => site.Id == id,
+                    ct);
+                if (primarySite is not null)
+                {
+                    primarySite.Name = name;
+                    primarySite.Code = code;
+                }
+            }
         }
 
         try
