@@ -28,6 +28,48 @@ public sealed record DepartmentInput(string? Name, string? Code);
 public sealed record NamedInput(string? Name);
 public sealed record BedInput(string? Number, bool IsActive = true);
 
+public sealed record FacilitySiteDto(
+    Guid Id,
+    string Name,
+    string? Code,
+    string SiteKind,
+    Guid? ParentSiteId,
+    string? TimeZoneId,
+    bool IsActive,
+    IReadOnlyList<CareFacilitySiteDto> Associations);
+
+public sealed record CareFacilitySiteDto(
+    Guid Id,
+    Guid CareFacilityId,
+    Guid FacilitySiteId,
+    bool IsPrimary);
+
+public sealed record FacilitySiteCreateInput(
+    string? Name,
+    string? Code,
+    string? SiteKind,
+    Guid? ParentSiteId,
+    string? TimeZoneId);
+
+public sealed record FacilitySiteUpdateInput(
+    string? Name,
+    string? Code,
+    Guid? ParentSiteId,
+    string? TimeZoneId,
+    bool IsActive);
+
+public interface IFacilitySiteService
+{
+    Task<FacilityResult<PagedResult<FacilitySiteDto>>> ListAsync(PageRequest page, CancellationToken ct);
+    Task<FacilityResult<FacilitySiteDto>> GetAsync(Guid siteId, CancellationToken ct);
+    Task<FacilityResult<FacilitySiteDto>> CreateAdditionalAsync(
+        Guid careFacilityId, FacilitySiteCreateInput input, CancellationToken ct);
+    Task<FacilityResult<FacilitySiteDto>> UpdateAsync(
+        Guid siteId, FacilitySiteUpdateInput input, CancellationToken ct);
+    Task<FacilityResult<CareFacilitySiteDto>> AttachAsync(
+        Guid careFacilityId, Guid siteId, CancellationToken ct);
+}
+
 public interface IHospitalService
 {
     Task<PagedResult<HospitalDto>> ListHospitals(PageRequest page, CancellationToken ct);
