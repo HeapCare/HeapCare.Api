@@ -168,9 +168,11 @@ public sealed class FacilityApiTests
         Assert.Equal(HttpStatusCode.NotFound, crossTenantChildCreate.StatusCode);
 
         // Restrictive foreign keys prevent deleting a parent while it has children.
-        Assert.Equal(
-            HttpStatusCode.Conflict,
-            (await client.DeleteAsync($"{hospitalCollection}/{hospitalId:D}")).StatusCode);
+        var deleteHospital = await client.DeleteAsync($"{hospitalCollection}/{hospitalId:D}");
+        var deleteHospitalBody = await deleteHospital.Content.ReadAsStringAsync();
+        Assert.True(
+            deleteHospital.StatusCode == HttpStatusCode.Conflict,
+            $"Hospital delete with dependent departments expected 409, received {(int)deleteHospital.StatusCode}: {deleteHospitalBody}");
         Assert.Equal(
             HttpStatusCode.Conflict,
             (await client.DeleteAsync($"{departmentCollection}/{departmentId:D}")).StatusCode);
