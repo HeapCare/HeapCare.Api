@@ -84,13 +84,13 @@ public sealed class TenantRegistryService(HeapCareDbContext db) : ITenantRegistr
             var hasInitialAdministrator = await db.TenantMemberships.IgnoreQueryFilters()
                 .AnyAsync(value =>
                     value.TenantId == id &&
-                    value.Role == TenantRoles.HospitalAdmin &&
+                    (value.Role == TenantRoles.TenantAdmin || value.Role == TenantRoles.HospitalAdmin) &&
                     value.IsActive &&
                     value.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant),
                     cancellationToken);
             if (!hasInitialAdministrator)
                 return Failure<TenantDto>(
-                    "A tenant-wide HospitalAdmin must be provisioned before the tenant can be activated.",
+                    "An active tenant-wide TenantAdmin or legacy HospitalAdmin must be provisioned before the tenant can be activated.",
                     409);
         }
 

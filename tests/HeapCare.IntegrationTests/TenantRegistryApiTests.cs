@@ -147,7 +147,7 @@ public sealed class TenantRegistryApiTests
             $"/api/v1/platform/tenants/{tenant.Id:D}/activate", content: null);
         Assert.Equal(HttpStatusCode.Conflict, activateWithoutAdministrator.StatusCode);
 
-        await _factory.SeedTenantMembershipAsync(tenant.Id, TenantRoles.HospitalAdmin);
+        await _factory.SeedTenantMembershipAsync(tenant.Id, TenantRoles.TenantAdmin);
         var activate = await platformClient.PostAsync(
             $"/api/v1/platform/tenants/{tenant.Id:D}/activate", content: null);
         Assert.Equal(HttpStatusCode.OK, activate.StatusCode);
@@ -196,6 +196,27 @@ public sealed class TenantRegistryApiTests
             value.Outcome == "Succeeded" && value.StatusCode == (int)HttpStatusCode.OK);
         Assert.Contains(lifecycleAudits, value => value.Action == "ActivatePlatformTenant" &&
             value.Outcome != "Succeeded" && value.StatusCode == (int)HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task TenantLifecycle_LegacyTenantWideHospitalAdminCanStillActivate()
+    {
+        await _factory.SeedPlatformOperatorAsync();
+        using var platformClient = CreateAuthenticatedClient();
+
+        var createResponse = await platformClient.PostAsJsonAsync(
+            "/api/v1/platform/tenants",
+            new { name = "Legacy Administrator Tenant", slug = "legacy-administrator-tenant" });
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var tenant = await createResponse.Content.ReadFromJsonAsync<TenantResponse>();
+        Assert.NotNull(tenant);
+
+        await _factory.SeedTenantMembershipAsync(tenant!.Id, TenantRoles.HospitalAdmin);
+
+        var activate = await platformClient.PostAsync(
+            $"/api/v1/platform/tenants/{tenant.Id:D}/activate",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, activate.StatusCode);
     }
 
     [Fact]

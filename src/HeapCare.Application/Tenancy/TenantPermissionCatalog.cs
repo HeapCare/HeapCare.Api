@@ -45,9 +45,9 @@ public sealed record TenantSystemRoleDefinition(
     IReadOnlyList<string> PermissionCodes);
 
 /// <summary>
-/// Canonical permission metadata and the exact baseline grants for the five currently supported
-/// tenant roles. This is deliberately not a user-editable role store: tenant-custom roles and
-/// persisted role-permission administration are introduced in a later RBAC increment.
+/// Canonical permission metadata and the exact baseline grants for the supported tenant
+/// system roles. Tenant-custom roles remain persisted separately and cannot receive system-only
+/// capabilities through the delegated permission editor.
 /// </summary>
 public static class TenantPermissionCatalog
 {
@@ -75,8 +75,16 @@ public static class TenantPermissionCatalog
                 "View audit events", "Query and export the audit events visible to the current tenant-wide scope.",
                 TenantPermissionRisk.Sensitive),
             new TenantPermissionDefinition(
-                TenantPermissions.MembershipRoleAssignSystem, "Administration", "membership.role", "assign-system",
-                "Assign system roles", "Assign one of the five platform-approved system roles to an existing tenant member. This capability cannot be delegated through a custom role.",
+                TenantPermissions.MembershipRoleAssignSystem, "Administration", "membership.role", "assign-operational-system",
+                "Assign allowlisted operational roles", "Legacy system-only capability retained for existing HospitalAdmin assignments. The API limits it to an explicit non-clinical system-role allowlist; it cannot assign ClinicalUser or TenantAdmin.",
+                TenantPermissionRisk.Critical, IsAssignable: false, IsSystemOnly: true),
+            new TenantPermissionDefinition(
+                TenantPermissions.MembershipRoleAssignNonClinicalSystem, "Administration", "membership.role", "assign-nonclinical-system",
+                "Assign allowlisted operational roles", "System-only capability for TenantAdmin to assign the explicit allowlist of non-clinical system roles within its Tenant scope.",
+                TenantPermissionRisk.Critical, IsAssignable: false, IsSystemOnly: true),
+            new TenantPermissionDefinition(
+                TenantPermissions.MembershipRoleAssignClinicalSystem, "Clinical governance", "membership.role", "assign-clinical-system",
+                "Assign clinical system roles", "Reserved for a future separately approved medical-administration authority. No current system role receives this capability.",
                 TenantPermissionRisk.Critical, IsAssignable: false, IsSystemOnly: true),
 
             new TenantPermissionDefinition(
@@ -316,6 +324,15 @@ public static class TenantPermissionCatalog
                     BillingPermissions.PaymentManage,
                     BillingPermissions.ReportRead)),
             new TenantSystemRoleDefinition(
+                TenantRoles.TenantAdmin,
+                "Tenant Administrator",
+                "Organization and membership administrator for one Tenant. No default patient, clinical, staff-credential, billing or financial access.",
+                PermissionCodes(
+                    TenantPermissions.FacilityRead,
+                    TenantPermissions.FacilityWrite,
+                    TenantPermissions.MembershipManage,
+                    TenantPermissions.MembershipRoleAssignNonClinicalSystem)),
+            new TenantSystemRoleDefinition(
                 TenantRoles.FacilityManager,
                 "Facility Manager",
                 "Can read and create/update facility structure; cannot delete facilities or administer memberships.",
@@ -360,12 +377,24 @@ public static class TenantPermissionCatalog
                     OpdEncounterPermissions.Amend))
         });
 
+    private static readonly IReadOnlySet<string> NonClinicalSystemRoleAssignmentAllowlist =
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            TenantRoles.HospitalAdmin,
+            TenantRoles.FacilityManager,
+            TenantRoles.FacilityViewer,
+            TenantRoles.PatientRegistrar
+        };
+
     private static readonly IReadOnlyDictionary<string, TenantPermissionDefinition> PermissionLookup =
         PermissionDefinitions.ToDictionary(permission => permission.Code, StringComparer.Ordinal);
 
     public static IReadOnlyList<TenantPermissionDefinition> Definitions => PermissionDefinitions;
 
     public static IReadOnlyList<TenantSystemRoleDefinition> SystemRoles => SystemRoleDefinitions;
+
+    public static bool CanAssignNonClinicalSystemRole(string? roleCode) =>
+        !string.IsNullOrWhiteSpace(roleCode) && NonClinicalSystemRoleAssignmentAllowlist.Contains(roleCode);
 
     public static IReadOnlyList<string> GetDefaultPermissions(string? roleCode)
     {

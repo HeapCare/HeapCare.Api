@@ -311,6 +311,148 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
         Assert.Contains(assignmentAudit, value => value.Action == "Created" && value.ActorSubject == subject);
     }
 
+    [Fact]
+    public async Task TenantAdmin_CanInviteAllowlistedNonClinicalRolesWithinHospitalAndDepartmentScopes()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.TenantAdmin,
+            subject: "tenant-admin-invitation-delegator");
+
+        using var admin = CreateClient("tenant-admin-invitation-delegator", tenantId);
+        using var hospitalResponse = await admin.PostAsJsonAsync(
+            "/api/v1/hospitals",
+            new { name = "TenantAdmin Invitation Hospital", code = "TENANT-INVITE" });
+        Assert.Equal(HttpStatusCode.Created, hospitalResponse.StatusCode);
+        var hospital = await hospitalResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var hospitalId = hospital.GetProperty("id").GetGuid();
+
+        using var departmentResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/hospitals/{hospitalId:D}/departments",
+            new { name = "TenantAdmin Invitation Department", code = "TENANT-INVITE-DEPT" });
+        Assert.Equal(HttpStatusCode.Created, departmentResponse.StatusCode);
+        var department = await departmentResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var departmentId = department.GetProperty("id").GetGuid();
+
+        using var invitationResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/invitations",
+            new
+            {
+                invitedEmail = "tenant-admin-invitee@example.test",
+                roleAssignments = new object[]
+                {
+                    new
+                    {
+                        roleCode = TenantRoles.FacilityViewer,
+                        scopes = new[]
+                        {
+                            new { scopeType = OrganizationScopeTypes.Hospital, hospitalId }
+                        },
+                        effectiveFromUtc = (DateTimeOffset?)null,
+                        effectiveUntilUtc = (DateTimeOffset?)null
+                    },
+                    new
+                    {
+                        roleCode = TenantRoles.FacilityManager,
+                        scopes = new[]
+                        {
+                            new { scopeType = OrganizationScopeTypes.Department, departmentId }
+                        },
+                        effectiveFromUtc = (DateTimeOffset?)null,
+                        effectiveUntilUtc = (DateTimeOffset?)null
+                    }
+                },
+                expiresAtUtc = (DateTimeOffset?)null,
+                reason = "Invite an operational user with independent Hospital and Department scopes.",
+                idempotencyKey = "tenant-admin-multi-scope-invitation"
+            });
+        var invitationBody = await invitationResponse.Content.ReadAsStringAsync();
+        Assert.True(
+            invitationResponse.StatusCode == HttpStatusCode.Created,
+            $"TenantAdmin operational invitation returned {(int)invitationResponse.StatusCode}: {invitationBody}");
+        var invitation = await invitationResponse.Content.ReadFromJsonAsync<TenantInvitationResponse>();
+        Assert.NotNull(invitation);
+        Assert.Equal(TenantInvitationStatuses.Pending, invitation!.Status);
+        Assert.Contains(invitation.RoleAssignments, value => value.RoleCode == TenantRoles.FacilityViewer &&
+            value.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Hospital && scope.HospitalId == hospitalId));
+        Assert.Contains(invitation.RoleAssignments, value => value.RoleCode == TenantRoles.FacilityManager &&
+            value.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Department && scope.DepartmentId == departmentId));
+
+        using var clinicalInvitation = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/invitations",
+            new
+            {
+                invitedEmail = "tenant-admin-clinical-invitee@example.test",
+                roleAssignments = new[]
+                {
+                    new
+                    {
+                        roleCode = TenantRoles.ClinicalUser,
+                        scopes = new[]
+                        {
+                            new { scopeType = OrganizationScopeTypes.Hospital, hospitalId }
+                        },
+                        effectiveFromUtc = (DateTimeOffset?)null,
+                        effectiveUntilUtc = (DateTimeOffset?)null
+                    }
+                },
+                expiresAtUtc = (DateTimeOffset?)null,
+                reason = "The operational administrator must not invite a clinical role.",
+                idempotencyKey = "tenant-admin-clinical-invitation-denied"
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, clinicalInvitation.StatusCode);
+
+        using var tenantWideHospitalAdminInvitation = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/invitations",
+            new
+            {
+                invitedEmail = "tenant-admin-broad-invitee@example.test",
+                roleAssignments = new[]
+                {
+                    new
+                    {
+                        roleCode = TenantRoles.HospitalAdmin,
+                        scopes = new[]
+                        {
+                            new { scopeType = OrganizationScopeTypes.Tenant }
+                        },
+                        effectiveFromUtc = (DateTimeOffset?)null,
+                        effectiveUntilUtc = (DateTimeOffset?)null
+                    }
+                },
+                expiresAtUtc = (DateTimeOffset?)null,
+                reason = "A new HospitalAdmin cannot receive tenant-wide scope.",
+                idempotencyKey = "tenant-admin-tenant-wide-hospital-admin-denied"
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, tenantWideHospitalAdminInvitation.StatusCode);
+
+        using var hospitalAdminInvitation = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/invitations",
+            new
+            {
+                invitedEmail = "tenant-admin-hospital-admin@example.test",
+                roleAssignments = new[]
+                {
+                    new
+                    {
+                        roleCode = TenantRoles.HospitalAdmin,
+                        scopes = new[]
+                        {
+                            new { scopeType = OrganizationScopeTypes.Hospital, hospitalId }
+                        },
+                        effectiveFromUtc = (DateTimeOffset?)null,
+                        effectiveUntilUtc = (DateTimeOffset?)null
+                    }
+                },
+                expiresAtUtc = (DateTimeOffset?)null,
+                reason = "Delegate a HospitalAdmin to one Hospital.",
+                idempotencyKey = "tenant-admin-hospital-admin-one-hospital"
+            });
+        Assert.Equal(HttpStatusCode.Created, hospitalAdminInvitation.StatusCode);
+    }
+
     private HttpClient CreateClient(
         string subject,
         Guid? tenantId = null,

@@ -34,11 +34,12 @@ public sealed class TenantPermissionCatalogTests
     }
 
     [Fact]
-    public void SystemRoleCatalog_PreservesExactlyTheFiveExistingTenantRolesAndGrantSets()
+    public void SystemRoleCatalog_PreservesLegacyGrantsAndDefinesLeastPrivilegeTenantAdmin()
     {
         var expectedRoles = new[]
         {
             TenantRoles.HospitalAdmin,
+            TenantRoles.TenantAdmin,
             TenantRoles.FacilityManager,
             TenantRoles.FacilityViewer,
             TenantRoles.PatientRegistrar,
@@ -80,6 +81,12 @@ public sealed class TenantPermissionCatalogTests
             BillingPermissions.InvoiceManage,
             BillingPermissions.PaymentManage,
             BillingPermissions.ReportRead);
+        AssertGrants(
+            TenantRoles.TenantAdmin,
+            TenantPermissions.FacilityRead,
+            TenantPermissions.FacilityWrite,
+            TenantPermissions.MembershipManage,
+            TenantPermissions.MembershipRoleAssignNonClinicalSystem);
         AssertGrants(
             TenantRoles.FacilityManager,
             TenantPermissions.FacilityRead,
@@ -141,24 +148,57 @@ public sealed class TenantPermissionCatalogTests
                 Assert.NotNull(definition);
                 Assert.True(
                     definition!.IsAssignable ||
-                    (role.Code == TenantRoles.HospitalAdmin && definition.IsSystemOnly));
+                    ((role.Code == TenantRoles.HospitalAdmin || role.Code == TenantRoles.TenantAdmin) &&
+                     definition.IsSystemOnly));
             }
         }
     }
 
     [Fact]
-    public void SystemRoleAssignmentCapability_IsHeldOnlyByHospitalAdminAndCannotBeDelegated()
+    public void SystemRoleAssignmentCapabilities_AreSplitBetweenLegacyAndTenantAdminAndCannotAssignClinicalRoles()
     {
-        var permission = TenantPermissionCatalog.Find(TenantPermissions.MembershipRoleAssignSystem);
-        Assert.NotNull(permission);
-        Assert.False(permission!.IsAssignable);
-        Assert.True(permission.IsSystemOnly);
+        var legacyPermission = TenantPermissionCatalog.Find(TenantPermissions.MembershipRoleAssignSystem);
+        var tenantAdminPermission = TenantPermissionCatalog.Find(TenantPermissions.MembershipRoleAssignNonClinicalSystem);
+        var clinicalPermission = TenantPermissionCatalog.Find(TenantPermissions.MembershipRoleAssignClinicalSystem);
+
+        Assert.NotNull(legacyPermission);
+        Assert.False(legacyPermission!.IsAssignable);
+        Assert.True(legacyPermission.IsSystemOnly);
+        Assert.NotNull(tenantAdminPermission);
+        Assert.False(tenantAdminPermission!.IsAssignable);
+        Assert.True(tenantAdminPermission.IsSystemOnly);
+        Assert.NotNull(clinicalPermission);
+        Assert.False(clinicalPermission!.IsAssignable);
+        Assert.True(clinicalPermission.IsSystemOnly);
 
         Assert.Contains(
             TenantPermissions.MembershipRoleAssignSystem,
             TenantPermissionCatalog.GetDefaultPermissions(TenantRoles.HospitalAdmin));
-        foreach (var role in TenantPermissionCatalog.SystemRoles.Where(value => value.Code != TenantRoles.HospitalAdmin))
-            Assert.DoesNotContain(TenantPermissions.MembershipRoleAssignSystem, role.PermissionCodes);
+        Assert.Contains(
+            TenantPermissions.MembershipRoleAssignNonClinicalSystem,
+            TenantPermissionCatalog.GetDefaultPermissions(TenantRoles.TenantAdmin));
+        Assert.DoesNotContain(
+            TenantPermissions.MembershipRoleAssignSystem,
+            TenantPermissionCatalog.GetDefaultPermissions(TenantRoles.TenantAdmin));
+        Assert.DoesNotContain(
+            TenantPermissions.MembershipRoleAssignClinicalSystem,
+            TenantPermissionCatalog.SystemRoles.SelectMany(role => role.PermissionCodes));
+
+        foreach (var role in TenantPermissionCatalog.SystemRoles)
+        {
+            if (role.Code != TenantRoles.HospitalAdmin)
+                Assert.DoesNotContain(TenantPermissions.MembershipRoleAssignSystem, role.PermissionCodes);
+            if (role.Code != TenantRoles.TenantAdmin)
+                Assert.DoesNotContain(TenantPermissions.MembershipRoleAssignNonClinicalSystem, role.PermissionCodes);
+        }
+
+        Assert.True(TenantPermissionCatalog.CanAssignNonClinicalSystemRole(TenantRoles.HospitalAdmin));
+        Assert.True(TenantPermissionCatalog.CanAssignNonClinicalSystemRole(TenantRoles.FacilityManager));
+        Assert.True(TenantPermissionCatalog.CanAssignNonClinicalSystemRole(TenantRoles.FacilityViewer));
+        Assert.True(TenantPermissionCatalog.CanAssignNonClinicalSystemRole(TenantRoles.PatientRegistrar));
+        Assert.False(TenantPermissionCatalog.CanAssignNonClinicalSystemRole(TenantRoles.TenantAdmin));
+        Assert.False(TenantPermissionCatalog.CanAssignNonClinicalSystemRole(TenantRoles.ClinicalUser));
+        Assert.False(TenantPermissionCatalog.CanAssignNonClinicalSystemRole("UnknownRole"));
     }
 
     [Fact]

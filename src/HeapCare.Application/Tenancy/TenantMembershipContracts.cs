@@ -3,11 +3,12 @@ namespace HeapCare.Application.Tenancy;
 public static class TenantRoles
 {
     public const string HospitalAdmin = "HospitalAdmin";
+    public const string TenantAdmin = "TenantAdmin";
     public const string FacilityManager = "FacilityManager";
     public const string FacilityViewer = "FacilityViewer";
     public const string PatientRegistrar = "PatientRegistrar";
     public const string ClinicalUser = "ClinicalUser";
-    public static bool IsKnown(string? role) => role is HospitalAdmin or FacilityManager or FacilityViewer or PatientRegistrar or ClinicalUser;
+    public static bool IsKnown(string? role) => role is HospitalAdmin or TenantAdmin or FacilityManager or FacilityViewer or PatientRegistrar or ClinicalUser;
 }
 
 public static class TenantPermissions
@@ -16,7 +17,11 @@ public static class TenantPermissions
     public const string FacilityWrite = "facility.write";
     public const string FacilityDelete = "facility.delete";
     public const string MembershipManage = "membership.manage";
+    // Legacy system-role assignment grant retained on existing HospitalAdmin assignments.
+    // The API now enforces an explicit operational-role allowlist for this capability.
     public const string MembershipRoleAssignSystem = "membership.role.assign.system";
+    public const string MembershipRoleAssignNonClinicalSystem = "membership.role.assign.nonclinical-system";
+    public const string MembershipRoleAssignClinicalSystem = "membership.role.assign.clinical-system";
 }
 
 public static class OrganizationScopeTypes

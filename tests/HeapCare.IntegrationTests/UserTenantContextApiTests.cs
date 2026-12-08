@@ -103,7 +103,7 @@ public sealed class UserTenantContextApiTests
             {
                 issuer = TestJwtTokenFactory.Issuer,
                 subject = targetSubject,
-                role = TenantRoles.ClinicalUser,
+                role = TenantRoles.FacilityViewer,
                 scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
             });
         Assert.Equal(HttpStatusCode.Created, createMembership.StatusCode);

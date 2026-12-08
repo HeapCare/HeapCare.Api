@@ -111,7 +111,7 @@ public sealed partial class TenantMembershipAdministrationService(
         {
             var isInitialAdmin =
                 existing.IsActive &&
-                existing.Role == TenantRoles.HospitalAdmin &&
+                (existing.Role is TenantRoles.TenantAdmin or TenantRoles.HospitalAdmin) &&
                 existing.Scopes.Count == 1 &&
                 existing.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
 
@@ -142,11 +142,11 @@ public sealed partial class TenantMembershipAdministrationService(
             UserIdentityId = userIdentity.Id,
             Issuer = normalizedIssuer!,
             Subject = normalizedSubject!,
-            Role = TenantRoles.HospitalAdmin,
+            Role = TenantRoles.TenantAdmin,
             IsActive = true
         };
         var initialAdministratorRoleId = await db.TenantRoles
-            .Where(value => value.TenantId == tenantId && value.Code == TenantRoles.HospitalAdmin)
+            .Where(value => value.TenantId == tenantId && value.Code == TenantRoles.TenantAdmin)
             .Select(value => value.Id)
             .SingleAsync(cancellationToken);
         AddScopes(membership, [new OrganizationScope(OrganizationScopeTypes.Tenant)]);
@@ -183,7 +183,7 @@ public sealed partial class TenantMembershipAdministrationService(
             return Failure<TenantMembershipDto>("Tenant context is required.", 400);
         if (!IsTenantAdministrator())
             return Failure<TenantMembershipDto>(
-                "Only a HospitalAdmin membership can manage tenant memberships.",
+                "Only a membership administrator can manage tenant memberships.",
                 403);
         if (!ValidateIdentity(input.Issuer, input.Subject, configuredIssuer,
                 out var issuer, out var subject, out var identityError))
@@ -199,7 +199,11 @@ public sealed partial class TenantMembershipAdministrationService(
                 403);
 
         var roleValidation = await ValidateRoleAssignmentAsync(
-            input.Role, tenantId, resolution.Scopes, cancellationToken);
+            input.Role,
+            tenantId,
+            resolution.Scopes,
+            cancellationToken,
+            enforceHospitalAdminHospitalScope: true);
         if (roleValidation.Error is not null)
             return Failure<TenantMembershipDto>(roleValidation.Error, roleValidation.StatusCode);
 
@@ -245,7 +249,7 @@ public sealed partial class TenantMembershipAdministrationService(
             return Failure<TenantMembershipDto>("Tenant context is required.", 400);
         if (!IsTenantAdministrator())
             return Failure<TenantMembershipDto>(
-                "Only a HospitalAdmin membership can manage tenant memberships.",
+                "Only a membership administrator can manage tenant memberships.",
                 403);
         if (membershipId == Guid.Empty)
             return Failure<TenantMembershipDto>("A non-empty membership identifier is required.", 400);
@@ -300,11 +304,19 @@ public sealed partial class TenantMembershipAdministrationService(
         // this administrator's delegated set. A role change is always validated
         // against the actor's current permission set.
         var roleChanged = !string.Equals(membership.Role, input.Role, StringComparison.Ordinal);
+        var scopesChanged = !ToScopes(membership).ToHashSet().SetEquals(resolution.Scopes);
+        var validateExistingAdminScope =
+            scopesChanged && (membership.Role is TenantRoles.TenantAdmin or TenantRoles.HospitalAdmin);
         Guid targetRoleId;
-        if (roleChanged)
+        if (roleChanged || validateExistingAdminScope)
         {
             var roleValidation = await ValidateRoleAssignmentAsync(
-                input.Role, tenantId, resolution.Scopes, cancellationToken);
+                input.Role,
+                tenantId,
+                resolution.Scopes,
+                cancellationToken,
+                enforceHospitalAdminHospitalScope: roleChanged || scopesChanged,
+                allowExistingTenantAdmin: !roleChanged && membership.Role == TenantRoles.TenantAdmin);
             if (roleValidation.Error is not null)
                 return Failure<TenantMembershipDto>(roleValidation.Error, roleValidation.StatusCode);
             targetRoleId = roleValidation.RoleId!.Value;
@@ -356,7 +368,6 @@ public sealed partial class TenantMembershipAdministrationService(
             cancellationToken);
         membership.Role = input.Role!;
         var currentScopes = ToScopes(membership);
-        var scopesChanged = !currentScopes.ToHashSet().SetEquals(resolution.Scopes);
 
         if (scopesChanged)
         {
@@ -416,7 +427,11 @@ public sealed partial class TenantMembershipAdministrationService(
         if (isActive)
         {
             var roleValidation = await ValidateRoleAssignmentAsync(
-                membership.Role, tenantId, ToScopes(membership), cancellationToken);
+                membership.Role,
+                tenantId,
+                ToScopes(membership),
+                cancellationToken,
+                allowExistingTenantAdmin: membership.Role == TenantRoles.TenantAdmin);
             if (roleValidation.Error is not null)
                 return Failure<TenantMembershipDto>(
                     roleValidation.Error, roleValidation.StatusCode);
@@ -637,7 +652,9 @@ public sealed partial class TenantMembershipAdministrationService(
         string? roleCode,
         Guid tenantId,
         IReadOnlyList<OrganizationScope> targetScopes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool enforceHospitalAdminHospitalScope = false,
+        bool allowExistingTenantAdmin = false)
     {
         if (string.IsNullOrWhiteSpace(roleCode) || roleCode.Length > 50)
             return RoleAssignmentValidation.Failure("A valid tenant role code is required.", 400);
@@ -674,10 +691,46 @@ public sealed partial class TenantMembershipAdministrationService(
 
         if (role.IsSystem)
         {
-            if (!CanDelegatePermissionSetForScopes([TenantPermissions.MembershipRoleAssignSystem], targetScopes))
-                return RoleAssignmentValidation.Failure(
-                    "Only administrators with explicit system-role assignment authority may assign a system role.",
-                    403);
+            if (role.Code == TenantRoles.TenantAdmin)
+            {
+                if (!allowExistingTenantAdmin ||
+                    targetScopes.Count != 1 ||
+                    targetScopes[0].ScopeType != OrganizationScopeTypes.Tenant)
+                {
+                    return RoleAssignmentValidation.Failure(
+                        "TenantAdmin is provisioned by the platform and must remain exactly Tenant-scoped; it cannot be delegated.",
+                        403);
+                }
+            }
+            else
+            {
+                if (!TenantPermissionCatalog.CanAssignNonClinicalSystemRole(role.Code))
+                    return RoleAssignmentValidation.Failure(
+                        "This system role is not available through operational role delegation.",
+                        403);
+
+                if (role.Code == TenantRoles.HospitalAdmin &&
+                    enforceHospitalAdminHospitalScope &&
+                    (targetScopes.Count != 1 ||
+                     targetScopes[0].ScopeType != OrganizationScopeTypes.Hospital ||
+                     !targetScopes[0].HospitalId.HasValue))
+                {
+                    return RoleAssignmentValidation.Failure(
+                        "New HospitalAdmin assignments must be scoped to exactly one Hospital. Tenant-wide and multi-Hospital assignments are not allowed.",
+                        403);
+                }
+
+                var hasOperationalAssignmentAuthority =
+                    CanDelegatePermissionSetForScopes(
+                        [TenantPermissions.MembershipRoleAssignSystem], targetScopes) ||
+                    CanDelegatePermissionSetForScopes(
+                        [TenantPermissions.MembershipRoleAssignNonClinicalSystem], targetScopes);
+
+                if (!hasOperationalAssignmentAuthority)
+                    return RoleAssignmentValidation.Failure(
+                        "The actor lacks non-clinical system-role assignment authority for the requested scope.",
+                        403);
+            }
         }
         else if (!CanDelegatePermissionSetForScopes(permissions, targetScopes))
         {
@@ -757,13 +810,13 @@ public sealed partial class TenantMembershipAdministrationService(
             .AnyAsync(value =>
                 value.Id != currentMembershipId &&
                 value.IsActive &&
-                value.Role == TenantRoles.HospitalAdmin &&
+                (value.Role == TenantRoles.TenantAdmin || value.Role == TenantRoles.HospitalAdmin) &&
                 value.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant),
                 cancellationToken);
     }
 
     private static bool IsTenantWideAdministrator(TenantMembership membership) =>
-        membership.Role == TenantRoles.HospitalAdmin &&
+        (membership.Role == TenantRoles.TenantAdmin || membership.Role == TenantRoles.HospitalAdmin) &&
         membership.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
 
     private async Task AddRoleAssignmentAsync(
