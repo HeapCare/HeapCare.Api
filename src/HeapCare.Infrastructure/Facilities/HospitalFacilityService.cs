@@ -77,7 +77,36 @@ public sealed partial class FacilityService
             Code = code
         };
 
+        // Create the compatibility mapping and one primary physical Hospital site
+        // in the same transaction as the existing Hospital record. No site scope or
+        // patient-sharing grant is created by this mapping.
+        var careFacility = new CareFacility
+        {
+            Name = name,
+            Code = code,
+            Kind = CareFacilityKinds.Hospital,
+            LegacyHospitalId = hospital.Id,
+            IsActive = true
+        };
+        var primarySite = new FacilitySite
+        {
+            Id = hospital.Id,
+            Name = name,
+            Code = code,
+            SiteKind = FacilitySiteKinds.Hospital,
+            IsActive = true
+        };
+        var careFacilitySite = new CareFacilitySite
+        {
+            CareFacility = careFacility,
+            FacilitySite = primarySite,
+            IsPrimary = true
+        };
+
         db.Hospitals.Add(hospital);
+        db.CareFacilities.Add(careFacility);
+        db.FacilitySites.Add(primarySite);
+        db.CareFacilitySites.Add(careFacilitySite);
 
         try
         {
@@ -129,6 +158,17 @@ public sealed partial class FacilityService
 
         hospital.Name = name;
         hospital.Code = code;
+
+        // Keep the operational owner synchronized while preserving the primary
+        // physical site as a separate concept and identifier.
+        var careFacility = await db.CareFacilities.FirstOrDefaultAsync(
+            facility => facility.LegacyHospitalId == id,
+            ct);
+        if (careFacility is not null)
+        {
+            careFacility.Name = name;
+            careFacility.Code = code;
+        }
 
         try
         {
