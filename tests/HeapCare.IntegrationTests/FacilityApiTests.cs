@@ -202,6 +202,44 @@ public sealed class FacilityApiTests
     }
 
     [Fact]
+    public async Task HospitalCreate_CreatesTenantScopedCareFacilityAndPrimaryHospitalSite()
+    {
+        var tenantId = Guid.NewGuid();
+        using var client = await CreateTenantClientAsync(tenantId);
+
+        const string hospitals = "/api/v1/hospitals";
+        var response = await client.PostAsJsonAsync(
+            hospitals,
+            new { name = "Mapped Hospital", code = "MAPPED" });
+        var hospitalId = await AssertCreatedAsync(response, hospitals);
+
+        using var scope = _factory.Services.CreateScope();
+        var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+        tenantContext.SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+
+        var careFacility = await db.CareFacilities.SingleAsync(
+            facility => facility.LegacyHospitalId == hospitalId);
+        Assert.Equal(CareFacilityKinds.Hospital, careFacility.Kind);
+        Assert.Equal("Mapped Hospital", careFacility.Name);
+        Assert.Equal("MAPPED", careFacility.Code);
+        Assert.True(careFacility.IsActive);
+
+        var mapping = await db.CareFacilitySites.SingleAsync(
+            link => link.CareFacilityId == careFacility.Id);
+        Assert.True(mapping.IsPrimary);
+
+        var site = await db.FacilitySites.SingleAsync(
+            value => value.Id == mapping.FacilitySiteId);
+        Assert.Equal(hospitalId, site.Id);
+        Assert.Equal(FacilitySiteKinds.Hospital, site.SiteKind);
+        Assert.Equal("Mapped Hospital", site.Name);
+        Assert.Equal("MAPPED", site.Code);
+        Assert.Null(site.ParentSiteId);
+        Assert.Null(site.TimeZoneId);
+    }
+
+    [Fact]
     public async Task DepartmentList_ReturnsNotFoundForHospitalsOutsideTenantOrMembershipScope()
     {
         var tenantId = Guid.NewGuid();
