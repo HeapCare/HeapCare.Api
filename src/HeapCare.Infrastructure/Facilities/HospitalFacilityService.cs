@@ -203,54 +203,72 @@ public sealed partial class FacilityService
         if (hospital is null)
             return NotFound<bool>();
 
-        var careFacility = await db.CareFacilities.FirstOrDefaultAsync(
-            facility => facility.LegacyHospitalId == id,
-            ct);
-        if (careFacility is not null)
-        {
-            var siteLinks = await db.CareFacilitySites
-                .Where(link => link.CareFacilityId == careFacility.Id)
-                .ToListAsync(ct);
-            var linkedSiteIds = siteLinks.Select(link => link.FacilitySiteId).Distinct().ToArray();
-
-            foreach (var siteId in linkedSiteIds)
-            {
-                var siteIsShared = await db.CareFacilitySites.AnyAsync(
-                    link => link.FacilitySiteId == siteId && link.CareFacilityId != careFacility.Id,
-                    ct);
-                var siteHasChildren = await db.FacilitySites.AnyAsync(
-                    site => site.ParentSiteId == siteId,
-                    ct);
-
-                // A shared physical site or a parent in the site hierarchy survives
-                // deletion of this legacy Hospital compatibility mapping.
-                if (!siteIsShared && !siteHasChildren)
-                {
-                    var site = await db.FacilitySites.FirstOrDefaultAsync(
-                        value => value.Id == siteId,
-                        ct);
-                    if (site is not null)
-                        db.FacilitySites.Remove(site);
-                }
-            }
-
-            db.CareFacilitySites.RemoveRange(siteLinks);
-            db.CareFacilities.Remove(careFacility);
-        }
-
-        db.Hospitals.Remove(hospital);
-
+        // Keep the compatibility unlink, operating-facility cleanup and Hospital
+        // delete atomic while respecting the restrictive FK dependency order.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         try
         {
+            var careFacility = await db.CareFacilities.FirstOrDefaultAsync(
+                facility => facility.LegacyHospitalId == id,
+                ct);
+            if (careFacility is not null)
+            {
+                var siteLinks = await db.CareFacilitySites
+                    .Where(link => link.CareFacilityId == careFacility.Id)
+                    .ToListAsync(ct);
+                var linkedSiteIds = siteLinks
+                    .Select(link => link.FacilitySiteId)
+                    .Distinct()
+                    .ToArray();
+                var orphanSiteIds = new List<Guid>();
+
+                foreach (var siteId in linkedSiteIds)
+                {
+                    var siteIsShared = await db.CareFacilitySites.AnyAsync(
+                        link => link.FacilitySiteId == siteId && link.CareFacilityId != careFacility.Id,
+                        ct);
+                    var siteHasChildren = await db.FacilitySites.AnyAsync(
+                        site => site.ParentSiteId == siteId,
+                        ct);
+
+                    // Shared physical sites and parent sites survive removal of this
+                    // Hospital compatibility mapping.
+                    if (!siteIsShared && !siteHasChildren)
+                        orphanSiteIds.Add(siteId);
+                }
+
+                // Remove association rows first so both the operational owner and
+                // physical site can be removed without relying on client cascade rules.
+                db.CareFacilitySites.RemoveRange(siteLinks);
+                await db.SaveChangesAsync(ct);
+
+                db.CareFacilities.Remove(careFacility);
+                if (orphanSiteIds.Count > 0)
+                {
+                    var orphanSites = await db.FacilitySites
+                        .Where(site => orphanSiteIds.Contains(site.Id))
+                        .ToListAsync(ct);
+                    db.FacilitySites.RemoveRange(orphanSites);
+                }
+                await db.SaveChangesAsync(ct);
+            }
+
+            // The legacy Hospital remains the last row removed; if departments,
+            // registrations or other Hospital-owned data still exist, the restrictive
+            // FK fails and the transaction restores the registry rows above.
+            db.Hospitals.Remove(hospital);
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return FacilityResult<bool>.Success(true);
         }
         catch (DbUpdateConcurrencyException)
         {
+            await transaction.RollbackAsync(ct);
             return ConcurrencyConflict<bool>();
         }
         catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
         {
+            await transaction.RollbackAsync(ct);
             return Conflict<bool>(
                 "Hospital, operating facility, or linked site contains dependent records and cannot be deleted.");
         }
