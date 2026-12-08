@@ -225,8 +225,11 @@ public sealed class SecurityAuthorizationTests
         Assert.NotNull(created);
 
         var deleteResponse = await client.DeleteAsync($"/api/v1/hospitals/{created!.Id:D}");
+        var deleteBody = await deleteResponse.Content.ReadAsStringAsync();
 
-        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+        Assert.True(
+            deleteResponse.StatusCode == HttpStatusCode.NoContent,
+            $"HospitalAdmin delete returned {(int)deleteResponse.StatusCode}: {deleteBody}");
     }
 
     [Theory]
@@ -265,7 +268,10 @@ public sealed class SecurityAuthorizationTests
         Assert.Equal(expectedCreateStatus, create.StatusCode);
 
         var delete = await member.DeleteAsync($"/api/v1/hospitals/{baseline!.Id:D}");
-        Assert.Equal(expectedDeleteStatus, delete.StatusCode);
+        var deleteBody = await delete.Content.ReadAsStringAsync();
+        Assert.True(
+            delete.StatusCode == expectedDeleteStatus,
+            $"Role {role} Hospital delete expected {(int)expectedDeleteStatus}, received {(int)delete.StatusCode}: {deleteBody}");
 
         using var scope = _factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
