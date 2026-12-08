@@ -211,7 +211,9 @@ public sealed partial class FacilityService
             var siteLinks = await db.CareFacilitySites
                 .Where(link => link.CareFacilityId == careFacility.Id)
                 .ToListAsync(ct);
-            foreach (var siteId in siteLinks.Select(link => link.FacilitySiteId).Distinct())
+            var linkedSiteIds = siteLinks.Select(link => link.FacilitySiteId).Distinct().ToArray();
+
+            foreach (var siteId in linkedSiteIds)
             {
                 var siteIsShared = await db.CareFacilitySites.AnyAsync(
                     link => link.FacilitySiteId == siteId && link.CareFacilityId != careFacility.Id,
@@ -220,6 +222,8 @@ public sealed partial class FacilityService
                     site => site.ParentSiteId == siteId,
                     ct);
 
+                // A shared physical site or a parent in the site hierarchy survives
+                // deletion of this legacy Hospital compatibility mapping.
                 if (!siteIsShared && !siteHasChildren)
                 {
                     var site = await db.FacilitySites.FirstOrDefaultAsync(
