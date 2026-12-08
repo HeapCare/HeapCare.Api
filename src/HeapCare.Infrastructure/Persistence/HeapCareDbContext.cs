@@ -14,6 +14,9 @@ public sealed class HeapCareDbContext(
 {
     public Guid? CurrentTenantId => tenantContext.TenantId;
     public DbSet<Hospital> Hospitals => Set<Hospital>();
+    public DbSet<CareFacility> CareFacilities => Set<CareFacility>();
+    public DbSet<FacilitySite> FacilitySites => Set<FacilitySite>();
+    public DbSet<CareFacilitySite> CareFacilitySites => Set<CareFacilitySite>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<Ward> Wards => Set<Ward>();
     public DbSet<Room> Rooms => Set<Room>();
@@ -75,6 +78,12 @@ public sealed class HeapCareDbContext(
         }
 
         modelBuilder.Entity<Hospital>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CareFacility>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<FacilitySite>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CareFacilitySite>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Department>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);

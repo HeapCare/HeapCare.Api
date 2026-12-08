@@ -77,7 +77,36 @@ public sealed partial class FacilityService
             Code = code
         };
 
+        // Create the compatibility mapping and one primary physical Hospital site
+        // in the same transaction as the existing Hospital record. No site scope or
+        // patient-sharing grant is created by this mapping.
+        var careFacility = new CareFacility
+        {
+            Name = name,
+            Code = code,
+            Kind = CareFacilityKinds.Hospital,
+            LegacyHospitalId = hospital.Id,
+            IsActive = true
+        };
+        var primarySite = new FacilitySite
+        {
+            Id = hospital.Id,
+            Name = name,
+            Code = code,
+            SiteKind = FacilitySiteKinds.Hospital,
+            IsActive = true
+        };
+        var careFacilitySite = new CareFacilitySite
+        {
+            CareFacility = careFacility,
+            FacilitySite = primarySite,
+            IsPrimary = true
+        };
+
         db.Hospitals.Add(hospital);
+        db.CareFacilities.Add(careFacility);
+        db.FacilitySites.Add(primarySite);
+        db.CareFacilitySites.Add(careFacilitySite);
 
         try
         {
@@ -130,6 +159,38 @@ public sealed partial class FacilityService
         hospital.Name = name;
         hospital.Code = code;
 
+        // Keep the operational owner synchronized while preserving the primary
+        // physical site as a separate concept and identifier.
+        var careFacility = await db.CareFacilities.FirstOrDefaultAsync(
+            facility => facility.LegacyHospitalId == id,
+            ct);
+        if (careFacility is not null)
+        {
+            careFacility.Name = name;
+            careFacility.Code = code;
+
+            // Until site management is independently exposed, keep the legacy
+            // Hospital's mapped primary physical site aligned as well. Once a
+            // CareFacility is re-mapped to another primary site, this compatibility
+            // update deliberately leaves that independently managed site untouched.
+            var primarySiteLink = await db.CareFacilitySites
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    link => link.CareFacilityId == careFacility.Id && link.IsPrimary,
+                    ct);
+            if (primarySiteLink?.FacilitySiteId == id)
+            {
+                var primarySite = await db.FacilitySites.FirstOrDefaultAsync(
+                    site => site.Id == id,
+                    ct);
+                if (primarySite is not null)
+                {
+                    primarySite.Name = name;
+                    primarySite.Code = code;
+                }
+            }
+        }
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -163,21 +224,125 @@ public sealed partial class FacilityService
         if (hospital is null)
             return NotFound<bool>();
 
-        db.Hospitals.Remove(hospital);
+        // Tenant-scoped API requests already run inside AuditEventMiddleware's
+        // request transaction. Join it with a savepoint rather than nesting a
+        // transaction on the same connection. Direct service calls still receive
+        // an owned transaction so the multi-stage delete stays atomic.
+        const string savepointName = "hospital_delete";
+        var transaction = db.Database.CurrentTransaction;
+        var ownsTransaction = transaction is null;
+        if (ownsTransaction)
+            transaction = await db.Database.BeginTransactionAsync(ct);
+        else
+            await transaction!.CreateSavepointAsync(savepointName, ct);
 
         try
         {
+            var careFacility = await db.CareFacilities.FirstOrDefaultAsync(
+                facility => facility.LegacyHospitalId == id,
+                ct);
+            if (careFacility is not null)
+            {
+                var siteLinks = await db.CareFacilitySites
+                    .Where(link => link.CareFacilityId == careFacility.Id)
+                    .ToListAsync(ct);
+                var linkedSiteIds = siteLinks
+                    .Select(link => link.FacilitySiteId)
+                    .Distinct()
+                    .ToArray();
+                var orphanSiteIds = new List<Guid>();
+
+                foreach (var siteId in linkedSiteIds)
+                {
+                    var siteIsShared = await db.CareFacilitySites.AnyAsync(
+                        link => link.FacilitySiteId == siteId && link.CareFacilityId != careFacility.Id,
+                        ct);
+                    var siteHasChildren = await db.FacilitySites.AnyAsync(
+                        site => site.ParentSiteId == siteId,
+                        ct);
+
+                    // Shared physical sites and parent sites survive removal of this
+                    // Hospital compatibility mapping.
+                    if (!siteIsShared && !siteHasChildren)
+                        orphanSiteIds.Add(siteId);
+                }
+
+                // Remove association rows first so both the operational owner and
+                // physical site can be removed without relying on client cascade rules.
+                db.CareFacilitySites.RemoveRange(siteLinks);
+                await db.SaveChangesAsync(ct);
+
+                db.CareFacilities.Remove(careFacility);
+                if (orphanSiteIds.Count > 0)
+                {
+                    var orphanSites = await db.FacilitySites
+                        .Where(site => orphanSiteIds.Contains(site.Id))
+                        .ToListAsync(ct);
+                    db.FacilitySites.RemoveRange(orphanSites);
+                }
+                await db.SaveChangesAsync(ct);
+            }
+
+            // The legacy Hospital remains the last row removed; if departments,
+            // registrations or other Hospital-owned data still exist, the restrictive
+            // FK fails and the savepoint restores the registry rows above.
+            db.Hospitals.Remove(hospital);
             await db.SaveChangesAsync(ct);
+
+            if (ownsTransaction)
+                await transaction!.CommitAsync(ct);
+            else
+                await transaction!.ReleaseSavepointAsync(savepointName, ct);
+
             return FacilityResult<bool>.Success(true);
         }
         catch (DbUpdateConcurrencyException)
         {
+            if (ownsTransaction)
+            {
+                await transaction!.RollbackAsync(CancellationToken.None);
+            }
+            else
+            {
+                await transaction!.RollbackToSavepointAsync(savepointName, CancellationToken.None);
+                await transaction!.ReleaseSavepointAsync(savepointName, CancellationToken.None);
+            }
+
             return ConcurrencyConflict<bool>();
         }
         catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
         {
+            if (ownsTransaction)
+            {
+                await transaction!.RollbackAsync(CancellationToken.None);
+            }
+            else
+            {
+                await transaction!.RollbackToSavepointAsync(savepointName, CancellationToken.None);
+                await transaction!.ReleaseSavepointAsync(savepointName, CancellationToken.None);
+            }
+
             return Conflict<bool>(
-                "Hospital contains departments and cannot be deleted.");
+                "Hospital, operating facility, or linked site contains dependent records and cannot be deleted.");
+        }
+        catch
+        {
+            if (ownsTransaction)
+            {
+                await transaction!.RollbackAsync(CancellationToken.None);
+            }
+            else
+            {
+                await transaction!.RollbackToSavepointAsync(savepointName, CancellationToken.None);
+                await transaction!.ReleaseSavepointAsync(savepointName, CancellationToken.None);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (ownsTransaction && transaction is not null)
+                await transaction.DisposeAsync();
         }
     }
 }

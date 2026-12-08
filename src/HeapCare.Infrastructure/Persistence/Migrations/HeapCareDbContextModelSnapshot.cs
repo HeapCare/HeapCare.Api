@@ -633,6 +633,72 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.ToTable("departments", (string)null);
                 });
 
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.CareFacility", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+                    b.Property<string>("Code").HasMaxLength(50).HasColumnType("character varying(50)");
+                    b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<bool>("IsActive").HasColumnType("boolean");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<Guid?>("LegacyHospitalId").HasColumnType("uuid");
+                    b.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<Guid>("TenantId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasAlternateKey("TenantId", "Id");
+                    b.HasIndex("TenantId", "Code").IsUnique().HasFilter("\"Code\" IS NOT NULL");
+                    b.HasIndex("TenantId", "LegacyHospitalId").IsUnique().HasFilter("\"LegacyHospitalId\" IS NOT NULL");
+                    b.ToTable("care_facilities", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_care_facilities_kind_legacy_hospital", "\"Kind\" IN ('Hospital', 'Clinic') AND ((\"Kind\" = 'Hospital' AND \"LegacyHospitalId\" IS NOT NULL) OR (\"Kind\" = 'Clinic' AND \"LegacyHospitalId\" IS NULL))");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.CareFacilitySite", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<Guid>("CareFacilityId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("FacilitySiteId").HasColumnType("uuid");
+                    b.Property<bool>("IsPrimary").HasColumnType("boolean");
+                    b.Property<Guid>("TenantId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasAlternateKey("TenantId", "Id");
+                    b.HasIndex("TenantId", "CareFacilityId", "FacilitySiteId").IsUnique();
+                    b.HasIndex("TenantId", "CareFacilityId").IsUnique().HasFilter("\"IsPrimary\" = TRUE");
+                    b.HasIndex("TenantId", "FacilitySiteId");
+                    b.ToTable("care_facility_sites", (string)null);
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.FacilitySite", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<string>("Code").HasMaxLength(50).HasColumnType("character varying(50)");
+                    b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<bool>("IsActive").HasColumnType("boolean");
+                    b.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<Guid?>("ParentSiteId").HasColumnType("uuid");
+                    b.Property<string>("SiteKind").IsRequired().HasMaxLength(30).HasColumnType("character varying(30)");
+                    b.Property<Guid>("TenantId").HasColumnType("uuid");
+                    b.Property<string>("TimeZoneId").HasMaxLength(100).HasColumnType("character varying(100)");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("uuid");
+                    b.HasKey("Id");
+                    b.HasAlternateKey("TenantId", "Id");
+                    b.HasIndex("TenantId", "Code").IsUnique().HasFilter("\"Code\" IS NOT NULL");
+                    b.HasIndex("TenantId", "ParentSiteId");
+                    b.ToTable("facility_sites", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_facility_sites_kind", "\"SiteKind\" IN ('Hospital', 'Campus', 'Branch', 'Clinic')");
+                            t.HasCheckConstraint("CK_facility_sites_not_own_parent", "\"ParentSiteId\" IS NULL OR \"ParentSiteId\" <> \"Id\"");
+                        });
+                });
+
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.Hospital", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4332,6 +4398,39 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.CareFacility", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany().HasForeignKey("TenantId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany().HasForeignKey("TenantId", "LegacyHospitalId")
+                        .HasPrincipalKey("TenantId", "Id").OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.CareFacilitySite", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany().HasForeignKey("TenantId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("HeapCare.Infrastructure.Persistence.CareFacility", "CareFacility")
+                        .WithMany("Sites").HasForeignKey("TenantId", "CareFacilityId")
+                        .HasPrincipalKey("TenantId", "Id").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("HeapCare.Infrastructure.Persistence.FacilitySite", "FacilitySite")
+                        .WithMany("CareFacilities").HasForeignKey("TenantId", "FacilitySiteId")
+                        .HasPrincipalKey("TenantId", "Id").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.Navigation("CareFacility");
+                    b.Navigation("FacilitySite");
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.FacilitySite", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany().HasForeignKey("TenantId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("HeapCare.Infrastructure.Persistence.FacilitySite", "ParentSite")
+                        .WithMany("ChildSites").HasForeignKey("TenantId", "ParentSiteId")
+                        .HasPrincipalKey("TenantId", "Id").OnDelete(DeleteBehavior.Restrict);
+                    b.Navigation("ParentSite");
+                });
+
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.Ward", b =>
                 {
                     b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
@@ -4348,6 +4447,17 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Department");
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.CareFacility", b =>
+                {
+                    b.Navigation("Sites");
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.FacilitySite", b =>
+                {
+                    b.Navigation("CareFacilities");
+                    b.Navigation("ChildSites");
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.Department", b =>

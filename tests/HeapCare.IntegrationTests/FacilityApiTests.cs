@@ -168,9 +168,11 @@ public sealed class FacilityApiTests
         Assert.Equal(HttpStatusCode.NotFound, crossTenantChildCreate.StatusCode);
 
         // Restrictive foreign keys prevent deleting a parent while it has children.
-        Assert.Equal(
-            HttpStatusCode.Conflict,
-            (await client.DeleteAsync($"{hospitalCollection}/{hospitalId:D}")).StatusCode);
+        var deleteHospital = await client.DeleteAsync($"{hospitalCollection}/{hospitalId:D}");
+        var deleteHospitalBody = await deleteHospital.Content.ReadAsStringAsync();
+        Assert.True(
+            deleteHospital.StatusCode == HttpStatusCode.Conflict,
+            $"Hospital delete with dependent departments expected 409, received {(int)deleteHospital.StatusCode}: {deleteHospitalBody}");
         Assert.Equal(
             HttpStatusCode.Conflict,
             (await client.DeleteAsync($"{departmentCollection}/{departmentId:D}")).StatusCode);
@@ -199,6 +201,61 @@ public sealed class FacilityApiTests
         Assert.Equal(
             HttpStatusCode.NoContent,
             (await client.DeleteAsync($"{hospitalCollection}/{secondHospitalId:D}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task HospitalCreate_CreatesTenantScopedCareFacilityAndPrimaryHospitalSite()
+    {
+        var tenantId = Guid.NewGuid();
+        using var client = await CreateTenantClientAsync(tenantId);
+
+        const string hospitals = "/api/v1/hospitals";
+        var response = await client.PostAsJsonAsync(
+            hospitals,
+            new { name = "Mapped Hospital", code = "MAPPED" });
+        var hospitalId = await AssertCreatedAsync(response, hospitals);
+
+        using var scope = _factory.Services.CreateScope();
+        var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
+        tenantContext.SetTenant(tenantId);
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+
+        var careFacility = await db.CareFacilities.SingleAsync(
+            facility => facility.LegacyHospitalId == hospitalId);
+        Assert.Equal(CareFacilityKinds.Hospital, careFacility.Kind);
+        Assert.Equal("Mapped Hospital", careFacility.Name);
+        Assert.Equal("MAPPED", careFacility.Code);
+        Assert.True(careFacility.IsActive);
+
+        var mapping = await db.CareFacilitySites.SingleAsync(
+            link => link.CareFacilityId == careFacility.Id);
+        Assert.True(mapping.IsPrimary);
+
+        var site = await db.FacilitySites.SingleAsync(
+            value => value.Id == mapping.FacilitySiteId);
+        Assert.Equal(hospitalId, site.Id);
+        Assert.Equal(FacilitySiteKinds.Hospital, site.SiteKind);
+        Assert.Equal("Mapped Hospital", site.Name);
+        Assert.Equal("MAPPED", site.Code);
+        Assert.Null(site.ParentSiteId);
+        Assert.Null(site.TimeZoneId);
+
+        using var update = await client.PutAsJsonAsync(
+            $"{hospitals}/{hospitalId:D}",
+            new { name = "Renamed Mapped Hospital", code = "MAPPED-UPDATED" });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        // The API request updated these rows through a separate request scope.
+        // Clear this test scope's tracked pre-update entities before re-reading PostgreSQL.
+        db.ChangeTracker.Clear();
+        var updatedCareFacility = await db.CareFacilities.SingleAsync(
+            facility => facility.LegacyHospitalId == hospitalId);
+        var updatedSite = await db.FacilitySites.SingleAsync(
+            value => value.Id == mapping.FacilitySiteId);
+        Assert.Equal("Renamed Mapped Hospital", updatedCareFacility.Name);
+        Assert.Equal("MAPPED-UPDATED", updatedCareFacility.Code);
+        Assert.Equal("Renamed Mapped Hospital", updatedSite.Name);
+        Assert.Equal("MAPPED-UPDATED", updatedSite.Code);
     }
 
     [Fact]
