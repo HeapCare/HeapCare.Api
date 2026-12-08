@@ -238,7 +238,8 @@ public sealed class FacilityModelTests
     {
         using var db = CreateContext();
 
-        var careFacility = db.Model.FindEntityType(typeof(CareFacility))!;
+        var model = db.GetService<IDesignTimeModel>().Model;
+        var careFacility = model.FindEntityType(typeof(CareFacility))!;
         Assert.Contains(careFacility.GetKeys(), key =>
             key.Properties.Select(property => property.Name)
                 .SequenceEqual([nameof(TenantOwnedEntity.TenantId), nameof(TenantOwnedEntity.Id)]));
@@ -259,7 +260,7 @@ public sealed class FacilityModelTests
                 .SequenceEqual([nameof(TenantOwnedEntity.TenantId), nameof(CareFacility.LegacyHospitalId)]));
         Assert.Equal("\"LegacyHospitalId\" IS NOT NULL", oneCareFacilityPerLegacyHospital.GetFilter());
 
-        var site = db.Model.FindEntityType(typeof(FacilitySite))!;
+        var site = model.FindEntityType(typeof(FacilitySite))!;
         var parentRelationship = Assert.Single(site.GetForeignKeys(), fk =>
             fk.PrincipalEntityType.ClrType == typeof(FacilitySite));
         Assert.Equal(DeleteBehavior.Restrict, parentRelationship.DeleteBehavior);
@@ -271,7 +272,7 @@ public sealed class FacilityModelTests
         Assert.Contains(site.GetCheckConstraints(), constraint =>
             constraint.Name == "CK_facility_sites_not_own_parent");
 
-        var association = db.Model.FindEntityType(typeof(CareFacilitySite))!;
+        var association = model.FindEntityType(typeof(CareFacilitySite))!;
         var facilityRelationship = Assert.Single(association.GetForeignKeys(), fk =>
             fk.PrincipalEntityType.ClrType == typeof(CareFacility));
         var siteRelationship = Assert.Single(association.GetForeignKeys(), fk =>
