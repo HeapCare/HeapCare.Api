@@ -203,6 +203,37 @@ public sealed partial class FacilityService
         if (hospital is null)
             return NotFound<bool>();
 
+        var careFacility = await db.CareFacilities.FirstOrDefaultAsync(
+            facility => facility.LegacyHospitalId == id,
+            ct);
+        if (careFacility is not null)
+        {
+            var siteLinks = await db.CareFacilitySites
+                .Where(link => link.CareFacilityId == careFacility.Id)
+                .ToListAsync(ct);
+            foreach (var siteId in siteLinks.Select(link => link.FacilitySiteId).Distinct())
+            {
+                var siteIsShared = await db.CareFacilitySites.AnyAsync(
+                    link => link.FacilitySiteId == siteId && link.CareFacilityId != careFacility.Id,
+                    ct);
+                var siteHasChildren = await db.FacilitySites.AnyAsync(
+                    site => site.ParentSiteId == siteId,
+                    ct);
+
+                if (!siteIsShared && !siteHasChildren)
+                {
+                    var site = await db.FacilitySites.FirstOrDefaultAsync(
+                        value => value.Id == siteId,
+                        ct);
+                    if (site is not null)
+                        db.FacilitySites.Remove(site);
+                }
+            }
+
+            db.CareFacilitySites.RemoveRange(siteLinks);
+            db.CareFacilities.Remove(careFacility);
+        }
+
         db.Hospitals.Remove(hospital);
 
         try
@@ -217,7 +248,7 @@ public sealed partial class FacilityService
         catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
         {
             return Conflict<bool>(
-                "Hospital contains departments and cannot be deleted.");
+                "Hospital, operating facility, or linked site contains dependent records and cannot be deleted.");
         }
     }
 }
