@@ -56,11 +56,11 @@ public static class TenantPermissionCatalog
         {
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityRead, "Facilities", "facility", "read",
-                "View facility structure", "Read hospitals, departments, wards, rooms and beds.",
+                "View facility structure", "Read physical care-delivery sites and the hospital, department, ward, room and bed structures allowed by the active assignment scope.",
                 TenantPermissionRisk.Standard),
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityWrite, "Facilities", "facility", "write",
-                "Create and update facilities", "Create and update the facility hierarchy; deletion is a separate permission.",
+                "Create and update facilities", "Create and update tenant organization facilities and physical site registry records within the active assignment scope; deletion is separately authorized.",
                 TenantPermissionRisk.Sensitive),
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityDelete, "Facilities", "facility", "delete",
