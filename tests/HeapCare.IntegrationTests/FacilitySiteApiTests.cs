@@ -30,7 +30,7 @@ public sealed class FacilitySiteApiTests
         var hospitalId = await ReadCreatedIdAsync(hospitalResponse);
 
         var sites = await client.GetFromJsonAsync<JsonElement>("/api/v1/facility-sites");
-        Assert.Equal(1, sites.GetProperty("value").GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, sites.GetProperty("totalCount").GetInt32());
 
         var createResponse = await client.PostAsJsonAsync(
             "/api/v1/facility-sites",
@@ -46,7 +46,7 @@ public sealed class FacilitySiteApiTests
         var siteId = await ReadCreatedIdAsync(createResponse);
 
         var site = await client.GetFromJsonAsync<JsonElement>($"/api/v1/facility-sites/{siteId:D}");
-        var siteValue = site.GetProperty("value");
+        var siteValue = site;
         Assert.Equal("North Branch", siteValue.GetProperty("name").GetString());
         Assert.Equal("Branch", siteValue.GetProperty("siteKind").GetString());
         Assert.Equal(hospitalId, siteValue.GetProperty("parentSiteId").GetGuid());
@@ -59,14 +59,14 @@ public sealed class FacilitySiteApiTests
 
         var linkedSite = await client.GetFromJsonAsync<JsonElement>($"/api/v1/facility-sites/{siteId:D}");
         var linkedFacility = Assert.Single(
-            linkedSite.GetProperty("value").GetProperty("careFacilities").EnumerateArray());
+            linkedSite.GetProperty("careFacilities").EnumerateArray());
         Assert.Equal(hospitalId, linkedFacility.GetProperty("careFacilityId").GetGuid());
         Assert.True(linkedFacility.GetProperty("isPrimary").GetBoolean());
 
         // Promoting the new site demotes the old primary mapping without removing it.
         var originalSite = await client.GetFromJsonAsync<JsonElement>($"/api/v1/facility-sites/{hospitalId:D}");
         var oldLink = Assert.Single(
-            originalSite.GetProperty("value").GetProperty("careFacilities").EnumerateArray());
+            originalSite.GetProperty("careFacilities").EnumerateArray());
         Assert.False(oldLink.GetProperty("isPrimary").GetBoolean());
 
         var updateResponse = await client.PutAsJsonAsync(
@@ -85,8 +85,8 @@ public sealed class FacilitySiteApiTests
         {
             Assert.Equal(
                 "North Outpatient Branch",
-                updated.RootElement.GetProperty("value").GetProperty("name").GetString());
-            Assert.False(updated.RootElement.GetProperty("value").GetProperty("isActive").GetBoolean());
+                updated.RootElement.GetProperty("name").GetString());
+            Assert.False(updated.RootElement.GetProperty("isActive").GetBoolean());
         }
 
         var duplicateCode = await client.PostAsJsonAsync(
@@ -118,7 +118,7 @@ public sealed class FacilitySiteApiTests
 
         // Site responses contain location/configuration metadata only, never patient records.
         using var siteJson = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/facility-sites/{siteId:D}"));
-        var serialized = siteJson.RootElement.GetProperty("value").GetRawText();
+        var serialized = siteJson.RootElement.GetRawText();
         Assert.DoesNotContain("patient", serialized, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("MRN", serialized, StringComparison.OrdinalIgnoreCase);
     }
@@ -150,7 +150,7 @@ public sealed class FacilitySiteApiTests
         Assert.Equal(HttpStatusCode.NotFound, crossTenantParent.StatusCode);
 
         var tenantASites = await clientA.GetFromJsonAsync<JsonElement>("/api/v1/facility-sites");
-        Assert.Equal(0, tenantASites.GetProperty("value").GetProperty("totalCount").GetInt32());
+        Assert.Equal(0, tenantASites.GetProperty("totalCount").GetInt32());
     }
 
     [Fact]
