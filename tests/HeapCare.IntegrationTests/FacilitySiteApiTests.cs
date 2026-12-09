@@ -122,11 +122,28 @@ public sealed class FacilitySiteApiTests
         var deleteResponse = await client.DeleteAsync($"/api/v1/facility-sites/{siteId:D}");
         Assert.Equal(HttpStatusCode.MethodNotAllowed, deleteResponse.StatusCode);
 
-        // Site responses contain location/configuration metadata only, never patient records.
+        // Assert the exact location-only DTO contract. Avoid substring checks:
+        // legitimate site names such as "Outpatient Branch" contain the word "patient".
         using var siteJson = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/facility-sites/{siteId:D}"));
-        var serialized = siteJson.RootElement.GetRawText();
-        Assert.DoesNotContain("patient", serialized, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("MRN", serialized, StringComparison.OrdinalIgnoreCase);
+        var siteFields = siteJson.RootElement
+            .EnumerateObject()
+            .Select(property => property.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            new[] { "careFacilities", "code", "id", "isActive", "name", "parentSiteId", "siteKind", "timeZoneId" }
+                .OrderBy(name => name, StringComparer.Ordinal),
+            siteFields);
+
+        var association = Assert.Single(siteJson.RootElement.GetProperty("careFacilities").EnumerateArray());
+        var associationFields = association.EnumerateObject()
+            .Select(property => property.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            new[] { "careFacilityId", "isPrimary", "kind", "name" }
+                .OrderBy(name => name, StringComparer.Ordinal),
+            associationFields);
     }
 
     [Fact]
