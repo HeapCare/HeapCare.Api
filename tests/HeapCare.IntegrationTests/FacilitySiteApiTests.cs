@@ -31,6 +31,12 @@ public sealed class FacilitySiteApiTests
 
         var sites = await client.GetFromJsonAsync<JsonElement>("/api/v1/facility-sites");
         Assert.Equal(1, sites.GetProperty("totalCount").GetInt32());
+        var hospitalSite = Assert.Single(sites.GetProperty("items").EnumerateArray());
+        Assert.Equal(hospitalId, hospitalSite.GetProperty("id").GetGuid());
+        var hospitalCareFacility = Assert.Single(hospitalSite.GetProperty("careFacilities").EnumerateArray());
+        var careFacilityId = hospitalCareFacility.GetProperty("careFacilityId").GetGuid();
+        Assert.NotEqual(Guid.Empty, careFacilityId);
+        Assert.True(hospitalCareFacility.GetProperty("isPrimary").GetBoolean());
 
         var createResponse = await client.PostAsJsonAsync(
             "/api/v1/facility-sites",
@@ -53,14 +59,14 @@ public sealed class FacilitySiteApiTests
         Assert.Empty(siteValue.GetProperty("careFacilities").EnumerateArray());
 
         var linkResponse = await client.PutAsJsonAsync(
-            $"/api/v1/facility-sites/{siteId:D}/care-facilities/{hospitalId:D}",
+            $"/api/v1/facility-sites/{siteId:D}/care-facilities/{careFacilityId:D}",
             new { isPrimary = true });
         Assert.Equal(HttpStatusCode.OK, linkResponse.StatusCode);
 
         var linkedSite = await client.GetFromJsonAsync<JsonElement>($"/api/v1/facility-sites/{siteId:D}");
         var linkedFacility = Assert.Single(
             linkedSite.GetProperty("careFacilities").EnumerateArray());
-        Assert.Equal(hospitalId, linkedFacility.GetProperty("careFacilityId").GetGuid());
+        Assert.Equal(careFacilityId, linkedFacility.GetProperty("careFacilityId").GetGuid());
         Assert.True(linkedFacility.GetProperty("isPrimary").GetBoolean());
 
         // Promoting the new site demotes the old primary mapping without removing it.
@@ -157,11 +163,18 @@ public sealed class FacilitySiteApiTests
     public async Task HospitalScopedAssignment_CannotReadOrManageTenantOwnedSiteRegistry()
     {
         var tenantId = Guid.NewGuid();
-        var hospitalId = Guid.NewGuid();
+        using var tenantAdminClient = await CreateTenantClientAsync(tenantId, TenantRoles.TenantAdmin);
+
+        var hospitalResponse = await tenantAdminClient.PostAsJsonAsync(
+            "/api/v1/hospitals",
+            new { name = "Scoped Access Hospital", code = "SCOPED" });
+        var hospitalId = await ReadCreatedIdAsync(hospitalResponse);
+
         using var client = await CreateTenantClientAsync(
             tenantId,
-            TenantRoles.TenantAdmin,
-            [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)]);
+            TenantRoles.HospitalAdmin,
+            [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalId)],
+            subject: "facility-site-hospital-scoped-user");
 
         var listResponse = await client.GetAsync("/api/v1/facility-sites");
         Assert.Equal(HttpStatusCode.Forbidden, listResponse.StatusCode);
@@ -175,18 +188,21 @@ public sealed class FacilitySiteApiTests
     private async Task<HttpClient> CreateTenantClientAsync(
         Guid tenantId,
         string role,
-        IReadOnlyList<OrganizationScope>? scopes = null)
+        IReadOnlyList<OrganizationScope>? scopes = null,
+        string? subject = null)
     {
+        var memberSubject = subject ?? TestJwtTokenFactory.Subject;
         await _factory.SeedTenantMembershipAsync(
             tenantId,
             role,
-            scopes: scopes ?? [new OrganizationScope(OrganizationScopeTypes.Tenant)]);
+            scopes: scopes ?? [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: memberSubject);
 
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue(
                 "Bearer",
-                TestJwtTokenFactory.CreateToken());
+                TestJwtTokenFactory.CreateToken(memberSubject));
         client.DefaultRequestHeaders.Add(TenantContextMiddleware.HeaderName, tenantId.ToString("D"));
         return client;
     }
