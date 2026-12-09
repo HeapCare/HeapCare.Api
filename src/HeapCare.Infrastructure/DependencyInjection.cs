@@ -88,6 +88,7 @@ public static class DependencyInjection
         services.AddScoped<IInpatientService, InpatientService>();
         services.AddScoped<IInpatientBedBoardService, InpatientBedBoardService>();
         services.AddScoped<IInpatientAdmissionRequestService, InpatientAdmissionRequestService>();
+        services.AddScoped<IFacilitySiteAdministrationService, FacilitySiteAdministrationService>();
         services.AddScoped<FacilityService>();
         services.AddScoped<IHospitalService>(sp => sp.GetRequiredService<FacilityService>());
         services.AddScoped<IDepartmentService>(sp => sp.GetRequiredService<FacilityService>());
