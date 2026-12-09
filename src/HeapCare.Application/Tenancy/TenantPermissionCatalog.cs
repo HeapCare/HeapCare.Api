@@ -56,7 +56,7 @@ public static class TenantPermissionCatalog
         {
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityRead, "Facilities", "facility", "read",
-                "View facility structure", "Read hospitals, departments, wards, rooms and beds.",
+                "View facility structure", "Read physical care-delivery sites and the hospital, department, ward, room and bed structures allowed by the active assignment scope.",
                 TenantPermissionRisk.Standard),
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityWrite, "Facilities", "facility", "write",

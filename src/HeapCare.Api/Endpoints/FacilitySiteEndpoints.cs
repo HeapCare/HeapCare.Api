@@ -1,3 +1,4 @@
+using HeapCare.Api;
 using HeapCare.Api.Middleware;
 using HeapCare.Api.Security;
 using HeapCare.Application.Facilities;

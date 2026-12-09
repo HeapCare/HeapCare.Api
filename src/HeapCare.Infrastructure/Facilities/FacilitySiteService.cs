@@ -74,8 +74,8 @@ public sealed class FacilitySiteService(
                 "A tenant-scoped facility-write assignment is required to manage the site registry.");
 
         var normalized = Normalize(input);
-        if (normalized.Error is not null)
-            return ValidationFailure<FacilitySiteDto>(normalized.Error.Field, normalized.Error.Message);
+        if (normalized.Error is { } validationError)
+            return ValidationFailure<FacilitySiteDto>(validationError.Field, validationError.Message);
 
         if (input.ParentSiteId is { } parentId &&
             !await db.FacilitySites.AnyAsync(site => site.Id == parentId, cancellationToken))
@@ -136,8 +136,8 @@ public sealed class FacilitySiteService(
             return NotFound<FacilitySiteDto>();
 
         var normalized = Normalize(input);
-        if (normalized.Error is not null)
-            return ValidationFailure<FacilitySiteDto>(normalized.Error.Field, normalized.Error.Message);
+        if (normalized.Error is { } validationError)
+            return ValidationFailure<FacilitySiteDto>(validationError.Field, validationError.Message);
 
         if (input.ParentSiteId is { } parentId)
         {
