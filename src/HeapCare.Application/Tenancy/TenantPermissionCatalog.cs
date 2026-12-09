@@ -60,7 +60,7 @@ public static class TenantPermissionCatalog
                 TenantPermissionRisk.Standard),
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityWrite, "Facilities", "facility", "write",
-                "Create and update facilities", "Create and update the facility hierarchy; deletion is a separate permission.",
+                "Create and update facilities", "Create and update tenant organization facilities and physical site registry records within the active assignment scope; deletion is separately authorized.",
                 TenantPermissionRisk.Sensitive),
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityDelete, "Facilities", "facility", "delete",

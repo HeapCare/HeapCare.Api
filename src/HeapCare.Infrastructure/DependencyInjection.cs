@@ -95,6 +95,7 @@ public static class DependencyInjection
         services.AddScoped<IRoomService>(sp => sp.GetRequiredService<FacilityService>());
         services.AddScoped<IBedService>(sp => sp.GetRequiredService<FacilityService>());
         services.AddScoped<IFacilityService>(sp => sp.GetRequiredService<FacilityService>());
+        services.AddScoped<IFacilitySiteService, FacilitySiteService>();
         return services;
     }
 }

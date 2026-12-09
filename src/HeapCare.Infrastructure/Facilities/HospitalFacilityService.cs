@@ -156,6 +156,8 @@ public sealed partial class FacilityService
                 "Hospital name/code already exists for this tenant.");
         }
 
+        var previousHospitalName = hospital.Name;
+        var previousHospitalCode = hospital.Code;
         hospital.Name = name;
         hospital.Code = code;
 
@@ -185,8 +187,13 @@ public sealed partial class FacilityService
                     ct);
                 if (primarySite is not null)
                 {
-                    primarySite.Name = name;
-                    primarySite.Code = code;
+                    // Preserve a primary site label/code that has been independently
+                    // edited through the site registry. Keep legacy values synchronized
+                    // only while the site still mirrors the previous Hospital values.
+                    if (string.Equals(primarySite.Name, previousHospitalName, StringComparison.Ordinal))
+                        primarySite.Name = name;
+                    if (string.Equals(primarySite.Code, previousHospitalCode, StringComparison.Ordinal))
+                        primarySite.Code = code;
                 }
             }
         }
