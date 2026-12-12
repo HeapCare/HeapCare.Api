@@ -6,6 +6,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/HeapCare.Api/HeapCare.Api.csproj" />
     <ProjectReference Include="../../src/HeapCare.Application/HeapCare.Application.csproj" />
     <ProjectReference Include="../../src/HeapCare.Infrastructure/HeapCare.Infrastructure.csproj" />
   </ItemGroup>
