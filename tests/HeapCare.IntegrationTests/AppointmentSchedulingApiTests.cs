@@ -36,7 +36,7 @@ public sealed class AppointmentSchedulingApiTests
             subject: "appointment-list-registrar");
         using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
         using var registrar = CreateClient(tenantId, "appointment-list-registrar");
-        var date = new DateOnly(2026, 12, 12);
+        var date = GetFutureAppointmentDate();
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(departmentId, providerId, date,
@@ -117,7 +117,7 @@ public sealed class AppointmentSchedulingApiTests
 
         using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
         using var registrar = CreateClient(tenantId, "appointment-range-registrar");
-        var firstDate = new DateOnly(2026, 12, 12);
+        var firstDate = GetFutureAppointmentDate();
         var secondDate = firstDate.AddDays(1);
 
         async Task<Guid> BookOneAsync(DateOnly localDate, Guid assignedProviderId, string reason)
@@ -199,7 +199,7 @@ public sealed class AppointmentSchedulingApiTests
         using var admin = CreateClient(tenantId, "scheduling-role-admin");
         using var restricted = CreateClient(tenantId, "scheduling-role-restricted");
 
-        var date = new DateOnly(2026, 12, 20);
+        var date = GetFutureAppointmentDate();
         var createSession = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -275,7 +275,7 @@ public sealed class AppointmentSchedulingApiTests
         using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
         using var registrar = CreateClient(tenantId, registrarSubject);
 
-        var date = new DateOnly(2026, 12, 10);
+        var date = GetFutureAppointmentDate();
         var createSession = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -386,7 +386,7 @@ public sealed class AppointmentSchedulingApiTests
 
         using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
         using var registrar = CreateClient(tenantId, "appointment-race-stress-registrar");
-        var date = new DateOnly(2026, 12, 14);
+        var date = GetFutureAppointmentDate();
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -520,7 +520,7 @@ public sealed class AppointmentSchedulingApiTests
 
         using var admin = CreateClient(tenantId, TestJwtTokenFactory.Subject);
         using var registrar = CreateClient(tenantId, "reschedule-reception-user");
-        var date = new DateOnly(2026, 12, 11);
+        var date = GetFutureAppointmentDate();
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -816,13 +816,13 @@ public sealed class AppointmentSchedulingApiTests
 
         var invalidZone = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
-            new AvailabilitySessionCreateInput(departmentId, providerId, new DateOnly(2026, 12, 10),
+            new AvailabilitySessionCreateInput(departmentId, providerId, GetFutureAppointmentDate(),
                 new TimeOnly(9, 0), new TimeOnly(10, 0), 30, "Mars/Olympus"));
         Assert.Equal(HttpStatusCode.BadRequest, invalidZone.StatusCode);
 
         var invalidDuration = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
-            new AvailabilitySessionCreateInput(departmentId, providerId, new DateOnly(2026, 12, 10),
+            new AvailabilitySessionCreateInput(departmentId, providerId, GetFutureAppointmentDate(),
                 new TimeOnly(9, 0), new TimeOnly(10, 0), 17, "Asia/Kolkata"));
         Assert.Equal(HttpStatusCode.BadRequest, invalidDuration.StatusCode);
     }
@@ -965,7 +965,7 @@ public sealed class AppointmentSchedulingApiTests
         using var registrarAClient = CreateClient(tenantA, registrarA);
         using var hospitalAdminB = CreateClient(tenantB, adminB);
 
-        var date = new DateOnly(2026, 12, 10);
+        var date = GetFutureAppointmentDate();
         var sessionResponse = await hospitalAdminA.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalA:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -1080,7 +1080,7 @@ public sealed class AppointmentSchedulingApiTests
         using var registrarA = CreateClient(tenantId, hospitalRegistrarSubject);
         using var registrarB = CreateClient(tenantId, otherDepartmentSubject);
 
-        var date = new DateOnly(2026, 12, 10);
+        var date = GetFutureAppointmentDate();
         var sessionResponse = await admin.PostAsJsonAsync(
             $"/api/v1/hospitals/{hospitalId:D}/availability-sessions",
             new AvailabilitySessionCreateInput(
@@ -1173,6 +1173,18 @@ public sealed class AppointmentSchedulingApiTests
         Assert.Contains(deniedAudits, audit => audit.ResourceId == session.Id);
         Assert.Contains(deniedAudits, audit => audit.ResourceId == appointment.Id);
         Assert.Contains(deniedAudits, audit => audit.ResourceId == queueEntry.Id);
+    }
+
+    private static DateOnly GetFutureAppointmentDate()
+    {
+        // Appointment booking rejects slots at or before now. Keep test fixtures
+        // independent of the calendar date and the time at which CI executes.
+        var appointmentZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+        var futureLocalDateTime = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow.AddDays(30),
+            appointmentZone);
+
+        return DateOnly.FromDateTime(futureLocalDateTime.DateTime);
     }
 
     private static (DateOnly Date, TimeOnly StartLocalTime) GetUpcomingLocalAvailability(

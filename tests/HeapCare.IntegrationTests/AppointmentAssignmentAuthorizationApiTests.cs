@@ -38,7 +38,7 @@ public sealed class AppointmentAssignmentAuthorizationApiTests
             subject: seedSubject);
         using var seedClient = CreateClient(tenantId, seedSubject);
 
-        var date = new DateOnly(2026, 12, 10);
+        var date = GetFutureAppointmentDate();
         var sessionA = await CreateSessionAsync(seedClient, hospitalA, departmentA, providerA, date);
         var sessionB = await CreateSessionAsync(seedClient, hospitalB, departmentB, providerB, date);
 
@@ -323,6 +323,18 @@ public sealed class AppointmentAssignmentAuthorizationApiTests
         db.TenantMemberships.Add(membership);
         db.MembershipRoleAssignments.AddRange(hospitalAdmin, facilityViewer);
         await db.SaveChangesAsync();
+    }
+
+    private static DateOnly GetFutureAppointmentDate()
+    {
+        // Appointment booking rejects slots at or before now. Keep this fixture
+        // independent of the calendar date and the time at which CI executes.
+        var appointmentZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+        var futureLocalDateTime = TimeZoneInfo.ConvertTime(
+            DateTimeOffset.UtcNow.AddDays(30),
+            appointmentZone);
+
+        return DateOnly.FromDateTime(futureLocalDateTime.DateTime);
     }
 
     private static async Task<AvailabilitySessionDto> CreateSessionAsync(
