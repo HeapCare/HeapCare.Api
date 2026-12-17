@@ -10,6 +10,42 @@ public static class TenantInvitationEndpoints
 {
     public static IEndpointRouteBuilder MapTenantInvitationEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        var platformGroup = endpoints
+            .MapGroup("/api/v1/platform/tenants/{tenantId:guid}/initial-administrator-invitations")
+            .WithTags("Platform tenant invitations")
+            .WithMetadata(PlatformOperatorEndpointMetadata.Instance)
+            .RequireAuthorization(AuthorizationPolicies.PlatformOperator);
+
+        platformGroup.MapPost("/", async (
+                Guid tenantId,
+                HttpContext context,
+                TenantInitialAdministratorInvitationCreateRequest request,
+                ITenantInvitationService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.CreateInitialAdministratorInvitationAsync(
+                    tenantId,
+                    new TenantInitialAdministratorInvitationCreateInput(
+                        request.InvitedEmail,
+                        request.ExpiresAtUtc,
+                        request.Reason,
+                        request.IdempotencyKey),
+                    context.User.FindFirst(AuthorizationPolicies.ValidatedIssuerClaim)?.Value,
+                    context.User.FindFirst("sub")?.Value,
+                    cancellationToken);
+
+                if (!result.IsSuccess || result.Value is null)
+                    return TenantInvitationHttp.From(result);
+
+                context.Items[AuditEventMiddleware.ResourceIdItemKey] = result.Value.Id;
+                return result.StatusCode == StatusCodes.Status201Created
+                    ? Results.Created(
+                        $"/api/v1/platform/tenants/{tenantId:D}/initial-administrator-invitations/{result.Value.Id:D}",
+                        result.Value)
+                    : Results.Ok(result.Value);
+            })
+            .WithName("CreateInitialTenantAdministratorInvitation");
+
         var tenantGroup = endpoints
             .MapGroup("/api/v1/tenant/invitations")
             .WithTags("Tenant invitations")
@@ -144,6 +180,12 @@ public static class TenantInvitationEndpoints
 public sealed record TenantInvitationCreateRequest(
     string? InvitedEmail,
     IReadOnlyList<TenantInvitationRequestedRoleRequest>? RoleAssignments,
+    DateTimeOffset? ExpiresAtUtc,
+    string? Reason,
+    string? IdempotencyKey);
+
+public sealed record TenantInitialAdministratorInvitationCreateRequest(
+    string? InvitedEmail,
     DateTimeOffset? ExpiresAtUtc,
     string? Reason,
     string? IdempotencyKey);
