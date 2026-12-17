@@ -15,6 +15,12 @@ public sealed record TenantInvitationCreateInput(
     string? Reason,
     string? IdempotencyKey);
 
+public sealed record TenantInitialAdministratorInvitationCreateInput(
+    string? InvitedEmail,
+    DateTimeOffset? ExpiresAtUtc,
+    string? Reason,
+    string? IdempotencyKey);
+
 public sealed record TenantInvitationAcceptInput(
     string? Secret,
     string? Issuer,
@@ -66,6 +72,13 @@ public interface ITenantInvitationService
 
     Task<TenantInvitationResult<TenantInvitationDto>> CreateAsync(
         TenantInvitationCreateInput input,
+        CancellationToken cancellationToken);
+
+    Task<TenantInvitationResult<TenantInvitationDto>> CreateInitialAdministratorInvitationAsync(
+        Guid tenantId,
+        TenantInitialAdministratorInvitationCreateInput input,
+        string? actorIssuer,
+        string? actorSubject,
         CancellationToken cancellationToken);
 
     Task<TenantInvitationResult<TenantInvitationDto>> ResendAsync(
