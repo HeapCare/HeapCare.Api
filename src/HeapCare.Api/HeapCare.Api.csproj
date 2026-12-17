@@ -5,6 +5,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="HeapCare.Observability" />
     <PackageReference Include="HeapCare.Observability.AspNetCore" />
+    <PackageReference Include="HeapCare.Observability.Worker" />
     <PackageReference Include="Npgsql.OpenTelemetry" />
   </ItemGroup>
   <ItemGroup>

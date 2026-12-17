@@ -1,5 +1,6 @@
 using System.Net;
 using HeapCare.Api;
+using HeapCare.Api.Diagnostics;
 using HeapCare.Api.Endpoints;
 using HeapCare.Api.Middleware;
 using HeapCare.Api.Security;
@@ -18,7 +19,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 builder.Host.UseHeapCareObservability();
 builder.Services.AddObservability(builder.Configuration);
-builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing.AddNpgsql());
+builder.Services.AddOpenTelemetry().WithTracing(tracing =>
+    tracing.AddNpgsql().AddSource(DevelopmentWorkerTracePropagationProbe.ActivitySourceName));
 builder.Services.AddObservabilityHealthChecks();
 builder.Services.AddProblemDetails(options =>
 {
@@ -48,6 +50,7 @@ if (invitationOptions.GetValue<bool>(nameof(TenantInvitationOptions.ExposeLocalI
     throw new InvalidOperationException("IdentityProvider:ExposeLocalInvitationSecret is permitted only in Development.");
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddDevelopmentWorkerTracePropagationProbe(builder.Configuration, builder.Environment);
 builder.Services.AddHeapCareSecurity(builder.Configuration, builder.Environment);
 builder.Services.AddHeapCareRateLimiting(builder.Configuration);
 builder.Services.AddHsts(options =>

@@ -152,6 +152,16 @@ Set:
 
 Do not log patient data, credentials, tokens, or other sensitive healthcare information.
 
+### Development worker trace-propagation probe
+
+To verify that the API host can create and propagate W3C trace context across a worker boundary, enable the one-shot synthetic probe only in Development:
+
+```bash
+Diagnostics__EnableWorkerTraceProbe=true dotnet run --project src/HeapCare.Api
+```
+
+The probe creates a producer span, injects `traceparent` / `tracestate` into an in-memory carrier, and starts a consumer span from the extracted remote context. It logs no patient, tenant, user or business payload. The setting is rejected outside Development and is disabled by default. This verifies API-host integration of the propagation helper only; it is not a durable queue, broker adapter, retry/dead-letter implementation or production background workflow.
+
 ## Run
 
 Requires the .NET 10 SDK and access to the HeapCare GitHub Packages feed.
