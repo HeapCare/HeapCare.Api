@@ -453,6 +453,223 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
         Assert.Equal(HttpStatusCode.Created, hospitalAdminInvitation.StatusCode);
     }
 
+    [Fact]
+    public async Task PlatformOperator_CreatesSinglePendingTenantAdminInvitation_WithoutActivatingTenant()
+    {
+        factory.ResetDatabase();
+        await factory.SeedPlatformOperatorAsync();
+        using var platform = CreateClient(TestJwtTokenFactory.Subject);
+
+        using var tenantResponse = await platform.PostAsJsonAsync(
+            "/api/v1/platform/tenants",
+            new { name = "Initial Admin Invitation Tenant", slug = "initial-admin-invitation-tenant" });
+        Assert.Equal(HttpStatusCode.Created, tenantResponse.StatusCode);
+        using var tenantDocument = System.Text.Json.JsonDocument.Parse(
+            await tenantResponse.Content.ReadAsStringAsync());
+        var tenantId = tenantDocument.RootElement.GetProperty("id").GetGuid();
+
+        var request = new
+        {
+            invitedEmail = "first.admin@example.test",
+            expiresAtUtc = (DateTimeOffset?)null,
+            reason = "Invite the first tenant administrator through the approved single-use onboarding flow.",
+            idempotencyKey = "initial-tenant-admin-invitation"
+        };
+        using var invitationResponse = await platform.PostAsJsonAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/initial-administrator-invitations",
+            request);
+        Assert.Equal(HttpStatusCode.Created, invitationResponse.StatusCode);
+        using var invitationDocument = System.Text.Json.JsonDocument.Parse(
+            await invitationResponse.Content.ReadAsStringAsync());
+        var invitation = invitationDocument.RootElement;
+        Assert.Equal(TenantInvitationStatuses.Pending, invitation.GetProperty("status").GetString());
+        Assert.Equal("NotConfigured", invitation.GetProperty("deliveryStatus").GetString());
+        Assert.Null(invitation.GetProperty("localSecret").GetString());
+        var requestedRole = Assert.Single(
+            invitation.GetProperty("roleAssignments").EnumerateArray().ToArray());
+        Assert.Equal(TenantRoles.TenantAdmin, requestedRole.GetProperty("roleCode").GetString());
+        var requestedScope = Assert.Single(
+            requestedRole.GetProperty("scopes").EnumerateArray().ToArray());
+        Assert.Equal(OrganizationScopeTypes.Tenant, requestedScope.GetProperty("scopeType").GetString());
+
+        using var retryResponse = await platform.PostAsJsonAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/initial-administrator-invitations",
+            request);
+        Assert.Equal(HttpStatusCode.OK, retryResponse.StatusCode);
+        using var retryDocument = System.Text.Json.JsonDocument.Parse(
+            await retryResponse.Content.ReadAsStringAsync());
+        Assert.Equal(invitation.GetProperty("id").GetGuid(), retryDocument.RootElement.GetProperty("id").GetGuid());
+        Assert.Null(retryDocument.RootElement.GetProperty("localSecret").GetString());
+
+        using var duplicateResponse = await platform.PostAsJsonAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/initial-administrator-invitations",
+            new
+            {
+                invitedEmail = "second.admin@example.test",
+                expiresAtUtc = (DateTimeOffset?)null,
+                reason = "A second bootstrap administrator must be denied while one invitation is pending.",
+                idempotencyKey = "second-initial-tenant-admin-invitation"
+            });
+        Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
+
+        using var activationBeforeAcceptance = await platform.PostAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/activate",
+            content: null);
+        Assert.Equal(HttpStatusCode.Conflict, activationBeforeAcceptance.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var persistedTenant = await db.Tenants.IgnoreQueryFilters()
+            .SingleAsync(value => value.Id == tenantId);
+        Assert.Equal(TenantStatuses.Provisioning, persistedTenant.Status);
+
+        var persistedInvitation = await db.TenantInvitations.IgnoreQueryFilters()
+            .Include(value => value.RoleAssignments)
+                .ThenInclude(value => value.Scopes)
+            .SingleAsync(value => value.TenantId == tenantId);
+        Assert.Equal(64, persistedInvitation.SecretHash.Length);
+        Assert.DoesNotContain(persistedInvitation.InvitedEmail, persistedInvitation.SecretHash, StringComparison.Ordinal);
+        var persistedAssignment = Assert.Single(persistedInvitation.RoleAssignments);
+        var persistedTenantScope = Assert.Single(persistedAssignment.Scopes);
+        Assert.Equal(OrganizationScopeTypes.Tenant, persistedTenantScope.ScopeType);
+        Assert.Null(persistedTenantScope.HospitalId);
+        Assert.Null(persistedTenantScope.DepartmentId);
+
+        var role = await db.TenantRoles.IgnoreQueryFilters()
+            .SingleAsync(value => value.TenantId == tenantId && value.Id == persistedAssignment.RoleId);
+        Assert.Equal(TenantRoles.TenantAdmin, role.Code);
+        var invitationAudit = await db.TenantInvitationAudits.IgnoreQueryFilters()
+            .SingleAsync(value => value.TenantId == tenantId && value.InvitationId == persistedInvitation.Id);
+        Assert.Equal("Created", invitationAudit.Action);
+        Assert.Equal(TestJwtTokenFactory.Subject, invitationAudit.ActorSubject);
+        Assert.Equal(request.reason, invitationAudit.Reason);
+    }
+
+    [Fact]
+    public async Task InitialTenantAdminInvitationAcceptance_CreatesOneTenantScopedAdministratorAndAllowsActivation()
+    {
+        factory.ResetDatabase();
+        await factory.SeedPlatformOperatorAsync();
+        var tenantId = Guid.NewGuid();
+        using (var seedScope = factory.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            db.Tenants.Add(new Tenant
+            {
+                Id = tenantId,
+                Name = "Provisioning Tenant",
+                Slug = $"provisioning-{tenantId:N}",
+                Status = TenantStatuses.Provisioning
+            });
+            await db.SaveChangesAsync();
+        }
+        await factory.SeedSystemRolesAsync(tenantId);
+
+        const string invitedEmail = "first.admin.accept@example.test";
+        const string invitedSubject = "initial-tenant-admin-acceptance";
+        const string secret = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v";
+        Guid invitationId;
+        using (var seedScope = factory.Services.CreateScope())
+        {
+            var tenantContext = seedScope.ServiceProvider.GetRequiredService<ITenantContext>();
+            tenantContext.SetTenant(tenantId);
+            var db = seedScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var role = await db.TenantRoles.SingleAsync(
+                value => value.TenantId == tenantId && value.Code == TenantRoles.TenantAdmin);
+            var invitation = new TenantInvitation
+            {
+                TenantId = tenantId,
+                InvitedEmail = invitedEmail,
+                SecretHash = Convert.ToHexString(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(secret))).ToLowerInvariant(),
+                RequestFingerprint = new string('b', 64),
+                Status = TenantInvitationStatuses.Pending,
+                ExpiresAtUtc = DateTimeOffset.UtcNow.AddDays(2),
+                CreatedByIssuer = TestJwtTokenFactory.Issuer,
+                CreatedBySubject = TestJwtTokenFactory.Subject,
+                Reason = "Initial TenantAdmin bootstrap invitation."
+            };
+            var roleAssignment = new TenantInvitationRoleAssignment
+            {
+                TenantId = tenantId,
+                InvitationId = invitation.Id,
+                RoleId = role.Id,
+                PermissionsRevision = role.PermissionsRevision,
+                EffectiveFromUtc = DateTimeOffset.UtcNow,
+                Reason = invitation.Reason
+            };
+            roleAssignment.Scopes.Add(new TenantInvitationRoleAssignmentScope
+            {
+                TenantId = tenantId,
+                InvitationRoleAssignmentId = roleAssignment.Id,
+                ScopeType = OrganizationScopeTypes.Tenant
+            });
+            invitation.RoleAssignments.Add(roleAssignment);
+            db.TenantInvitations.Add(invitation);
+            invitationId = invitation.Id;
+            await db.SaveChangesAsync();
+        }
+
+        using var invitee = CreateClient(
+            invitedSubject,
+            claims:
+            [
+                new Claim("email", invitedEmail),
+                new Claim("email_verified", "true")
+            ]);
+        using var acceptedResponse = await invitee.PostAsJsonAsync(
+            "/api/v1/invitations/accept",
+            new { secret });
+        Assert.Equal(HttpStatusCode.Created, acceptedResponse.StatusCode);
+        var accepted = await acceptedResponse.Content.ReadFromJsonAsync<TenantInvitationAcceptanceResponse>();
+        Assert.NotNull(accepted);
+        Assert.Equal(invitationId, accepted!.InvitationId);
+        Assert.Equal(tenantId, accepted.TenantId);
+        Assert.True(accepted.MembershipCreated);
+        Assert.Equal(new[] { TenantRoles.TenantAdmin }, accepted.AssignedRoles);
+
+        using var reusedResponse = await invitee.PostAsJsonAsync(
+            "/api/v1/invitations/accept",
+            new { secret });
+        Assert.Equal(HttpStatusCode.Conflict, reusedResponse.StatusCode);
+
+        using (var verifyScope = factory.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var tenant = await db.Tenants.IgnoreQueryFilters().SingleAsync(value => value.Id == tenantId);
+            Assert.Equal(TenantStatuses.Provisioning, tenant.Status);
+
+            var memberships = await db.TenantMemberships.IgnoreQueryFilters()
+                .Include(value => value.Scopes)
+                .Where(value => value.TenantId == tenantId)
+                .ToArrayAsync();
+            var membership = Assert.Single(memberships);
+            Assert.Equal(TenantRoles.TenantAdmin, membership.Role);
+            Assert.True(membership.IsActive);
+            var membershipScope = Assert.Single(membership.Scopes);
+            Assert.Equal(OrganizationScopeTypes.Tenant, membershipScope.ScopeType);
+
+            var roleAssignments = await db.MembershipRoleAssignments.IgnoreQueryFilters()
+                .Include(value => value.Scopes)
+                .Where(value => value.TenantId == tenantId && value.MembershipId == membership.Id)
+                .ToArrayAsync();
+            var assignment = Assert.Single(roleAssignments);
+            Assert.Equal(MembershipRoleAssignmentStatuses.Active, assignment.Status);
+            Assert.Equal(OrganizationScopeTypes.Tenant, Assert.Single(assignment.Scopes).ScopeType);
+
+            var acceptedInvitation = await db.TenantInvitations.IgnoreQueryFilters()
+                .SingleAsync(value => value.TenantId == tenantId && value.Id == invitationId);
+            Assert.Equal(TenantInvitationStatuses.Accepted, acceptedInvitation.Status);
+            Assert.Equal(invitedSubject, acceptedInvitation.AcceptedBySubject);
+        }
+
+        using var platform = CreateClient(TestJwtTokenFactory.Subject);
+        using var activation = await platform.PostAsync(
+            $"/api/v1/platform/tenants/{tenantId:D}/activate",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, activation.StatusCode);
+    }
+
     private HttpClient CreateClient(
         string subject,
         Guid? tenantId = null,

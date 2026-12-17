@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using HeapCare.Application.Identity;
 using HeapCare.Application.Tenancy;
+using HeapCare.Infrastructure.Memberships;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -240,6 +241,193 @@ public sealed class TenantInvitationService(
             201);
     }
 
+    public async Task<TenantInvitationResult<TenantInvitationDto>> CreateInitialAdministratorInvitationAsync(
+        Guid tenantId,
+        TenantInitialAdministratorInvitationCreateInput input,
+        string? actorIssuer,
+        string? actorSubject,
+        CancellationToken cancellationToken)
+    {
+        if (tenantId == Guid.Empty)
+            return Failure<TenantInvitationDto>("A non-empty tenant identifier is required.", 400);
+        if (string.IsNullOrWhiteSpace(actorIssuer) || actorIssuer.Length > 255 ||
+            string.IsNullOrWhiteSpace(actorSubject) || actorSubject.Length > 255)
+            return Failure<TenantInvitationDto>("A validated PlatformOperator identity is required.", 401);
+        if (!TryNormalizeEmail(input.InvitedEmail, out var invitedEmail))
+            return Failure<TenantInvitationDto>("A valid invitation email address is required.", 400);
+        if (!TryNormalizeReason(input.Reason, out var reason))
+            return Failure<TenantInvitationDto>("A reason between 3 and 500 characters is required.", 400);
+
+        var idempotencyKey = string.IsNullOrWhiteSpace(input.IdempotencyKey)
+            ? null
+            : input.IdempotencyKey.Trim();
+        if (idempotencyKey is { Length: > 100 })
+            return Failure<TenantInvitationDto>("The idempotency key must not exceed 100 characters.", 400);
+
+        var now = DateTimeOffset.UtcNow;
+        var expiresAt = input.ExpiresAtUtc?.ToUniversalTime() ?? now.AddDays(_options.DefaultExpiryDays);
+        if (expiresAt <= now.AddMinutes(1) || expiresAt > now.AddDays(_options.MaximumExpiryDays))
+            return Failure<TenantInvitationDto>(
+                $"Invitation expiry must be at least one minute in the future and no more than {_options.MaximumExpiryDays} days away.",
+                400);
+
+        if (!await db.PlatformOperators.IgnoreQueryFilters().AnyAsync(
+                value => value.Issuer == actorIssuer.Trim() &&
+                         value.Subject == actorSubject.Trim() &&
+                         value.IsActive,
+                cancellationToken))
+            return Failure<TenantInvitationDto>("The acting PlatformOperator is no longer active.", 403);
+
+        // Serialize creation and acceptance against the tenant row so concurrent
+        // first-admin requests cannot both become the bootstrap administrator.
+        if (!await LockTenantAsync(tenantId, cancellationToken))
+            return Failure<TenantInvitationDto>("Tenant not found.", 404);
+
+        var tenant = await db.Tenants.IgnoreQueryFilters()
+            .SingleOrDefaultAsync(value => value.Id == tenantId, cancellationToken);
+        if (tenant is null)
+            return Failure<TenantInvitationDto>("Tenant not found.", 404);
+
+        tenantContext.SetTenant(tenantId);
+        await TenantRoleBootstrapper.EnsureSystemRolesAsync(db, tenantId, cancellationToken);
+
+        var tenantAdminRole = await db.TenantRoles.IgnoreQueryFilters()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                value => value.TenantId == tenantId &&
+                         value.Code == TenantRoles.TenantAdmin &&
+                         value.IsSystem &&
+                         value.IsActive,
+                cancellationToken);
+        if (tenantAdminRole is null)
+            return Failure<TenantInvitationDto>("The canonical TenantAdmin system role is unavailable.", 409);
+
+        var tenantAdminPermissions = await db.TenantRolePermissions.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(value => value.TenantId == tenantId && value.RoleId == tenantAdminRole.Id)
+            .Select(value => value.PermissionCode)
+            .ToArrayAsync(cancellationToken);
+        var forbiddenPrefixes = new[]
+        {
+            "patient.", "encounter.", "clinical.", "opd.", "ipd.", "billing.",
+            "prescription.", "pharmacy.", "nursing.", "diagnostic.", "credential.", "staff.credential."
+        };
+        if (tenantAdminPermissions.Length == 0 ||
+            tenantAdminPermissions.Any(permission => forbiddenPrefixes.Any(prefix =>
+                permission.StartsWith(prefix, StringComparison.Ordinal))))
+            return Failure<TenantInvitationDto>(
+                "TenantAdmin contains a patient, clinical, billing, IPD or credential permission and cannot be provisioned.",
+                409);
+
+        var tenantScope = new OrganizationScope(OrganizationScopeTypes.Tenant);
+        var requestedRole = new ValidatedInvitationRole(
+            tenantAdminRole, [tenantScope], now, null, null, null, reason);
+        var fingerprint = CreateRequestFingerprint(
+            invitedEmail, input.ExpiresAtUtc?.ToUniversalTime(), reason, [requestedRole]);
+        var roleCodes = new Dictionary<Guid, string> { [tenantAdminRole.Id] = tenantAdminRole.Code };
+
+        if (idempotencyKey is not null)
+        {
+            var existing = await db.TenantInvitations
+                .Include(value => value.RoleAssignments)
+                    .ThenInclude(value => value.Scopes)
+                .SingleOrDefaultAsync(
+                    value => value.TenantId == tenantId && value.IdempotencyKey == idempotencyKey,
+                    cancellationToken);
+            if (existing is not null)
+            {
+                if (!string.Equals(existing.RequestFingerprint, fingerprint, StringComparison.Ordinal))
+                    return Failure<TenantInvitationDto>(
+                        "The idempotency key has already been used for a different invitation request.", 409);
+                return TenantInvitationResult<TenantInvitationDto>.Success(
+                    ToDto(existing, roleCodes, localSecret: null, now));
+            }
+        }
+
+        if (tenant.Status != TenantStatuses.Provisioning)
+            return Failure<TenantInvitationDto>(
+                "A first TenantAdmin invitation can only be created while the tenant is provisioning.", 409);
+
+        var hasAnyMembership = await db.TenantMemberships.IgnoreQueryFilters()
+            .AnyAsync(value => value.TenantId == tenantId, cancellationToken);
+        if (hasAnyMembership)
+            return Failure<TenantInvitationDto>(
+                "The tenant already has a membership; initial-administrator invitation is no longer available.", 409);
+
+        var pendingInvitations = await db.TenantInvitations
+            .IgnoreQueryFilters()
+            .Include(value => value.RoleAssignments)
+                .ThenInclude(value => value.Scopes)
+            .Where(value => value.TenantId == tenantId && value.Status == TenantInvitationStatuses.Pending)
+            .ToArrayAsync(cancellationToken);
+        foreach (var pending in pendingInvitations.Where(value =>
+                     IsInitialAdministratorInvitation(value, tenantAdminRole.Id)))
+        {
+            if (pending.ExpiresAtUtc > now)
+                return Failure<TenantInvitationDto>(
+                    "A pending first TenantAdmin invitation already exists for this tenant.", 409);
+
+            pending.Status = TenantInvitationStatuses.Expired;
+            AddInvitationAudit(
+                pending,
+                action: "Expired",
+                previousStatus: TenantInvitationStatuses.Pending,
+                newStatus: TenantInvitationStatuses.Expired,
+                actorIssuer.Trim(),
+                actorSubject.Trim(),
+                "Initial administrator invitation expired before acceptance.");
+        }
+
+        var secret = GenerateSecret();
+        var invitation = new TenantInvitation
+        {
+            TenantId = tenantId,
+            InvitedEmail = invitedEmail,
+            SecretHash = HashSecret(secret),
+            RequestFingerprint = fingerprint,
+            Status = TenantInvitationStatuses.Pending,
+            ExpiresAtUtc = expiresAt,
+            IdempotencyKey = idempotencyKey,
+            CreatedByIssuer = actorIssuer.Trim(),
+            CreatedBySubject = actorSubject.Trim(),
+            Reason = reason
+        };
+        var assignment = new TenantInvitationRoleAssignment
+        {
+            TenantId = tenantId,
+            InvitationId = invitation.Id,
+            RoleId = tenantAdminRole.Id,
+            PermissionsRevision = tenantAdminRole.PermissionsRevision,
+            EffectiveFromUtc = now,
+            Reason = reason
+        };
+        AddRequestedScopes(assignment, [tenantScope]);
+        invitation.RoleAssignments.Add(assignment);
+        db.TenantInvitations.Add(invitation);
+        AddInvitationAudit(
+            invitation,
+            action: "Created",
+            previousStatus: string.Empty,
+            newStatus: TenantInvitationStatuses.Pending,
+            actorIssuer.Trim(),
+            actorSubject.Trim(),
+            reason);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            return Failure<TenantInvitationDto>(
+                "An initial administrator invitation with this idempotency key already exists. Retry the original request.",
+                409);
+        }
+
+        return TenantInvitationResult<TenantInvitationDto>.Success(
+            ToDto(invitation, roleCodes, CanExposeLocalSecret() ? secret : null, now),
+            201);
+    }
+
     public async Task<TenantInvitationResult<TenantInvitationDto>> ResendAsync(
         Guid invitationId,
         string? reasonInput,
@@ -421,10 +609,6 @@ public sealed class TenantInvitationService(
             await db.SaveChangesAsync(cancellationToken);
             return Failure<TenantInvitationAcceptanceDto>("The invitation has expired.", 409);
         }
-        if (!await db.Tenants.AnyAsync(
-                value => value.Id == invitation.TenantId && value.Status == TenantStatuses.Active,
-                cancellationToken))
-            return Failure<TenantInvitationAcceptanceDto>("The invited tenant is not active.", 409);
         if (!string.Equals(invitation.InvitedEmail, verifiedEmail, StringComparison.Ordinal))
             return Failure<TenantInvitationAcceptanceDto>(
                 "The verified email address does not match this invitation.", 403);
@@ -438,6 +622,48 @@ public sealed class TenantInvitationService(
             .AsNoTracking()
             .Where(value => value.TenantId == invitation.TenantId && roleIds.Contains(value.Id))
             .ToDictionaryAsync(value => value.Id, cancellationToken);
+
+        var tenant = await db.Tenants.IgnoreQueryFilters()
+            .SingleOrDefaultAsync(value => value.Id == invitation.TenantId, cancellationToken);
+        if (tenant is null)
+            return Failure<TenantInvitationAcceptanceDto>("The invited tenant is no longer available.", 409);
+
+        var isInitialAdministratorInvitation =
+            invitation.RoleAssignments.Count == 1 &&
+            roles.TryGetValue(invitation.RoleAssignments.Single().RoleId, out var initialAdministratorRole) &&
+            initialAdministratorRole.Code == TenantRoles.TenantAdmin &&
+            IsTenantWideInvitationScope(invitation.RoleAssignments.Single());
+
+        if (tenant.Status != TenantStatuses.Active &&
+            !(tenant.Status == TenantStatuses.Provisioning && isInitialAdministratorInvitation))
+            return Failure<TenantInvitationAcceptanceDto>("The invited tenant is not active.", 409);
+
+        if (isInitialAdministratorInvitation)
+        {
+            var creatorIsActivePlatformOperator = await db.PlatformOperators.IgnoreQueryFilters()
+                .AnyAsync(
+                    value => value.Issuer == invitation.CreatedByIssuer &&
+                             value.Subject == invitation.CreatedBySubject &&
+                             value.IsActive,
+                    cancellationToken);
+            if (!creatorIsActivePlatformOperator)
+                return Failure<TenantInvitationAcceptanceDto>(
+                    "The PlatformOperator who issued this initial administrator invitation is no longer active.",
+                    403);
+
+            if (!await LockTenantAsync(invitation.TenantId, cancellationToken))
+                return Failure<TenantInvitationAcceptanceDto>("The invited tenant is no longer available.", 409);
+            tenant = await db.Tenants.IgnoreQueryFilters()
+                .SingleOrDefaultAsync(value => value.Id == invitation.TenantId, cancellationToken);
+            if (tenant is null || tenant.Status != TenantStatuses.Provisioning)
+                return Failure<TenantInvitationAcceptanceDto>(
+                    "The initial administrator invitation is only valid while the tenant is provisioning.", 409);
+            var hasAnyMembership = await db.TenantMemberships.IgnoreQueryFilters()
+                .AnyAsync(value => value.TenantId == invitation.TenantId, cancellationToken);
+            if (hasAnyMembership)
+                return Failure<TenantInvitationAcceptanceDto>(
+                    "The initial administrator has already been provisioned for this tenant.", 409);
+        }
         foreach (var requested in invitation.RoleAssignments)
         {
             if (!roles.TryGetValue(requested.RoleId, out var role) ||
@@ -827,6 +1053,39 @@ public sealed class TenantInvitationService(
 
         return true;
     }
+
+    private async Task<bool> LockTenantAsync(
+        Guid tenantId,
+        CancellationToken cancellationToken)
+    {
+        var transaction = db.Database.CurrentTransaction;
+        if (transaction is null)
+            throw new InvalidOperationException(
+                "Initial administrator invitation changes require the audited request transaction.");
+
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = transaction.GetDbTransaction();
+        command.CommandText = "SELECT \"Id\" FROM \"tenants\" WHERE \"Id\" = @tenantId FOR UPDATE";
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "tenantId";
+        parameter.Value = tenantId;
+        command.Parameters.Add(parameter);
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is not null and not DBNull;
+    }
+
+    private static bool IsInitialAdministratorInvitation(
+        TenantInvitation invitation,
+        Guid tenantAdminRoleId) =>
+        invitation.RoleAssignments.Count == 1 &&
+        invitation.RoleAssignments.Single().RoleId == tenantAdminRoleId &&
+        IsTenantWideInvitationScope(invitation.RoleAssignments.Single());
+
+    private static bool IsTenantWideInvitationScope(TenantInvitationRoleAssignment assignment) =>
+        assignment.Scopes.Count == 1 &&
+        assignment.Scopes.Single().ScopeType == OrganizationScopeTypes.Tenant &&
+        !assignment.Scopes.Single().HospitalId.HasValue &&
+        !assignment.Scopes.Single().DepartmentId.HasValue;
 
     private async Task<bool> LockInvitationAsync(
         Guid tenantId,
