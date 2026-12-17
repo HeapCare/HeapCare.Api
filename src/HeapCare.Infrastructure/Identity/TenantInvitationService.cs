@@ -640,6 +640,17 @@ public sealed class TenantInvitationService(
 
         if (isInitialAdministratorInvitation)
         {
+            var creatorIsActivePlatformOperator = await db.PlatformOperators.IgnoreQueryFilters()
+                .AnyAsync(
+                    value => value.Issuer == invitation.CreatedByIssuer &&
+                             value.Subject == invitation.CreatedBySubject &&
+                             value.IsActive,
+                    cancellationToken);
+            if (!creatorIsActivePlatformOperator)
+                return Failure<TenantInvitationAcceptanceDto>(
+                    "The PlatformOperator who issued this initial administrator invitation is no longer active.",
+                    403);
+
             if (!await LockTenantAsync(invitation.TenantId, cancellationToken))
                 return Failure<TenantInvitationAcceptanceDto>("The invited tenant is no longer available.", 409);
             tenant = await db.Tenants.IgnoreQueryFilters()
