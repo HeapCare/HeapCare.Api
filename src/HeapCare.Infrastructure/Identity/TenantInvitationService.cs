@@ -630,9 +630,9 @@ public sealed class TenantInvitationService(
 
         var isInitialAdministratorInvitation =
             invitation.RoleAssignments.Count == 1 &&
-            roles.TryGetValue(invitation.RoleAssignments[0].RoleId, out var initialAdministratorRole) &&
+            roles.TryGetValue(invitation.RoleAssignments.Single().RoleId, out var initialAdministratorRole) &&
             initialAdministratorRole.Code == TenantRoles.TenantAdmin &&
-            IsTenantWideInvitationScope(invitation.RoleAssignments[0]);
+            IsTenantWideInvitationScope(invitation.RoleAssignments.Single());
 
         if (tenant.Status != TenantStatuses.Active &&
             !(tenant.Status == TenantStatuses.Provisioning && isInitialAdministratorInvitation))
@@ -1078,14 +1078,14 @@ public sealed class TenantInvitationService(
         TenantInvitation invitation,
         Guid tenantAdminRoleId) =>
         invitation.RoleAssignments.Count == 1 &&
-        invitation.RoleAssignments[0].RoleId == tenantAdminRoleId &&
-        IsTenantWideInvitationScope(invitation.RoleAssignments[0]);
+        invitation.RoleAssignments.Single().RoleId == tenantAdminRoleId &&
+        IsTenantWideInvitationScope(invitation.RoleAssignments.Single());
 
     private static bool IsTenantWideInvitationScope(TenantInvitationRoleAssignment assignment) =>
         assignment.Scopes.Count == 1 &&
-        assignment.Scopes[0].ScopeType == OrganizationScopeTypes.Tenant &&
-        !assignment.Scopes[0].HospitalId.HasValue &&
-        !assignment.Scopes[0].DepartmentId.HasValue;
+        assignment.Scopes.Single().ScopeType == OrganizationScopeTypes.Tenant &&
+        !assignment.Scopes.Single().HospitalId.HasValue &&
+        !assignment.Scopes.Single().DepartmentId.HasValue;
 
     private async Task<bool> LockInvitationAsync(
         Guid tenantId,
