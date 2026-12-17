@@ -540,7 +540,7 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
         Assert.Equal(TenantRoles.TenantAdmin, role.Code);
         var invitationAudit = await db.TenantInvitationAudits.IgnoreQueryFilters()
             .SingleAsync(value => value.TenantId == tenantId && value.InvitationId == persistedInvitation.Id);
-        Assert.Equal("CreatedInitialAdministrator", invitationAudit.Action);
+        Assert.Equal("Created", invitationAudit.Action);
         Assert.Equal(TestJwtTokenFactory.Subject, invitationAudit.ActorSubject);
         Assert.Equal(request.reason, invitationAudit.Reason);
     }
