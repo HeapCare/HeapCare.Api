@@ -406,7 +406,7 @@ public sealed class TenantInvitationService(
         db.TenantInvitations.Add(invitation);
         AddInvitationAudit(
             invitation,
-            action: "CreatedInitialAdministrator",
+            action: "Created",
             previousStatus: string.Empty,
             newStatus: TenantInvitationStatuses.Pending,
             actorIssuer.Trim(),
