@@ -4,6 +4,8 @@ public static class AssetPermissions
 {
     public const string Read = "asset.read";
     public const string Manage = "asset.manage";
+    public const string ServiceRead = "asset.service.read";
+    public const string ServiceRecord = "asset.service.record";
 }
 
 public sealed record HospitalAssetPageRequest(string? Query = null, int Page = 1, int PageSize = 25)
@@ -45,6 +47,23 @@ public sealed record HospitalAssetInput(
     string? Location,
     bool IsActive = true);
 
+public sealed record HospitalAssetServiceRecordDto(
+    Guid Id, Guid HospitalId, Guid AssetId, string ActivityType,
+    string? ReferenceNumber, string? ProviderName, DateOnly PerformedOn,
+    DateOnly? NextDueOn, string Summary, string? Notes,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+
+public sealed record HospitalAssetServiceRecordInput(
+    string? ActivityType, string? ReferenceNumber, string? ProviderName,
+    DateOnly PerformedOn, DateOnly? NextDueOn, string? Summary, string? Notes);
+
+public sealed record HospitalAssetServiceRecordPage(
+    IReadOnlyList<HospitalAssetServiceRecordDto> Items,
+    int Page, int PageSize, int TotalCount)
+{
+    public int TotalPages => TotalCount == 0 ? 0 : (int)Math.Ceiling((double)TotalCount / PageSize);
+}
+
 public sealed record HospitalAssetResult<T>(T? Value, string? Error, int StatusCode)
 {
     public bool IsSuccess => Error is null;
@@ -63,4 +82,8 @@ public interface IHospitalAssetService
         Guid hospitalId, HospitalAssetInput input, CancellationToken cancellationToken);
     Task<HospitalAssetResult<HospitalAssetDto>> UpdateAsync(
         Guid hospitalId, Guid assetId, HospitalAssetInput input, CancellationToken cancellationToken);
+    Task<HospitalAssetResult<HospitalAssetServiceRecordPage>> ListServiceRecordsAsync(
+        Guid hospitalId, Guid assetId, HospitalAssetPageRequest request, CancellationToken cancellationToken);
+    Task<HospitalAssetResult<HospitalAssetServiceRecordDto>> CreateServiceRecordAsync(
+        Guid hospitalId, Guid assetId, HospitalAssetServiceRecordInput input, CancellationToken cancellationToken);
 }
