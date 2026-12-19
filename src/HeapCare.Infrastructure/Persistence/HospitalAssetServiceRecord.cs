@@ -14,6 +14,7 @@ public sealed class HospitalAssetServiceRecord : TenantOwnedEntity
     public string? ProviderName { get; set; }
     // Dates describe an inventory history entry only; they do not enforce equipment-use or clinical safety policy.
     public DateOnly PerformedOn { get; set; }
+    // A next-due date is informational only and never changes the asset's operational state.
     public DateOnly? NextDueOn { get; set; }
     public string Summary { get; set; } = string.Empty;
     public string? Notes { get; set; }
