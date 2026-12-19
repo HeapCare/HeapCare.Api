@@ -175,34 +175,35 @@ public sealed class HospitalAssetService(
                 .Select(candidate => candidate.Id)
                 .First());
 
-        var query =
+        var dueCandidates =
             from record in records
             join asset in db.HospitalAssets.AsNoTracking()
                 on record.HospitalAssetId equals asset.Id
             where record.HospitalId == hospitalId &&
                   asset.HospitalId == hospitalId &&
                   record.NextDueOn.HasValue
-            select new HospitalAssetServiceDueDto(
-                asset.HospitalId,
-                asset.Id,
-                asset.AssetTag,
-                asset.Name,
-                asset.Category,
-                asset.Location,
-                asset.IsActive,
-                record.Id,
-                record.ActivityType,
-                record.PerformedOn,
-                record.NextDueOn!.Value,
-                record.Summary);
+            select new { Asset = asset, Record = record };
 
-        var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderBy(item => item.NextDueOn)
-            .ThenBy(item => item.AssetTag)
-            .ThenBy(item => item.AssetId)
+        var total = await dueCandidates.CountAsync(cancellationToken);
+        var items = await dueCandidates
+            .OrderBy(item => item.Record.NextDueOn)
+            .ThenBy(item => item.Asset.AssetTag)
+            .ThenBy(item => item.Asset.Id)
             .Skip(request.Skip)
             .Take(request.SafePageSize)
+            .Select(item => new HospitalAssetServiceDueDto(
+                item.Asset.HospitalId,
+                item.Asset.Id,
+                item.Asset.AssetTag,
+                item.Asset.Name,
+                item.Asset.Category,
+                item.Asset.Location,
+                item.Asset.IsActive,
+                item.Record.Id,
+                item.Record.ActivityType,
+                item.Record.PerformedOn,
+                item.Record.NextDueOn!.Value,
+                item.Record.Summary))
             .ToListAsync(cancellationToken);
 
         return HospitalAssetResult<HospitalAssetServiceDuePage>.Success(new(
