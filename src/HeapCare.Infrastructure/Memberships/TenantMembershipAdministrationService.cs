@@ -1,3 +1,4 @@
+using HeapCare.Application.Assets;
 using HeapCare.Application.Tenancy;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
@@ -570,12 +571,11 @@ public sealed partial class TenantMembershipAdministrationService(
         if (permissionCodes.Count == 0 || targetScopes.Count == 0)
             return false;
 
-        // Prescription, IPD and clinician-governance permissions are assignable
-        // through governed custom roles only. A tenant-wide HospitalAdmin may
-        // create and assign these roles without already holding the delegated
-        // clinical capabilities. Target scope remains bounded by membership.manage,
-        // and ordinary permissions mixed into the role must remain on the same
-        // active HospitalAdmin assignment.
+        // Asset inventory, prescription, IPD and clinician-governance permissions
+        // are assignable through governed custom roles only. A tenant-wide HospitalAdmin
+        // may create and assign these roles without inheriting the delegated capability.
+        // Target scope remains bounded by membership.manage, and ordinary permissions
+        // mixed into the role must remain on the same active HospitalAdmin assignment.
         if (permissionCodes.Any(IsHospitalAdminDelegablePermission))
         {
             var ordinaryPermissions = permissionCodes
@@ -609,9 +609,13 @@ public sealed partial class TenantMembershipAdministrationService(
     }
 
     private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
+        IsHospitalAdminDelegableAssetPermission(permissionCode) ||
         IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
         IsHospitalAdminDelegableIpdPermission(permissionCode) ||
         IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
+
+    private static bool IsHospitalAdminDelegableAssetPermission(string permissionCode) =>
+        permissionCode is AssetPermissions.Read or AssetPermissions.Manage;
 
     private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
         permissionCode is

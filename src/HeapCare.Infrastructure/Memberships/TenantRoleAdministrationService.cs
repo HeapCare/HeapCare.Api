@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HeapCare.Application.Assets;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Tenancy;
@@ -394,10 +395,11 @@ public sealed class TenantRoleAdministrationService(
         if (permissionCodes.Count == 0)
             return false;
 
-        // Prescription, IPD request and clinician-governance permissions are delegable
-        // only through explicit custom roles configured by a tenant-wide HospitalAdmin.
-        // The administrator does not inherit the delegated capability. Domain services
-        // continue to enforce verified-clinician requirements and independent review.
+        // Asset inventory, prescription, IPD request and clinician-governance permissions
+        // can be delegated only through explicit custom roles configured by a tenant-wide
+        // HospitalAdmin. The administrator does not inherit the delegated capability.
+        // Asset APIs still require the target user's separate hospital-scoped assignment;
+        // clinical domain services retain their own verified-actor and review gates.
         // Ordinary permissions mixed into the custom role must still be held by the
         // same active tenant-wide HospitalAdmin assignment.
         if (permissionCodes.Any(IsHospitalAdminDelegablePermission))
@@ -426,9 +428,13 @@ public sealed class TenantRoleAdministrationService(
     }
 
     private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
+        IsHospitalAdminDelegableAssetPermission(permissionCode) ||
         IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
         IsHospitalAdminDelegableIpdPermission(permissionCode) ||
         IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
+
+    private static bool IsHospitalAdminDelegableAssetPermission(string permissionCode) =>
+        permissionCode is AssetPermissions.Read or AssetPermissions.Manage;
 
     private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
         permissionCode is
