@@ -160,19 +160,22 @@ public sealed class HospitalAssetService(
         if (!await db.Hospitals.AnyAsync(hospital => hospital.Id == hospitalId, cancellationToken))
             return Failure<HospitalAssetServiceDuePage>("Resource not found.", 404);
 
-        // Select the latest service entry first, then inspect its next-due date.
-        // A later entry with no next-due date intentionally clears an older due date.
-        var latestRecords = db.HospitalAssetServiceRecords.AsNoTracking()
+        // Anti-semi join keeps only the latest append-only service record per asset.
+        // Evaluate NextDueOn after this latest-record predicate: a newer entry with a
+        // null next-due date must clear, rather than revive, an older recorded date.
+        var records = db.HospitalAssetServiceRecords.AsNoTracking()
             .Where(record => record.HospitalId == hospitalId)
-            .GroupBy(record => record.HospitalAssetId)
-            .Select(group => group
-                .OrderByDescending(record => record.PerformedOn)
-                .ThenByDescending(record => record.CreatedAtUtc)
-                .ThenByDescending(record => record.Id)
-                .First());
+            .Where(record => !db.HospitalAssetServiceRecords.AsNoTracking().Any(newer =>
+                newer.HospitalId == record.HospitalId &&
+                newer.HospitalAssetId == record.HospitalAssetId &&
+                (newer.PerformedOn > record.PerformedOn ||
+                 (newer.PerformedOn == record.PerformedOn &&
+                  (newer.CreatedAtUtc > record.CreatedAtUtc ||
+                   (newer.CreatedAtUtc == record.CreatedAtUtc &&
+                    newer.Id.CompareTo(record.Id) > 0))))));
 
         var query =
-            from record in latestRecords
+            from record in records
             join asset in db.HospitalAssets.AsNoTracking()
                 on record.HospitalAssetId equals asset.Id
             where record.HospitalId == hospitalId &&
