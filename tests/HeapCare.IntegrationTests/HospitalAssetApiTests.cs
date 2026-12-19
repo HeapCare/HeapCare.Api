@@ -134,4 +134,134 @@ public sealed class HospitalAssetApiTests
         Assert.Equal(TestJwtTokenFactory.Subject, createAudit.ActorSubject);
         Assert.Equal("Succeeded", createAudit.Outcome);
     }
+
+    [Fact]
+    public async Task TenantWideHospitalAdmin_CanDelegateAssetPermissionsThroughAnExplicitHospitalScopedCustomRole()
+    {
+        _factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        await _factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            subject: "asset-delegation-admin");
+
+        using var admin = CreateClient("asset-delegation-admin", tenantId);
+        var hospitalAResponse = await admin.PostAsJsonAsync(
+            "/api/v1/hospitals",
+            new { name = "Asset Delegation Hospital A", code = "ASSET-DELEG-A" });
+        Assert.Equal(HttpStatusCode.Created, hospitalAResponse.StatusCode);
+        var hospitalA = await hospitalAResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var hospitalAId = hospitalA.GetProperty("id").GetGuid();
+
+        var hospitalBResponse = await admin.PostAsJsonAsync(
+            "/api/v1/hospitals",
+            new { name = "Asset Delegation Hospital B", code = "ASSET-DELEG-B" });
+        Assert.Equal(HttpStatusCode.Created, hospitalBResponse.StatusCode);
+        var hospitalB = await hospitalBResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var hospitalBId = hospitalB.GetProperty("id").GetGuid();
+
+        var assignable = await admin.GetFromJsonAsync<JsonElement[]>("/api/v1/tenant/roles/permissions");
+        Assert.NotNull(assignable);
+        Assert.Contains(assignable!, permission => permission.GetProperty("code").GetString() == AssetPermissions.Read);
+        Assert.Contains(assignable!, permission => permission.GetProperty("code").GetString() == AssetPermissions.Manage);
+
+        var roleResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Hospital Asset Inventory Operator",
+                description = "Explicitly delegated hospital asset inventory management.",
+                permissionCodes = new[] { AssetPermissions.Read, AssetPermissions.Manage },
+                reason = "Allow a named operational user to manage the asset inventory at one hospital."
+            });
+        Assert.Equal(HttpStatusCode.Created, roleResponse.StatusCode);
+        var role = await roleResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var roleCode = role.GetProperty("code").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(roleCode));
+
+        var membershipResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "asset-inventory-operator",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Tenant } }
+            });
+        Assert.Equal(HttpStatusCode.Created, membershipResponse.StatusCode);
+        var membership = await membershipResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var membershipId = membership.GetProperty("id").GetGuid();
+
+        var assignmentResponse = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{membershipId:D}/role-assignments",
+            new
+            {
+                roleCode,
+                scopes = new[] { new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalAId } },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Limit asset inventory actions to Hospital A."
+            });
+        Assert.Equal(HttpStatusCode.Created, assignmentResponse.StatusCode);
+
+        // The HospitalAdmin configured the custom role but must not inherit its asset permissions.
+        var adminAssetRead = await admin.GetAsync($"/api/v1/hospitals/{hospitalAId:D}/assets");
+        Assert.Equal(HttpStatusCode.Forbidden, adminAssetRead.StatusCode);
+
+        using var assetOperator = CreateClient("asset-inventory-operator", tenantId);
+        var hospitalAAssets = $"/api/v1/hospitals/{hospitalAId:D}/assets";
+        var createAsset = await assetOperator.PostAsJsonAsync(
+            hospitalAAssets,
+            new
+            {
+                assetTag = "XR-INV-001",
+                name = "X-Ray system",
+                category = "Radiology",
+                manufacturer = "Synthetic Vendor",
+                model = "XR-1",
+                serialNumber = "SYNTH-XR-001",
+                acquiredOn = "2026-01-01",
+                location = "Radiology",
+                isActive = true
+            });
+        Assert.Equal(HttpStatusCode.Created, createAsset.StatusCode);
+
+        var searchAssets = await assetOperator.GetFromJsonAsync<JsonElement>(
+            hospitalAAssets + "?query=XR-INV-001&page=1&pageSize=10");
+        Assert.Equal(1, searchAssets.GetProperty("totalCount").GetInt32());
+        Assert.Equal("XR-INV-001", searchAssets.GetProperty("items")[0].GetProperty("assetTag").GetString());
+
+        var crossHospital = await assetOperator.GetAsync($"/api/v1/hospitals/{hospitalBId:D}/assets");
+        Assert.Equal(HttpStatusCode.NotFound, crossHospital.StatusCode);
+
+        await _factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.TenantAdmin,
+            subject: "asset-tenant-admin");
+        using var tenantAdmin = CreateClient("asset-tenant-admin", tenantId);
+        var tenantAdminPermissions = await tenantAdmin.GetFromJsonAsync<JsonElement[]>("/api/v1/tenant/roles/permissions");
+        Assert.DoesNotContain(tenantAdminPermissions!, permission =>
+            permission.GetProperty("code").GetString() is AssetPermissions.Read or AssetPermissions.Manage);
+
+        var tenantAdminGrantAttempt = await tenantAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "TenantAdmin Asset Escalation Attempt",
+                description = "TenantAdmin must not self-delegate hospital asset privileges.",
+                permissionCodes = new[] { AssetPermissions.Read, AssetPermissions.Manage },
+                reason = "Verify non-hospital administrator cannot delegate asset permissions."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, tenantAdminGrantAttempt.StatusCode);
+    }
+
+    private HttpClient CreateClient(string subject, Guid tenantId)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", TestJwtTokenFactory.CreateToken(subject: subject));
+        client.DefaultRequestHeaders.Add(TenantContextMiddleware.HeaderName, tenantId.ToString("D"));
+        return client;
+    }
+
 }
