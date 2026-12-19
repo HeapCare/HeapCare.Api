@@ -21,6 +21,8 @@ public static class AuthorizationPolicies
     public const string FacilityDelete = "FacilityDelete";
     public const string AssetRead = "AssetRead";
     public const string AssetManage = "AssetManage";
+    public const string AssetServiceRead = "AssetServiceRead";
+    public const string AssetServiceRecord = "AssetServiceRecord";
     public const string TenantMembershipManage = "TenantMembershipManage";
     public const string PlatformOperator = "PlatformOperator";
     public const string PatientRead = "PatientRead";
@@ -107,6 +109,12 @@ public static class AuthorizationPolicies
         options.AddPolicy(AssetManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, AssetPermissions.Manage)));
+        options.AddPolicy(AssetServiceRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, AssetPermissions.ServiceRead)));
+        options.AddPolicy(AssetServiceRecord, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, AssetPermissions.ServiceRecord)));
         options.AddPolicy(TenantMembershipManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.MembershipManage)));
