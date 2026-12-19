@@ -150,6 +150,124 @@ public sealed class HospitalAssetService(
         }
     }
 
+    public async Task<HospitalAssetResult<HospitalAssetServiceRecordPage>> ListServiceRecordsAsync(
+        Guid hospitalId,
+        Guid assetId,
+        HospitalAssetPageRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!roleAssignments.CanAccessHospital(AssetPermissions.ServiceRead, hospitalId))
+            return Failure<HospitalAssetServiceRecordPage>("Resource not found.", 404);
+
+        var assetExists = await db.HospitalAssets.AnyAsync(
+            asset => asset.HospitalId == hospitalId && asset.Id == assetId,
+            cancellationToken);
+        if (!assetExists)
+            return Failure<HospitalAssetServiceRecordPage>("Resource not found.", 404);
+
+        var query = db.HospitalAssetServiceRecords.AsNoTracking()
+            .Where(record => record.HospitalId == hospitalId && record.HospitalAssetId == assetId);
+        var total = await query.CountAsync(cancellationToken);
+        var records = await query
+            .OrderByDescending(record => record.PerformedOn)
+            .ThenByDescending(record => record.CreatedAtUtc)
+            .ThenByDescending(record => record.Id)
+            .Skip(request.Skip)
+            .Take(request.SafePageSize)
+            .ToListAsync(cancellationToken);
+
+        return HospitalAssetResult<HospitalAssetServiceRecordPage>.Success(new(
+            records.Select(ToServiceRecordDto).ToArray(),
+            request.SafePage,
+            request.SafePageSize,
+            total));
+    }
+
+    public async Task<HospitalAssetResult<HospitalAssetServiceRecordDto>> CreateServiceRecordAsync(
+        Guid hospitalId,
+        Guid assetId,
+        HospitalAssetServiceRecordInput input,
+        CancellationToken cancellationToken)
+    {
+        if (db.CurrentTenantId is null || db.CurrentTenantId == Guid.Empty)
+            return Failure<HospitalAssetServiceRecordDto>("Tenant context required.", 400);
+        if (!roleAssignments.CanManageHospital(AssetPermissions.ServiceRecord, hospitalId))
+            return Failure<HospitalAssetServiceRecordDto>("Resource not found.", 404);
+
+        var assetExists = await db.HospitalAssets.AnyAsync(
+            asset => asset.HospitalId == hospitalId && asset.Id == assetId,
+            cancellationToken);
+        if (!assetExists)
+            return Failure<HospitalAssetServiceRecordDto>("Resource not found.", 404);
+
+        var validated = ValidateServiceRecord(input);
+        if (validated.Error is not null)
+            return Failure<HospitalAssetServiceRecordDto>(validated.Error, 400);
+
+        var record = new HospitalAssetServiceRecord
+        {
+            TenantId = db.CurrentTenantId.Value,
+            HospitalId = hospitalId,
+            HospitalAssetId = assetId,
+            ActivityType = validated.ActivityType!,
+            ReferenceNumber = validated.ReferenceNumber,
+            ProviderName = validated.ProviderName,
+            PerformedOn = input.PerformedOn,
+            NextDueOn = input.NextDueOn,
+            Summary = validated.Summary!,
+            Notes = validated.Notes
+        };
+
+        db.HospitalAssetServiceRecords.Add(record);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return HospitalAssetResult<HospitalAssetServiceRecordDto>.Created(ToServiceRecordDto(record));
+        }
+        catch (DbUpdateException exception) when (IsForeignKeyViolation(exception))
+        {
+            return Failure<HospitalAssetServiceRecordDto>("Resource not found.", 404);
+        }
+    }
+
+    private static (string? ActivityType, string? ReferenceNumber, string? ProviderName,
+        string? Summary, string? Notes, string? Error) ValidateServiceRecord(
+        HospitalAssetServiceRecordInput input)
+    {
+        var activityType = NormalizeRequired(input.ActivityType);
+        var summary = NormalizeRequired(input.Summary);
+        var referenceNumber = NormalizeOptional(input.ReferenceNumber);
+        var providerName = NormalizeOptional(input.ProviderName);
+        var notes = NormalizeOptional(input.Notes);
+
+        if (activityType is null || activityType.Length > 80)
+            return (null, null, null, null, null, "Activity type is required and must be at most 80 characters.");
+        if (input.PerformedOn == default)
+            return (null, null, null, null, null, "Performed date is required.");
+        if (input.NextDueOn is { } nextDue && nextDue < input.PerformedOn)
+            return (null, null, null, null, null, "Next due date cannot be earlier than the performed date.");
+        if (summary is null || summary.Length > 500)
+            return (null, null, null, null, null, "Summary is required and must be at most 500 characters.");
+        if (referenceNumber?.Length > 80 || providerName?.Length > 160 || notes?.Length > 2000)
+            return (null, null, null, null, null, "Optional service-history metadata exceeds its maximum length.");
+
+        return (activityType, referenceNumber, providerName, summary, notes, null);
+    }
+
+    private static HospitalAssetServiceRecordDto ToServiceRecordDto(HospitalAssetServiceRecord record) => new(
+        record.Id,
+        record.HospitalId,
+        record.HospitalAssetId,
+        record.ActivityType,
+        record.ReferenceNumber,
+        record.ProviderName,
+        record.PerformedOn,
+        record.NextDueOn,
+        record.Summary,
+        record.Notes,
+        record.CreatedAtUtc,
+        record.UpdatedAtUtc);
+
     private static (string? AssetTag, string? Name, string? Category, string? Manufacturer,
         string? Model, string? SerialNumber, string? Location, string? Error) Validate(HospitalAssetInput input)
     {
