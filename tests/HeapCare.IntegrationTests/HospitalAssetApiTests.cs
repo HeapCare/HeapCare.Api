@@ -280,7 +280,13 @@ public sealed class HospitalAssetApiTests
         Assert.Equal(serviceRecordId, serviceHistory.GetProperty("items")[0].GetProperty("id").GetGuid());
 
         var serviceDueUrl = $"/api/v1/hospitals/{hospitalAId:D}/assets/service-due?page=1&pageSize=10";
-        var firstDuePage = await assetOperator.GetFromJsonAsync<JsonElement>(serviceDueUrl);
+        using var firstDueResponse = await assetOperator.GetAsync(serviceDueUrl);
+        var firstDueContent = await firstDueResponse.Content.ReadAsStringAsync();
+        Assert.True(
+            firstDueResponse.IsSuccessStatusCode,
+            $"Service-due endpoint returned {(int)firstDueResponse.StatusCode}: {firstDueContent}");
+        using var firstDueDocument = JsonDocument.Parse(firstDueContent);
+        var firstDuePage = firstDueDocument.RootElement;
         Assert.Equal(1, firstDuePage.GetProperty("totalCount").GetInt32());
         Assert.Equal(assetId, firstDuePage.GetProperty("items")[0].GetProperty("assetId").GetGuid());
         Assert.Equal(serviceRecordId, firstDuePage.GetProperty("items")[0].GetProperty("serviceRecordId").GetGuid());
