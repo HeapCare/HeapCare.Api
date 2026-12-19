@@ -12,6 +12,7 @@ on:
       - feature/m3-tenant-invitations
       - feat/opd-eprescription-lifecycle-main
       - feat/ipd-admission-request-mainline-20261201
+      - feat/asset-service-history-20261219
     paths:
       - 'src/HeapCare.Infrastructure/Persistence/**/*.cs'
       - 'src/HeapCare.Infrastructure/Persistence/*.cs'
@@ -30,7 +31,8 @@ jobs:
       (github.ref == 'refs/heads/feature/patient-identifier-mrn-management' ||
        github.ref == 'refs/heads/feature/m3-tenant-invitations' ||
        github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' ||
-       github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201') &&
+       github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' ||
+       github.ref == 'refs/heads/feat/asset-service-history-20261219') &&
       (github.event_name == 'workflow_dispatch' ||
        !startsWith(github.event.head_commit.message, 'chore(database): add '))
     runs-on: ubuntu-latest
@@ -61,7 +63,7 @@ jobs:
           MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/asset-service-history-20261219' && 'AddHospitalAssetServiceHistory') || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/feature/patient-identifier-mrn-management" && "$GITHUB_REF" != "refs/heads/feature/m3-tenant-invitations" && "$GITHUB_REF" != "refs/heads/feat/opd-eprescription-lifecycle-main" && "$GITHUB_REF" != "refs/heads/feat/ipd-admission-request-mainline-20261201" ]]; then
+          if [[ "$GITHUB_REF" != "refs/heads/feature/patient-identifier-mrn-management" && "$GITHUB_REF" != "refs/heads/feature/m3-tenant-invitations" && "$GITHUB_REF" != "refs/heads/feat/opd-eprescription-lifecycle-main" && "$GITHUB_REF" != "refs/heads/feat/ipd-admission-request-mainline-20261201" && "$GITHUB_REF" != "refs/heads/feat/asset-service-history-20261219" ]]; then
             echo "::error::This workflow can only generate migrations on the approved feature branches."
             exit 1
           fi
