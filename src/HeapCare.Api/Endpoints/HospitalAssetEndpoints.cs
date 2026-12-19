@@ -18,10 +18,10 @@ public static class HospitalAssetEndpoints
         group.MapGet("/", async (
             Guid hospitalId,
             string? query,
-            int page = 1,
-            int pageSize = 25,
             IHospitalAssetService service,
-            CancellationToken cancellationToken) =>
+            CancellationToken cancellationToken,
+            int page = 1,
+            int pageSize = 25) =>
                 HospitalAssetHttp.From(await service.ListAsync(
                     hospitalId,
                     new HospitalAssetPageRequest(query, page, pageSize),
