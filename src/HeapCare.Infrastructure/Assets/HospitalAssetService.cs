@@ -160,19 +160,20 @@ public sealed class HospitalAssetService(
         if (!await db.Hospitals.AnyAsync(hospital => hospital.Id == hospitalId, cancellationToken))
             return Failure<HospitalAssetServiceDuePage>("Resource not found.", 404);
 
-        // Anti-semi join keeps only the latest append-only service record per asset.
-        // Evaluate NextDueOn after this latest-record predicate: a newer entry with a
-        // null next-due date must clear, rather than revive, an older recorded date.
+        // Correlated top-1 lookup keeps the latest append-only record per asset.
+        // The due-date filter is applied only after selecting that record: a newer entry
+        // with no next-due date must clear, rather than revive, an older recorded date.
         var records = db.HospitalAssetServiceRecords.AsNoTracking()
             .Where(record => record.HospitalId == hospitalId)
-            .Where(record => !db.HospitalAssetServiceRecords.AsNoTracking().Any(newer =>
-                newer.HospitalId == record.HospitalId &&
-                newer.HospitalAssetId == record.HospitalAssetId &&
-                (newer.PerformedOn > record.PerformedOn ||
-                 (newer.PerformedOn == record.PerformedOn &&
-                  (newer.CreatedAtUtc > record.CreatedAtUtc ||
-                   (newer.CreatedAtUtc == record.CreatedAtUtc &&
-                    newer.Id.CompareTo(record.Id) > 0))))));
+            .Where(record => record.Id == db.HospitalAssetServiceRecords.AsNoTracking()
+                .Where(candidate =>
+                    candidate.HospitalId == hospitalId &&
+                    candidate.HospitalAssetId == record.HospitalAssetId)
+                .OrderByDescending(candidate => candidate.PerformedOn)
+                .ThenByDescending(candidate => candidate.CreatedAtUtc)
+                .ThenByDescending(candidate => candidate.Id)
+                .Select(candidate => candidate.Id)
+                .First());
 
         var query =
             from record in records
