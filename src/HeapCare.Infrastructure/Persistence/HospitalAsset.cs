@@ -13,4 +13,5 @@ public sealed class HospitalAsset : TenantOwnedEntity
     public DateOnly? AcquiredOn { get; set; }
     public string? Location { get; set; }
     public bool IsActive { get; set; } = true;
+    public ICollection<HospitalAssetServiceRecord> ServiceRecords { get; set; } = [];
 }
