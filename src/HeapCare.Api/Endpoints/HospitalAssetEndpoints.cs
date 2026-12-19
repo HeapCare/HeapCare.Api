@@ -22,7 +22,7 @@ public static class HospitalAssetEndpoints
             int pageSize,
             IHospitalAssetService service,
             CancellationToken cancellationToken) =>
-                FacilityHttp.From(await service.ListAsync(
+                HospitalAssetHttp.From(await service.ListAsync(
                     hospitalId,
                     new HospitalAssetPageRequest(query, page, pageSize),
                     cancellationToken)))
@@ -34,7 +34,7 @@ public static class HospitalAssetEndpoints
             Guid assetId,
             IHospitalAssetService service,
             CancellationToken cancellationToken) =>
-                FacilityHttp.From(await service.GetAsync(hospitalId, assetId, cancellationToken)))
+                HospitalAssetHttp.From(await service.GetAsync(hospitalId, assetId, cancellationToken)))
             .WithName("GetHospitalAsset")
             .RequireAuthorization(AuthorizationPolicies.AssetRead);
 
@@ -48,7 +48,7 @@ public static class HospitalAssetEndpoints
             var result = await service.CreateAsync(hospitalId, input, cancellationToken);
             if (result.IsSuccess && result.Value is not null)
                 httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = result.Value.Id;
-            return FacilityHttp.Created(
+            return HospitalAssetHttp.Created(
                 result,
                 $"/api/v1/hospitals/{hospitalId:D}/assets",
                 asset => asset.Id);
@@ -62,11 +62,44 @@ public static class HospitalAssetEndpoints
             HospitalAssetInput input,
             IHospitalAssetService service,
             CancellationToken cancellationToken) =>
-                FacilityHttp.From(await service.UpdateAsync(
+                HospitalAssetHttp.From(await service.UpdateAsync(
                     hospitalId, assetId, input, cancellationToken)))
             .WithName("UpdateHospitalAsset")
             .RequireAuthorization(AuthorizationPolicies.AssetManage);
 
         return endpoints;
+    }
+}
+
+internal static class HospitalAssetHttp
+{
+    public static IResult From<T>(HospitalAssetResult<T> result)
+    {
+        if (result.IsSuccess)
+            return Results.Ok(result.Value);
+        var title = result.StatusCode switch
+        {
+            StatusCodes.Status400BadRequest => "Validation failed",
+            StatusCodes.Status404NotFound => "Resource not found",
+            StatusCodes.Status409Conflict => "Resource conflict",
+            _ => "The request could not be completed"
+        };
+        return Results.Problem(statusCode: result.StatusCode, title: title, detail: result.Error);
+    }
+
+    public static IResult Created<T>(
+        HospitalAssetResult<T> result,
+        string collectionLocation,
+        Func<T, Guid> resourceIdSelector)
+    {
+        if (!result.IsSuccess)
+            return From(result);
+        if (result.Value is null)
+            return Results.Problem(
+                statusCode: StatusCodes.Status500InternalServerError,
+                title: "The asset service returned no resource after a successful create.");
+        return Results.Created(
+            $"{collectionLocation.TrimEnd('/')}/{resourceIdSelector(result.Value):D}",
+            result.Value);
     }
 }

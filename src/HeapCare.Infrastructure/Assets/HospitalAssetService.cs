@@ -33,13 +33,13 @@ public sealed class HospitalAssetService(
         }
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query
+        var assets = await query
             .OrderBy(asset => asset.AssetTag)
             .ThenBy(asset => asset.Id)
             .Skip(request.Skip)
             .Take(request.SafePageSize)
-            .Select(asset => ToDto(asset))
             .ToListAsync(cancellationToken);
+        var items = assets.Select(ToDto).ToArray();
 
         return HospitalAssetResult<HospitalAssetPage>.Success(new(
             items, request.SafePage, request.SafePageSize, total));

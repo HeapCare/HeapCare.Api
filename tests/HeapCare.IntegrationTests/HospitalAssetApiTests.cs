@@ -121,7 +121,7 @@ public sealed class HospitalAssetApiTests
         Assert.False(updated.GetProperty("isActive").GetBoolean());
 
         var crossHospital = await client.GetAsync($"/api/v1/hospitals/{otherHospitalId:D}/assets");
-        Assert.Equal(HttpStatusCode.Forbidden, crossHospital.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, crossHospital.StatusCode);
 
         using var auditScope = _factory.Services.CreateScope();
         var auditTenant = auditScope.ServiceProvider.GetRequiredService<ITenantContext>();
