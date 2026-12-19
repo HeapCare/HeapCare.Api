@@ -76,6 +76,14 @@ public static class TenantPermissionCatalog
                 "Manage hospital assets", "Register and update hospital-owned asset inventory records. This does not grant accounting, depreciation, maintenance or calibration authority.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
+                AssetPermissions.ServiceRead, "Assets", "asset.service", "read",
+                "View asset service history", "Read actor-attributed service, repair, inspection and maintenance-history entries for assets in the assigned hospital scope.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                AssetPermissions.ServiceRecord, "Assets", "asset.service", "record",
+                "Record asset service activity", "Append an actor-attributed asset service-history entry and optional next-due date. This does not certify calibration, authorize device use or change asset availability.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
                 TenantPermissions.MembershipManage, "Administration", "membership", "manage",
                 "Manage tenant memberships", "Create, update, deactivate and reactivate user memberships and their organization scopes.",
                 TenantPermissionRisk.Critical),

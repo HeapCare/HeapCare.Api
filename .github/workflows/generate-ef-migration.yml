@@ -12,6 +12,7 @@ on:
       - feature/m3-tenant-invitations
       - feat/opd-eprescription-lifecycle-main
       - feat/ipd-admission-request-mainline-20261201
+      - feat/asset-service-history-20261219
     paths:
       - 'src/HeapCare.Infrastructure/Persistence/**/*.cs'
       - 'src/HeapCare.Infrastructure/Persistence/*.cs'
@@ -30,7 +31,8 @@ jobs:
       (github.ref == 'refs/heads/feature/patient-identifier-mrn-management' ||
        github.ref == 'refs/heads/feature/m3-tenant-invitations' ||
        github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' ||
-       github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201') &&
+       github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' ||
+       github.ref == 'refs/heads/feat/asset-service-history-20261219') &&
       (github.event_name == 'workflow_dispatch' ||
        !startsWith(github.event.head_commit.message, 'chore(database): add '))
     runs-on: ubuntu-latest
@@ -58,10 +60,10 @@ jobs:
       - name: Validate target branch and migration name
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
+          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/asset-service-history-20261219' && 'AddHospitalAssetServiceHistory') || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/feature/patient-identifier-mrn-management" && "$GITHUB_REF" != "refs/heads/feature/m3-tenant-invitations" && "$GITHUB_REF" != "refs/heads/feat/opd-eprescription-lifecycle-main" && "$GITHUB_REF" != "refs/heads/feat/ipd-admission-request-mainline-20261201" ]]; then
+          if [[ "$GITHUB_REF" != "refs/heads/feature/patient-identifier-mrn-management" && "$GITHUB_REF" != "refs/heads/feature/m3-tenant-invitations" && "$GITHUB_REF" != "refs/heads/feat/opd-eprescription-lifecycle-main" && "$GITHUB_REF" != "refs/heads/feat/ipd-admission-request-mainline-20261201" && "$GITHUB_REF" != "refs/heads/feat/asset-service-history-20261219" ]]; then
             echo "::error::This workflow can only generate migrations on the approved feature branches."
             exit 1
           fi
@@ -105,6 +107,9 @@ jobs:
           dotnet pack src/HeapCare.Observability.AspNetCore/HeapCare.Observability.AspNetCore.csproj \
             --configuration Release -p:Version=1.0.3 -p:ManagePackageVersionsCentrally=false \
             -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability.Worker/HeapCare.Observability.Worker.csproj \
+            --configuration Release -p:Version=1.0.5 -p:ManagePackageVersionsCentrally=false \
+            -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
           cat > "$GITHUB_WORKSPACE/.ci-nuget.config" <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <configuration>
@@ -132,7 +137,7 @@ jobs:
       - name: Generate migration from the committed EF model
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
+          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/asset-service-history-20261219' && 'AddHospitalAssetServiceHistory') || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           dotnet ef migrations add "$MIGRATION_NAME" \
             --project src/HeapCare.Infrastructure \
@@ -164,7 +169,7 @@ jobs:
       - name: Ensure migration ID follows existing migration history
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
+          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/asset-service-history-20261219' && 'AddHospitalAssetServiceHistory') || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"
@@ -199,7 +204,7 @@ jobs:
       - name: Commit and push generated migration
         shell: bash
         env:
-          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
+          MIGRATION_NAME: ${{ inputs.migration_name || (github.ref == 'refs/heads/feat/opd-eprescription-lifecycle-main' && 'AddOpdPrescriptions' || (github.ref == 'refs/heads/feat/asset-service-history-20261219' && 'AddHospitalAssetServiceHistory') || (github.ref == 'refs/heads/feat/ipd-admission-request-mainline-20261201' && 'AddIpdAdmissionRequests') || 'AddTenantInvitations') }}
         run: |
           set -euo pipefail
           migration_dir="src/HeapCare.Infrastructure/Persistence/Migrations"

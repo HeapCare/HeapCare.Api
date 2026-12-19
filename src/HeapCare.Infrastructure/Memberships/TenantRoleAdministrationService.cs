@@ -434,7 +434,8 @@ public sealed class TenantRoleAdministrationService(
         IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
 
     private static bool IsHospitalAdminDelegableAssetPermission(string permissionCode) =>
-        permissionCode is AssetPermissions.Read or AssetPermissions.Manage;
+        permissionCode is AssetPermissions.Read or AssetPermissions.Manage or
+            AssetPermissions.ServiceRead or AssetPermissions.ServiceRecord;
 
     private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
         permissionCode is

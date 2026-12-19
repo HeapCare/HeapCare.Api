@@ -67,6 +67,41 @@ public static class HospitalAssetEndpoints
             .WithName("UpdateHospitalAsset")
             .RequireAuthorization(AuthorizationPolicies.AssetManage);
 
+        group.MapGet("/{assetId:guid}/service-records", async (
+            Guid hospitalId,
+            Guid assetId,
+            IHospitalAssetService service,
+            CancellationToken cancellationToken,
+            int page = 1,
+            int pageSize = 25) =>
+                HospitalAssetHttp.From(await service.ListServiceRecordsAsync(
+                    hospitalId,
+                    assetId,
+                    new HospitalAssetPageRequest(null, page, pageSize),
+                    cancellationToken)))
+            .WithName("ListHospitalAssetServiceRecords")
+            .RequireAuthorization(AuthorizationPolicies.AssetServiceRead);
+
+        group.MapPost("/{assetId:guid}/service-records", async (
+            Guid hospitalId,
+            Guid assetId,
+            HospitalAssetServiceRecordInput input,
+            IHospitalAssetService service,
+            HttpContext httpContext,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.CreateServiceRecordAsync(
+                hospitalId, assetId, input, cancellationToken);
+            if (result.IsSuccess && result.Value is not null)
+                httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = result.Value.Id;
+            return HospitalAssetHttp.Created(
+                result,
+                $"/api/v1/hospitals/{hospitalId:D}/assets/{assetId:D}/service-records",
+                record => record.Id);
+        })
+            .WithName("CreateHospitalAssetServiceRecord")
+            .RequireAuthorization(AuthorizationPolicies.AssetServiceRecord);
+
         return endpoints;
     }
 }
@@ -97,7 +132,7 @@ internal static class HospitalAssetHttp
         if (result.Value is null)
             return Results.Problem(
                 statusCode: StatusCodes.Status500InternalServerError,
-                title: "The asset service returned no resource after a successful create.");
+                title: "The service returned no resource after a successful create.");
         return Results.Created(
             $"{collectionLocation.TrimEnd('/')}/{resourceIdSelector(result.Value):D}",
             result.Value);
