@@ -1,5 +1,9 @@
 namespace HeapCare.Infrastructure.Persistence;
 
+/// <summary>
+/// Immutable inventory-only record of a service activity performed against one hospital asset.
+/// It is not a calibration certificate, maintenance approval, safety state or device-use authorization.
+/// </summary>
 public sealed class HospitalAssetServiceRecord : TenantOwnedEntity
 {
     public Guid HospitalId { get; set; }
