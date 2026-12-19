@@ -12,6 +12,7 @@ public sealed class HospitalAssetServiceRecord : TenantOwnedEntity
     public string ActivityType { get; set; } = string.Empty;
     public string? ReferenceNumber { get; set; }
     public string? ProviderName { get; set; }
+    // Dates describe an inventory history entry only; they do not enforce equipment-use or clinical safety policy.
     public DateOnly PerformedOn { get; set; }
     public DateOnly? NextDueOn { get; set; }
     public string Summary { get; set; } = string.Empty;
