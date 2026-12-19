@@ -322,6 +322,24 @@ public sealed class HospitalAssetApiTests
             });
         Assert.Equal(HttpStatusCode.Created, secondServiceResponse.StatusCode);
 
+        // The worklist is ordered by the recorded next-due date and paginates the
+        // hospital-scoped result set before returning the page.
+        var orderedDueFirstPage = await assetOperator.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/hospitals/{hospitalAId:D}/assets/service-due?page=1&pageSize=1");
+        Assert.Equal(2, orderedDueFirstPage.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, orderedDueFirstPage.GetProperty("page").GetInt32());
+        Assert.Equal(1, orderedDueFirstPage.GetProperty("pageSize").GetInt32());
+        Assert.Equal(2, orderedDueFirstPage.GetProperty("totalPages").GetInt32());
+        Assert.Equal(secondAssetId, orderedDueFirstPage.GetProperty("items")[0].GetProperty("assetId").GetGuid());
+        Assert.Equal("2027-03-01", orderedDueFirstPage.GetProperty("items")[0].GetProperty("nextDueOn").GetString());
+
+        var orderedDueSecondPage = await assetOperator.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/hospitals/{hospitalAId:D}/assets/service-due?page=2&pageSize=1");
+        Assert.Equal(2, orderedDueSecondPage.GetProperty("totalCount").GetInt32());
+        Assert.Equal(2, orderedDueSecondPage.GetProperty("page").GetInt32());
+        Assert.Equal(assetId, orderedDueSecondPage.GetProperty("items")[0].GetProperty("assetId").GetGuid());
+        Assert.Equal("2027-06-01", orderedDueSecondPage.GetProperty("items")[0].GetProperty("nextDueOn").GetString());
+
         var supersedingRecord = await assetOperator.PostAsJsonAsync(serviceRecordsUrl, new
         {
             activityType = "Corrective maintenance",
