@@ -29,6 +29,7 @@ public sealed class HospitalAssetConfiguration : IEntityTypeConfiguration<Hospit
         builder.Property(x => x.Location).HasMaxLength(200);
 
         builder.HasAlternateKey(x => new { x.TenantId, x.Id });
+        builder.HasAlternateKey(x => new { x.TenantId, x.HospitalId, x.Id });
         builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.AssetTag }).IsUnique();
         builder.HasIndex(x => new { x.TenantId, x.HospitalId, x.Name });
 
