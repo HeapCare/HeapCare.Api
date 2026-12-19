@@ -1,3 +1,4 @@
+using HeapCare.Application.Assets;
 using HeapCare.Application.Tenancy;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
