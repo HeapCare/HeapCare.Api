@@ -301,6 +301,9 @@ public sealed class HospitalAssetService(
     private static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
+    private static bool IsForeignKeyViolation(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
+
     private static HospitalAssetResult<T> Failure<T>(string error, int statusCode) =>
         HospitalAssetResult<T>.Failure(error, statusCode);
 
