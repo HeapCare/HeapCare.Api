@@ -215,6 +215,9 @@ public sealed class HospitalAssetApiTests
         // The HospitalAdmin configured the custom role but must not inherit its asset permissions.
         var adminAssetRead = await admin.GetAsync($"/api/v1/hospitals/{hospitalAId:D}/assets");
         Assert.Equal(HttpStatusCode.Forbidden, adminAssetRead.StatusCode);
+        var adminServiceDueRead = await admin.GetAsync(
+            $"/api/v1/hospitals/{hospitalAId:D}/assets/service-due");
+        Assert.Equal(HttpStatusCode.Forbidden, adminServiceDueRead.StatusCode);
 
         using var assetOperator = CreateClient("asset-inventory-operator", tenantId);
         var hospitalAAssets = $"/api/v1/hospitals/{hospitalAId:D}/assets";
@@ -275,6 +278,64 @@ public sealed class HospitalAssetApiTests
             serviceRecordsUrl + "?page=1&pageSize=10");
         Assert.Equal(1, serviceHistory.GetProperty("totalCount").GetInt32());
         Assert.Equal(serviceRecordId, serviceHistory.GetProperty("items")[0].GetProperty("id").GetGuid());
+
+        var serviceDueUrl = $"/api/v1/hospitals/{hospitalAId:D}/assets/service-due?page=1&pageSize=10";
+        var firstDuePage = await assetOperator.GetFromJsonAsync<JsonElement>(serviceDueUrl);
+        Assert.Equal(1, firstDuePage.GetProperty("totalCount").GetInt32());
+        Assert.Equal(assetId, firstDuePage.GetProperty("items")[0].GetProperty("assetId").GetGuid());
+        Assert.Equal(serviceRecordId, firstDuePage.GetProperty("items")[0].GetProperty("serviceRecordId").GetGuid());
+        Assert.Equal("2027-06-01", firstDuePage.GetProperty("items")[0].GetProperty("nextDueOn").GetString());
+
+        // A later service entry without a next-due date must supersede the previous entry.
+        var secondAssetResponse = await assetOperator.PostAsJsonAsync(hospitalAAssets, new
+        {
+            assetTag = "XR-INV-002",
+            name = "Portable X-Ray",
+            category = "Radiology",
+            manufacturer = "Synthetic Vendor",
+            model = "XR-2",
+            serialNumber = "SYNTH-XR-002",
+            acquiredOn = "2026-02-01",
+            location = "Emergency",
+            isActive = true
+        });
+        Assert.Equal(HttpStatusCode.Created, secondAssetResponse.StatusCode);
+        var secondAsset = await secondAssetResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var secondAssetId = secondAsset.GetProperty("id").GetGuid();
+        var secondServiceResponse = await assetOperator.PostAsJsonAsync(
+            hospitalAAssets + $"/{secondAssetId:D}/service-records",
+            new
+            {
+                activityType = "Inspection",
+                referenceNumber = "WO-003",
+                providerName = "Synthetic Service Partner",
+                performedOn = "2026-06-01",
+                nextDueOn = "2027-03-01",
+                summary = "Synthetic inspection entry for due-worklist ordering.",
+                notes = (string?)null
+            });
+        Assert.Equal(HttpStatusCode.Created, secondServiceResponse.StatusCode);
+
+        var supersedingRecord = await assetOperator.PostAsJsonAsync(serviceRecordsUrl, new
+        {
+            activityType = "Corrective maintenance",
+            referenceNumber = "WO-004",
+            providerName = "Synthetic Service Partner",
+            performedOn = "2026-07-01",
+            nextDueOn = (string?)null,
+            summary = "Latest service entry intentionally has no next-due date.",
+            notes = (string?)null
+        });
+        Assert.Equal(HttpStatusCode.Created, supersedingRecord.StatusCode);
+
+        var duePage = await assetOperator.GetFromJsonAsync<JsonElement>(serviceDueUrl);
+        Assert.Equal(1, duePage.GetProperty("totalCount").GetInt32());
+        Assert.Equal(secondAssetId, duePage.GetProperty("items")[0].GetProperty("assetId").GetGuid());
+        Assert.Equal("2027-03-01", duePage.GetProperty("items")[0].GetProperty("nextDueOn").GetString());
+
+        var crossHospitalDue = await assetOperator.GetAsync(
+            $"/api/v1/hospitals/{hospitalBId:D}/assets/service-due");
+        Assert.Equal(HttpStatusCode.NotFound, crossHospitalDue.StatusCode);
 
         var crossHospitalHistory = await assetOperator.GetAsync(
             $"/api/v1/hospitals/{hospitalBId:D}/assets/{assetId:D}/service-records");

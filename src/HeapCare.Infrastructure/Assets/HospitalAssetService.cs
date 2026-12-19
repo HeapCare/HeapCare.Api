@@ -150,6 +150,61 @@ public sealed class HospitalAssetService(
         }
     }
 
+    public async Task<HospitalAssetResult<HospitalAssetServiceDuePage>> ListServiceDueAsync(
+        Guid hospitalId,
+        HospitalAssetPageRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!roleAssignments.CanAccessHospital(AssetPermissions.ServiceRead, hospitalId))
+            return Failure<HospitalAssetServiceDuePage>("Resource not found.", 404);
+        if (!await db.Hospitals.AnyAsync(hospital => hospital.Id == hospitalId, cancellationToken))
+            return Failure<HospitalAssetServiceDuePage>("Resource not found.", 404);
+
+        // Select the latest service entry first, then inspect its next-due date.
+        // A later entry with no next-due date intentionally clears an older due date.
+        var latestRecords = db.HospitalAssetServiceRecords.AsNoTracking()
+            .Where(record => record.HospitalId == hospitalId)
+            .GroupBy(record => record.HospitalAssetId)
+            .Select(group => group
+                .OrderByDescending(record => record.PerformedOn)
+                .ThenByDescending(record => record.CreatedAtUtc)
+                .ThenByDescending(record => record.Id)
+                .First());
+
+        var query =
+            from record in latestRecords
+            join asset in db.HospitalAssets.AsNoTracking()
+                on record.HospitalAssetId equals asset.Id
+            where record.HospitalId == hospitalId &&
+                  asset.HospitalId == hospitalId &&
+                  record.NextDueOn.HasValue
+            select new HospitalAssetServiceDueDto(
+                asset.HospitalId,
+                asset.Id,
+                asset.AssetTag,
+                asset.Name,
+                asset.Category,
+                asset.Location,
+                asset.IsActive,
+                record.Id,
+                record.ActivityType,
+                record.PerformedOn,
+                record.NextDueOn!.Value,
+                record.Summary);
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderBy(item => item.NextDueOn)
+            .ThenBy(item => item.AssetTag)
+            .ThenBy(item => item.AssetId)
+            .Skip(request.Skip)
+            .Take(request.SafePageSize)
+            .ToListAsync(cancellationToken);
+
+        return HospitalAssetResult<HospitalAssetServiceDuePage>.Success(new(
+            items, request.SafePage, request.SafePageSize, total));
+    }
+
     public async Task<HospitalAssetResult<HospitalAssetServiceRecordPage>> ListServiceRecordsAsync(
         Guid hospitalId,
         Guid assetId,
