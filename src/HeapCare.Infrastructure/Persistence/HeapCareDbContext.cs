@@ -21,6 +21,7 @@ public sealed class HeapCareDbContext(
     public DbSet<Ward> Wards => Set<Ward>();
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Bed> Beds => Set<Bed>();
+    public DbSet<HospitalAsset> HospitalAssets => Set<HospitalAsset>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
     public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
@@ -92,6 +93,8 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<Room>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Bed>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<HospitalAsset>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantRole>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);

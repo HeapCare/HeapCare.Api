@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HeapCare.Application.Assets;
 using HeapCare.Application.Appointments;
 using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
@@ -18,6 +19,8 @@ public static class AuthorizationPolicies
     public const string FacilityRead = "FacilityRead";
     public const string FacilityWrite = "FacilityWrite";
     public const string FacilityDelete = "FacilityDelete";
+    public const string AssetRead = "AssetRead";
+    public const string AssetManage = "AssetManage";
     public const string TenantMembershipManage = "TenantMembershipManage";
     public const string PlatformOperator = "PlatformOperator";
     public const string PatientRead = "PatientRead";
@@ -98,6 +101,12 @@ public static class AuthorizationPolicies
         options.AddPolicy(FacilityDelete, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.FacilityDelete)));
+        options.AddPolicy(AssetRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, AssetPermissions.Read)));
+        options.AddPolicy(AssetManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, AssetPermissions.Manage)));
         options.AddPolicy(TenantMembershipManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.MembershipManage)));

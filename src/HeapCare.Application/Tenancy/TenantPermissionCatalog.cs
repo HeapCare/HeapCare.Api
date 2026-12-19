@@ -1,3 +1,4 @@
+using HeapCare.Application.Assets;
 using HeapCare.Application.Appointments;
 using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
@@ -65,6 +66,14 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(
                 TenantPermissions.FacilityDelete, "Facilities", "facility", "delete",
                 "Delete facilities", "Delete eligible facility records subject to relationship and lifecycle rules.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                AssetPermissions.Read, "Assets", "asset", "read",
+                "View hospital assets", "Read the asset inventory for hospitals covered by the active role assignment.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                AssetPermissions.Manage, "Assets", "asset", "manage",
+                "Manage hospital assets", "Register and update hospital-owned asset inventory records. This does not grant accounting, depreciation, maintenance or calibration authority.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
                 TenantPermissions.MembershipManage, "Administration", "membership", "manage",
