@@ -29,6 +29,19 @@ public static class HospitalAssetEndpoints
             .WithName("ListHospitalAssets")
             .RequireAuthorization(AuthorizationPolicies.AssetRead);
 
+        group.MapGet("/service-due", async (
+            Guid hospitalId,
+            IHospitalAssetService service,
+            CancellationToken cancellationToken,
+            int page = 1,
+            int pageSize = 25) =>
+                HospitalAssetHttp.From(await service.ListServiceDueAsync(
+                    hospitalId,
+                    new HospitalAssetPageRequest(null, page, pageSize),
+                    cancellationToken)))
+            .WithName("ListHospitalAssetServiceDue")
+            .RequireAuthorization(AuthorizationPolicies.AssetServiceRead);
+
         group.MapGet("/{assetId:guid}", async (
             Guid hospitalId,
             Guid assetId,
