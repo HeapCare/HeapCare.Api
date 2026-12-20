@@ -155,7 +155,10 @@ public sealed class HospitalVendorApiTests
         auditTenant.SetTenant(tenantId);
         var auditDb = auditScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
         var audit = await auditDb.AuditEvents.SingleAsync(value =>
-            value.TenantId == tenantId && value.Action == "CreateHospitalVendor");
+            value.TenantId == tenantId &&
+            value.Action == "CreateHospitalVendor" &&
+            value.ResourceId == vendorId &&
+            value.Outcome == "Succeeded");
         Assert.Equal(vendorId, audit.ResourceId);
         Assert.Equal(TestJwtTokenFactory.Issuer, audit.ActorIssuer);
         Assert.Equal("vendor-directory-operator", audit.ActorSubject);
