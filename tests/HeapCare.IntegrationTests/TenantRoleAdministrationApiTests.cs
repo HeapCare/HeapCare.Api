@@ -8,6 +8,7 @@ using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
+using HeapCare.Application.Procurement;
 using HeapCare.Application.Staff;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -254,6 +255,154 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
         // Both membership assignments must succeed independently. The assigned
         // clinician-governance role is intentionally not a tenant-role-catalogue
         // management role, so these users are not expected to list role definitions.
+    }
+
+    [Fact]
+    public async Task HospitalAdmin_CanDelegateProcurementVendorPermissionsThroughAHospitalScopedCustomRole()
+    {
+        factory.ResetDatabase();
+        var tenantId = Guid.NewGuid();
+        var hospitalA = Guid.NewGuid();
+        var hospitalB = Guid.NewGuid();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            db.Tenants.Add(new Tenant
+            {
+                Id = tenantId,
+                Name = "Procurement delegation tenant",
+                Slug = $"procurement-delegation-{tenantId:N}",
+                Status = TenantStatuses.Active
+            });
+            db.Hospitals.AddRange(
+                new Hospital { Id = hospitalA, TenantId = tenantId, Name = "Procurement Hospital A", Code = "PROC-A" },
+                new Hospital { Id = hospitalB, TenantId = tenantId, Name = "Procurement Hospital B", Code = "PROC-B" });
+            await db.SaveChangesAsync();
+        }
+
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.HospitalAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: "rbac-procurement-delegation-admin");
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.TenantAdmin,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Tenant)],
+            subject: "rbac-procurement-tenant-admin");
+
+        using var admin = CreateClient("rbac-procurement-delegation-admin", tenantId);
+        using var tenantAdmin = CreateClient("rbac-procurement-tenant-admin", tenantId);
+        var vendorPermissions = new[]
+        {
+            ProcurementVendorPermissions.Read,
+            ProcurementVendorPermissions.Manage
+        };
+
+        var createRole = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "Hospital Procurement Vendor Manager",
+                description = "Explicit hospital-scoped vendor directory access.",
+                permissionCodes = vendorPermissions,
+                reason = "Delegate vendor master management to the assigned procurement operator."
+            });
+        Assert.Equal(HttpStatusCode.Created, createRole.StatusCode);
+        var role = await createRole.Content.ReadFromJsonAsync<TenantRoleResponse>();
+        Assert.NotNull(role);
+        Assert.False(role!.IsSystem);
+        Assert.Equal(
+            vendorPermissions.OrderBy(value => value, StringComparer.Ordinal),
+            role.PermissionCodes.OrderBy(value => value, StringComparer.Ordinal));
+
+        using var auditScope = factory.Services.CreateScope();
+        auditScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var auditDb = auditScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var audit = await auditDb.TenantRoleChangeAudits.AsNoTracking()
+            .SingleAsync(value => value.TenantId == tenantId && value.RoleId == role.Id);
+        Assert.Equal("Created", audit.Action);
+        Assert.Equal("rbac-procurement-delegation-admin", audit.ActorSubject);
+        Assert.Equal(
+            "Delegate vendor master management to the assigned procurement operator.",
+            audit.Reason);
+
+        var targetResponse = await admin.PostAsJsonAsync(
+            "/api/v1/tenant/memberships",
+            new
+            {
+                issuer = TestJwtTokenFactory.Issuer,
+                subject = "rbac-procurement-vendor-operator",
+                role = TenantRoles.FacilityViewer,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA }
+                }
+            });
+        Assert.Equal(HttpStatusCode.Created, targetResponse.StatusCode);
+        var target = await targetResponse.Content.ReadFromJsonAsync<TenantMembershipResponse>();
+        Assert.NotNull(target);
+
+        var assignment = await admin.PostAsJsonAsync(
+            $"/api/v1/tenant/memberships/{target!.Id:D}/role-assignments",
+            new
+            {
+                roleCode = role.Code,
+                scopes = new[]
+                {
+                    new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospitalA }
+                },
+                effectiveFromUtc = (DateTimeOffset?)null,
+                effectiveUntilUtc = (DateTimeOffset?)null,
+                reason = "Assign vendor directory access to the Hospital A procurement operator."
+            });
+        Assert.Equal(HttpStatusCode.Created, assignment.StatusCode);
+
+        using var vendorOperator = CreateClient("rbac-procurement-vendor-operator", tenantId);
+        var collection = $"/api/v1/hospitals/{hospitalA:D}/procurement/vendors";
+        var createVendor = await vendorOperator.PostAsJsonAsync(
+            collection,
+            new HospitalVendorInput("ci-vendor-01", "CI Medical Supplies", "Medical supplies", true));
+        Assert.Equal(HttpStatusCode.Created, createVendor.StatusCode);
+        var vendor = await createVendor.Content.ReadFromJsonAsync<JsonElement>();
+        var vendorId = vendor.GetProperty("id").GetGuid();
+
+        var hospitalList = await vendorOperator.GetFromJsonAsync<JsonElement>(
+            collection + "?query=medical&page=1&pageSize=10");
+        Assert.Equal(1, hospitalList.GetProperty("totalCount").GetInt32());
+
+        var inactive = await vendorOperator.PutAsJsonAsync(
+            collection + $"/{vendorId:D}",
+            new HospitalVendorInput("CI-VENDOR-01", "CI Medical Supplies", "Medical supplies", false));
+        Assert.Equal(HttpStatusCode.OK, inactive.StatusCode);
+        var inactiveBody = await inactive.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(inactiveBody.GetProperty("isActive").GetBoolean());
+
+        var crossHospital = await vendorOperator.GetAsync(
+            $"/api/v1/hospitals/{hospitalB:D}/procurement/vendors");
+        Assert.Equal(HttpStatusCode.NotFound, crossHospital.StatusCode);
+
+        await factory.SeedTenantMembershipAsync(
+            tenantId,
+            TenantRoles.FacilityViewer,
+            scopes: [new OrganizationScope(OrganizationScopeTypes.Hospital, hospitalA)],
+            subject: "rbac-procurement-default-viewer");
+        using var baselineViewer = CreateClient("rbac-procurement-default-viewer", tenantId);
+        var baselineDenied = await baselineViewer.GetAsync(collection);
+        Assert.Equal(HttpStatusCode.Forbidden, baselineDenied.StatusCode);
+
+        var tenantAdminRoleAttempt = await tenantAdmin.PostAsJsonAsync(
+            "/api/v1/tenant/roles",
+            new
+            {
+                name = "TenantAdmin Procurement Escalation",
+                description = "TenantAdmin must not delegate hospital procurement vendor permissions.",
+                permissionCodes = vendorPermissions,
+                reason = "Verify that vendor delegation remains a HospitalAdmin-only operation."
+            });
+        Assert.Equal(HttpStatusCode.Forbidden, tenantAdminRoleAttempt.StatusCode);
     }
 
     [Fact]
