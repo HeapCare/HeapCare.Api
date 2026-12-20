@@ -22,19 +22,66 @@ jobs:
   analyze:
     name: Analyze C# API
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      - name: Checkout source
+      - name: Checkout API source
         uses: actions/checkout@v4
+
+      - name: Checkout shared HeapCare observability source
+        uses: actions/checkout@v4
+        with:
+          repository: HeapCare/HeapCare.Observability
+          ref: main
+          path: HeapCare.Observability
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pin compatible .NET SDK for shared observability build
+        run: echo '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > HeapCare.Observability/global.json
+
+      - name: Pack shared observability packages into an ephemeral feed
+        working-directory: HeapCare.Observability
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability/HeapCare.Observability.csproj --configuration Release -p:Version=1.0.3 -p:ManagePackageVersionsCentrally=false -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability.AspNetCore/HeapCare.Observability.AspNetCore.csproj --configuration Release -p:Version=1.0.3 -p:ManagePackageVersionsCentrally=false -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          dotnet pack src/HeapCare.Observability.Worker/HeapCare.Observability.Worker.csproj --configuration Release -p:Version=1.0.5 -p:ManagePackageVersionsCentrally=false -p:NoWarn=NU5104 -o "$GITHUB_WORKSPACE/.ci-nuget"
+          cat > "$GITHUB_WORKSPACE/.ci-nuget.config" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="heapcare-ci" value=".ci-nuget" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="heapcare-ci">
+                <package pattern="HeapCare.*" />
+              </packageSource>
+              <packageSource key="nuget.org">
+                <package pattern="*" />
+              </packageSource>
+            </packageSourceMapping>
+          </configuration>
+          EOF
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
           languages: csharp
-          build-mode: autobuild
+          build-mode: manual
           queries: security-extended
 
-      - name: Build and analyze
+      - name: Restore API dependencies
+        run: dotnet restore HeapCare.Api.slnx --configfile .ci-nuget.config
+
+      - name: Build API for CodeQL extraction
+        run: dotnet build HeapCare.Api.slnx --configuration Release --no-restore
+
+      - name: Analyze
         uses: github/codeql-action/analyze@v3
         with:
           category: "/language:csharp"
