@@ -5,6 +5,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Procurement;
 using HeapCare.Application.Patients;
 using HeapCare.Application.Staff;
 using HeapCare.Application.Tenancy;
@@ -23,6 +24,8 @@ public static class AuthorizationPolicies
     public const string AssetManage = "AssetManage";
     public const string AssetServiceRead = "AssetServiceRead";
     public const string AssetServiceRecord = "AssetServiceRecord";
+    public const string ProcurementVendorRead = "ProcurementVendorRead";
+    public const string ProcurementVendorManage = "ProcurementVendorManage";
     public const string TenantMembershipManage = "TenantMembershipManage";
     public const string PlatformOperator = "PlatformOperator";
     public const string PatientRead = "PatientRead";
@@ -115,6 +118,12 @@ public static class AuthorizationPolicies
         options.AddPolicy(AssetServiceRecord, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, AssetPermissions.ServiceRecord)));
+        options.AddPolicy(ProcurementVendorRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ProcurementVendorPermissions.Read)));
+        options.AddPolicy(ProcurementVendorManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ProcurementVendorPermissions.Manage)));
         options.AddPolicy(TenantMembershipManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.MembershipManage)));
