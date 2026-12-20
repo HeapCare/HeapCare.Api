@@ -7,6 +7,7 @@ using HeapCare.Application.Facilities;
 using HeapCare.Application.Identity;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Patients;
+using HeapCare.Application.Procurement;
 using HeapCare.Application.Staff;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Assets;
@@ -19,6 +20,7 @@ using HeapCare.Infrastructure.Inpatient;
 using HeapCare.Infrastructure.Memberships;
 using HeapCare.Infrastructure.Identity;
 using HeapCare.Infrastructure.Patients;
+using HeapCare.Infrastructure.Procurement;
 using HeapCare.Infrastructure.Staff;
 using HeapCare.Infrastructure.Persistence;
 using HeapCare.Infrastructure.Tenants;
@@ -99,6 +101,7 @@ public static class DependencyInjection
         services.AddScoped<IFacilityService>(sp => sp.GetRequiredService<FacilityService>());
         services.AddScoped<IFacilitySiteService, FacilitySiteService>();
         services.AddScoped<IHospitalAssetService, HospitalAssetService>();
+        services.AddScoped<IHospitalVendorService, HospitalVendorService>();
         return services;
     }
 }
