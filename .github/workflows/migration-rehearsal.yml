@@ -44,17 +44,17 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       PGPASSWORD: postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: HeapCare/HeapCare.Observability
           ref: main
           path: HeapCare.Observability
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: HeapCare/HeapCare.Observability
           ref: 935f6629d5abb92296385ec2e0c1ec04060b3fb7

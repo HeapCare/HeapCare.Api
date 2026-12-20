@@ -72,13 +72,13 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
           persist-credentials: true
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: HeapCare/HeapCare.Observability
           ref: main
