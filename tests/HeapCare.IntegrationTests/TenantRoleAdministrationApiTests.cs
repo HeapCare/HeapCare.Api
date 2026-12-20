@@ -318,10 +318,10 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             vendorPermissions.OrderBy(value => value, StringComparer.Ordinal),
             role.PermissionCodes.OrderBy(value => value, StringComparer.Ordinal));
 
-        using var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
-        var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
-        var audit = await db.TenantRoleChangeAudits.AsNoTracking()
+        using var auditScope = factory.Services.CreateScope();
+        auditScope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+        var auditDb = auditScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+        var audit = await auditDb.TenantRoleChangeAudits.AsNoTracking()
             .SingleAsync(value => value.TenantId == tenantId && value.RoleId == role.Id);
         Assert.Equal("Created", audit.Action);
         Assert.Equal("rbac-procurement-delegation-admin", audit.ActorSubject);
