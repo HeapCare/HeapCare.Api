@@ -2,6 +2,7 @@ using HeapCare.Application.Assets;
 using HeapCare.Application.Tenancy;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Procurement;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -612,7 +613,8 @@ public sealed partial class TenantMembershipAdministrationService(
         IsHospitalAdminDelegableAssetPermission(permissionCode) ||
         IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
         IsHospitalAdminDelegableIpdPermission(permissionCode) ||
-        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode);
+        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode) ||
+        IsHospitalAdminDelegableProcurementVendorPermission(permissionCode);
 
     private static bool IsHospitalAdminDelegableAssetPermission(string permissionCode) =>
         permissionCode is AssetPermissions.Read or AssetPermissions.Manage or
@@ -629,6 +631,10 @@ public sealed partial class TenantMembershipAdministrationService(
 
     private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
         permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
+
+    private static bool IsHospitalAdminDelegableProcurementVendorPermission(string permissionCode) =>
+        permissionCode is ProcurementVendorPermissions.Read or
+            ProcurementVendorPermissions.Manage;
 
     private static bool IsHospitalAdminDelegableClinicianGovernancePermission(string permissionCode) =>
         permissionCode is
