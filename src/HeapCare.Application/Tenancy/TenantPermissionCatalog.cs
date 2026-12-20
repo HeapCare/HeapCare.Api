@@ -4,6 +4,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Procurement;
 using HeapCare.Application.Patients;
 using HeapCare.Application.Staff;
 
@@ -82,6 +83,14 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(
                 AssetPermissions.ServiceRecord, "Assets", "asset.service", "record",
                 "Record asset service activity", "Append an actor-attributed asset service-history entry and optional next-due date. This does not certify calibration, authorize device use or change asset availability.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                ProcurementVendorPermissions.Read, "Procurement", "procurement.vendor", "read",
+                "View hospital vendors", "Read the vendor directory for the hospital covered by the active role assignment.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                ProcurementVendorPermissions.Manage, "Procurement", "procurement.vendor", "manage",
+                "Manage hospital vendors", "Create and update hospital vendor master records. This does not grant purchase-order, payment, stock or approval authority.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
                 TenantPermissions.MembershipManage, "Administration", "membership", "manage",

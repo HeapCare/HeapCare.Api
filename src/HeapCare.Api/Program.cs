@@ -151,6 +151,7 @@ app.MapTenantRoleEndpoints();
 app.MapUserContextEndpoints();
 app.MapHospitalEndpoints();
 app.MapHospitalAssetEndpoints();
+app.MapHospitalVendorEndpoints();
 app.MapFacilitySiteEndpoints();
 app.MapDepartmentEndpoints();
 app.MapWardEndpoints();

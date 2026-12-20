@@ -3,6 +3,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Procurement;
 using HeapCare.Application.Patients;
 using HeapCare.Application.Staff;
 using HeapCare.Application.Tenancy;
@@ -245,6 +246,28 @@ public sealed class TenantPermissionCatalogTests
             Assert.Equal(expectedRisk, definition.Risk);
             Assert.DoesNotContain(permissionCode, systemRoleGrants);
         }
+    }
+
+    [Fact]
+    public void ProcurementVendorPermissions_AreAssignableOnlyThroughExplicitCustomRoles()
+    {
+        var systemRoleGrants = TenantPermissionCatalog.SystemRoles
+            .SelectMany(role => role.PermissionCodes)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var read = TenantPermissionCatalog.Find(ProcurementVendorPermissions.Read);
+        var manage = TenantPermissionCatalog.Find(ProcurementVendorPermissions.Manage);
+
+        Assert.NotNull(read);
+        Assert.NotNull(manage);
+        Assert.True(read!.IsAssignable);
+        Assert.True(manage!.IsAssignable);
+        Assert.Equal("Procurement", read.Module);
+        Assert.Equal("Procurement", manage.Module);
+        Assert.Equal(TenantPermissionRisk.Sensitive, read.Risk);
+        Assert.Equal(TenantPermissionRisk.Critical, manage.Risk);
+        Assert.DoesNotContain(ProcurementVendorPermissions.Read, systemRoleGrants);
+        Assert.DoesNotContain(ProcurementVendorPermissions.Manage, systemRoleGrants);
     }
 
     [Fact]
