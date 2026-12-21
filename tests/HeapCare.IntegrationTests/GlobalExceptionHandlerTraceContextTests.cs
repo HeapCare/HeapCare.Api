@@ -91,6 +91,33 @@ public sealed class GlobalExceptionHandlerTraceContextTests
         }
     }
 
+    [Fact]
+    public async Task TestingProblemDetails_Expose_ExceptionType_Without_ExceptionMessage()
+    {
+        using var services = new ServiceCollection()
+            .AddLogging()
+            .AddProblemDetails(options =>
+                options.CustomizeProblemDetails = RequestDiagnosticContext.Customize)
+            .BuildServiceProvider();
+
+        var context = CreateContext(services, "correlation-testing");
+        using var loggerFactory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace));
+        var handler = new GlobalExceptionHandler(
+            loggerFactory.CreateLogger<GlobalExceptionHandler>(),
+            new TestHostEnvironment("Testing"));
+
+        const string sensitiveMessage = "patient=mrn-12345 provider-token=secret-value";
+        var handled = await handler.TryHandleAsync(
+            context,
+            new InvalidOperationException(sensitiveMessage),
+            CancellationToken.None);
+
+        Assert.True(handled);
+        var response = await ReadProblemDetailsAsync(context.Response.Body);
+        Assert.Equal(nameof(InvalidOperationException), response.GetProperty("diagnostic").GetString());
+        Assert.DoesNotContain(sensitiveMessage, response.GetRawText(), StringComparison.Ordinal);
+    }
+
     private static DefaultHttpContext CreateContext(IServiceProvider services, string correlationId)
     {
         var context = new DefaultHttpContext
