@@ -40,7 +40,9 @@ public sealed class GlobalExceptionHandler(
         // deployed environments retain a generic RFC 9457 response.
         if (environment.IsEnvironment("Testing") && !isClientRequestError)
         {
-            extensions["diagnostic"] = $"{exception.GetType().Name}: {exception.Message}";
+            // Exception messages may include request/provider data. Keep the
+            // response useful for test triage without serializing that payload.
+            extensions["diagnostic"] = exception.GetType().Name;
             if (exception is DbUpdateConcurrencyException concurrencyException)
             {
                 extensions["concurrencyEntries"] = concurrencyException.Entries
