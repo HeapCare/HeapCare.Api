@@ -102,6 +102,7 @@ public static class DependencyInjection
         services.AddScoped<IFacilitySiteService, FacilitySiteService>();
         services.AddScoped<IHospitalAssetService, HospitalAssetService>();
         services.AddScoped<IHospitalVendorService, HospitalVendorService>();
+        services.AddScoped<IProcurementRequisitionService, ProcurementRequisitionService>();
         return services;
     }
 }

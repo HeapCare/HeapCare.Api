@@ -152,6 +152,7 @@ app.MapUserContextEndpoints();
 app.MapHospitalEndpoints();
 app.MapHospitalAssetEndpoints();
 app.MapHospitalVendorEndpoints();
+app.MapProcurementRequisitionEndpoints();
 app.MapFacilitySiteEndpoints();
 app.MapDepartmentEndpoints();
 app.MapWardEndpoints();

@@ -26,6 +26,8 @@ public static class AuthorizationPolicies
     public const string AssetServiceRecord = "AssetServiceRecord";
     public const string ProcurementVendorRead = "ProcurementVendorRead";
     public const string ProcurementVendorManage = "ProcurementVendorManage";
+    public const string ProcurementRequisitionRead = "ProcurementRequisitionRead";
+    public const string ProcurementRequisitionManage = "ProcurementRequisitionManage";
     public const string TenantMembershipManage = "TenantMembershipManage";
     public const string PlatformOperator = "PlatformOperator";
     public const string PatientRead = "PatientRead";
@@ -125,6 +127,12 @@ public static class AuthorizationPolicies
         options.AddPolicy(ProcurementVendorManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, ProcurementVendorPermissions.Manage)));
+        options.AddPolicy(ProcurementRequisitionRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ProcurementRequisitionPermissions.Read)));
+        options.AddPolicy(ProcurementRequisitionManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ProcurementRequisitionPermissions.Manage)));
         options.AddPolicy(TenantMembershipManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.MembershipManage)));

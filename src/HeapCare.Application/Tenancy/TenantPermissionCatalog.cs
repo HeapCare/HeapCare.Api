@@ -93,6 +93,14 @@ public static class TenantPermissionCatalog
                 "Manage hospital vendors", "Create and update hospital vendor master records. This does not grant purchase-order, payment, stock or approval authority.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
+                ProcurementRequisitionPermissions.Read, "Procurement", "procurement.requisition", "read",
+                "View procurement requisitions", "Read hospital-scoped procurement requisition drafts and submitted requests.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                ProcurementRequisitionPermissions.Manage, "Procurement", "procurement.requisition", "manage",
+                "Manage procurement requisitions", "Create, submit and cancel hospital-scoped procurement requisition drafts. This does not grant quotation, purchase-order, payment, receiving or stock authority.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
                 TenantPermissions.MembershipManage, "Administration", "membership", "manage",
                 "Manage tenant memberships", "Create, update, deactivate and reactivate user memberships and their organization scopes.",
                 TenantPermissionRisk.Critical),
