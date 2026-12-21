@@ -131,6 +131,8 @@ public sealed class ProcurementRequisitionService(
             return Failure<ProcurementRequisitionDto>("Procurement requisition not found.", 404);
         if (requisition.Status == ProcurementRequisitionStatuses.Cancelled)
             return ProcurementRequisitionResult<ProcurementRequisitionDto>.Success(ToDto(requisition));
+        if (requisition.Status != ProcurementRequisitionStatuses.Draft)
+            return Failure<ProcurementRequisitionDto>("Only a draft requisition can be cancelled.", 409);
 
         requisition.Status = ProcurementRequisitionStatuses.Cancelled;
         requisition.CancelReason = reason;
