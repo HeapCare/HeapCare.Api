@@ -252,6 +252,10 @@ public static class TenantPermissionCatalog
                 PrescriptionPermissions.Cancel, "Clinical", "prescription", "cancel",
                 "Cancel signed OPD prescriptions", "Cancel a signed prescription with an attributed reason and effective clinical cancellation privilege.",
                 TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PrescriptionPermissions.PharmacyInboxManage, "Pharmacy", "pharmacy.prescription", "manage",
+                "Acknowledge pharmacy hand-offs", "Acknowledge or reject a signed prescription hand-off in the assigned hospital. This does not grant dispensing, substitution, inventory or medication-administration authority.",
+                TenantPermissionRisk.Critical),
 
             new TenantPermissionDefinition(
                 BillingPermissions.CatalogueManage, "Billing", "billing.catalogue", "manage",

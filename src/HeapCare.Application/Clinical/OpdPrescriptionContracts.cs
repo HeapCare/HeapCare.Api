@@ -9,6 +9,7 @@ public static class PrescriptionPermissions
     public const string CatalogueRead = "medication.catalogue.read";
     public const string CatalogueManage = "medication.catalogue.manage";
     public const string PharmacyInboxRead = "pharmacy.prescription.read";
+    public const string PharmacyInboxManage = "pharmacy.prescription.manage";
 }
 
 public static class PrescriptionPrivilegeCodes
@@ -85,6 +86,8 @@ public sealed record OpdPrescriptionDraftUpdateInput(
     IReadOnlyList<OpdPrescriptionItemInput> Items);
 
 public sealed record OpdPrescriptionCancelInput(string Reason);
+
+public sealed record OpdPrescriptionHandoffDecisionInput(string? Reason = null);
 
 public sealed record OpdPrescriptionItemDto(
     Guid Id,
@@ -209,4 +212,9 @@ public interface IOpdPrescriptionService
         Guid hospitalId, Guid prescriptionId, OpdEncounterActor actor, CancellationToken cancellationToken);
     Task<OpdPrescriptionResult<OpdPrescriptionDto>> CancelAsync(
         Guid hospitalId, Guid prescriptionId, OpdPrescriptionCancelInput input, OpdEncounterActor actor, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionDto>> AcknowledgePharmacyHandoffAsync(
+        Guid hospitalId, Guid prescriptionId, Guid handoffId, OpdEncounterActor actor, CancellationToken cancellationToken);
+    Task<OpdPrescriptionResult<OpdPrescriptionDto>> RejectPharmacyHandoffAsync(
+        Guid hospitalId, Guid prescriptionId, Guid handoffId, OpdPrescriptionHandoffDecisionInput input,
+        OpdEncounterActor actor, CancellationToken cancellationToken);
 }

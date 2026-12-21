@@ -512,6 +512,86 @@ public sealed class OpdPrescriptionService(
         return await GetForCurrentTenantAsync(hospitalId, prescription.Id, cancellationToken);
     }
 
+    public Task<OpdPrescriptionResult<OpdPrescriptionDto>> AcknowledgePharmacyHandoffAsync(
+        Guid hospitalId, Guid prescriptionId, Guid handoffId, OpdEncounterActor actor,
+        CancellationToken cancellationToken) =>
+        DecidePharmacyHandoffAsync(
+            hospitalId, prescriptionId, handoffId, accepted: true, input: null, actor, cancellationToken);
+
+    public Task<OpdPrescriptionResult<OpdPrescriptionDto>> RejectPharmacyHandoffAsync(
+        Guid hospitalId, Guid prescriptionId, Guid handoffId, OpdPrescriptionHandoffDecisionInput input,
+        OpdEncounterActor actor, CancellationToken cancellationToken) =>
+        DecidePharmacyHandoffAsync(
+            hospitalId, prescriptionId, handoffId, accepted: false, input, actor, cancellationToken);
+
+    private async Task<OpdPrescriptionResult<OpdPrescriptionDto>> DecidePharmacyHandoffAsync(
+        Guid hospitalId,
+        Guid prescriptionId,
+        Guid handoffId,
+        bool accepted,
+        OpdPrescriptionHandoffDecisionInput? input,
+        OpdEncounterActor actor,
+        CancellationToken cancellationToken)
+    {
+        if (hospitalId == Guid.Empty || prescriptionId == Guid.Empty || handoffId == Guid.Empty ||
+            !IsValidActor(actor) || !roleAssignmentContext.CanManageHospital(
+                PrescriptionPermissions.PharmacyInboxManage, hospitalId))
+            return OpdPrescriptionResult<OpdPrescriptionDto>.Failure("Pharmacy hand-off not found.", 404);
+
+        var rejectionReason = input is null ? null : Normalize(input.Reason, 500);
+        if (!accepted && rejectionReason is null)
+            return OpdPrescriptionResult<OpdPrescriptionDto>.Failure(
+                "A rejection reason of one to 500 characters is required.", 400);
+
+        var prescription = await db.OpdPrescriptions.SingleOrDefaultAsync(
+            value => value.Id == prescriptionId && value.HospitalId == hospitalId,
+            cancellationToken);
+        if (prescription is null || prescription.Status != PrescriptionStatuses.Signed)
+            return OpdPrescriptionResult<OpdPrescriptionDto>.Failure("Pharmacy hand-off not found.", 404);
+
+        var handoff = await db.PrescriptionPharmacyHandoffs.SingleOrDefaultAsync(value =>
+            value.Id == handoffId &&
+            value.HospitalId == hospitalId &&
+            value.PrescriptionId == prescriptionId &&
+            value.EventType == PrescriptionHandoffEvents.Signed,
+            cancellationToken);
+        if (handoff is null)
+            return OpdPrescriptionResult<OpdPrescriptionDto>.Failure("Pharmacy hand-off not found.", 404);
+
+        var targetStatus = accepted
+            ? PrescriptionHandoffStatuses.Acknowledged
+            : PrescriptionHandoffStatuses.Rejected;
+        if (handoff.Status == targetStatus)
+            return await GetForCurrentTenantAsync(hospitalId, prescriptionId, cancellationToken);
+        if (handoff.Status != PrescriptionHandoffStatuses.Pending)
+            return OpdPrescriptionResult<OpdPrescriptionDto>.Failure(
+                "The pharmacy hand-off has already been decided.", 409);
+
+        var now = DateTimeOffset.UtcNow;
+        handoff.Status = targetStatus;
+        // The existing column is the terminal decision timestamp for both
+        // acknowledged and rejected hand-offs; the status disambiguates it.
+        handoff.AcknowledgedAtUtc = now;
+        handoff.AcknowledgedByIssuer = actor.Issuer.Trim();
+        handoff.AcknowledgedBySubject = actor.Subject.Trim();
+        handoff.RejectionReason = accepted ? null : rejectionReason;
+
+        AddAudit(
+            accepted ? "AcknowledgePharmacyHandoff" : "RejectPharmacyHandoff",
+            "PrescriptionPharmacyHandoff", handoff.Id, "Succeeded", 200);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return OpdPrescriptionResult<OpdPrescriptionDto>.Failure(
+                "The pharmacy hand-off changed concurrently. Reload and retry.", 409);
+        }
+
+        return await GetForCurrentTenantAsync(hospitalId, prescriptionId, cancellationToken);
+    }
+
     private async Task<OpdPrescriptionResult<List<OpdPrescriptionItem>>> BuildItemsAsync(
         Guid hospitalId, IReadOnlyList<OpdPrescriptionItemInput> inputs, CancellationToken cancellationToken)
     {
@@ -756,6 +836,8 @@ public sealed class OpdPrescriptionService(
             "UpdateOpdPrescriptionDraft" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}",
             "SignOpdPrescription" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/sign",
             "CancelOpdPrescription" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/cancel",
+            "AcknowledgePharmacyHandoff" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/pharmacy-handoffs/{handoffId}/acknowledge",
+            "RejectPharmacyHandoff" => "/api/v1/hospitals/{hospitalId}/opd/prescriptions/{prescriptionId}/pharmacy-handoffs/{handoffId}/reject",
             _ => "/api/v1/hospitals/{hospitalId}"
         };
 
