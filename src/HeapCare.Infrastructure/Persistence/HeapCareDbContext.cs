@@ -24,6 +24,8 @@ public sealed class HeapCareDbContext(
     public DbSet<HospitalAsset> HospitalAssets => Set<HospitalAsset>();
     public DbSet<HospitalAssetServiceRecord> HospitalAssetServiceRecords => Set<HospitalAssetServiceRecord>();
     public DbSet<HospitalVendor> HospitalVendors => Set<HospitalVendor>();
+    public DbSet<ProcurementRequisition> ProcurementRequisitions => Set<ProcurementRequisition>();
+    public DbSet<ProcurementRequisitionLine> ProcurementRequisitionLines => Set<ProcurementRequisitionLine>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
     public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
@@ -101,6 +103,10 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<HospitalAssetServiceRecord>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<HospitalVendor>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProcurementRequisition>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProcurementRequisitionLine>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantRole>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
