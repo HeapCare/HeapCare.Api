@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HeapCare.Api.Middleware;
 using HeapCare.Api.Security;
 using HeapCare.Application.Clinical;
 
@@ -146,6 +147,47 @@ public static class OpdPrescriptionEndpoints
         })
         .WithName("CancelOpdPrescription")
         .RequireAuthorization(AuthorizationPolicies.PrescriptionCancel);
+
+        group.MapPost("/opd/prescriptions/{prescriptionId:guid}/pharmacy-handoffs/{handoffId:guid}/acknowledge", async (
+            Guid hospitalId,
+            Guid prescriptionId,
+            Guid handoffId,
+            ClaimsPrincipal user,
+            IOpdPrescriptionService service,
+            HttpContext httpContext,
+            CancellationToken ct) =>
+        {
+            var result = await service.AcknowledgePharmacyHandoffAsync(
+                hospitalId, prescriptionId, handoffId, GetActor(user), ct);
+            if (result.IsSuccess && result.Value is not null)
+                httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = handoffId;
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(title: "Pharmacy hand-off acknowledgement failed", detail: result.Error, statusCode: result.StatusCode);
+        })
+        .WithName("AcknowledgePharmacyHandoff")
+        .RequireAuthorization(AuthorizationPolicies.PharmacyInboxManage);
+
+        group.MapPost("/opd/prescriptions/{prescriptionId:guid}/pharmacy-handoffs/{handoffId:guid}/reject", async (
+            Guid hospitalId,
+            Guid prescriptionId,
+            Guid handoffId,
+            OpdPrescriptionHandoffDecisionInput request,
+            ClaimsPrincipal user,
+            IOpdPrescriptionService service,
+            HttpContext httpContext,
+            CancellationToken ct) =>
+        {
+            var result = await service.RejectPharmacyHandoffAsync(
+                hospitalId, prescriptionId, handoffId, request, GetActor(user), ct);
+            if (result.IsSuccess && result.Value is not null)
+                httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = handoffId;
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(title: "Pharmacy hand-off rejection failed", detail: result.Error, statusCode: result.StatusCode);
+        })
+        .WithName("RejectPharmacyHandoff")
+        .RequireAuthorization(AuthorizationPolicies.PharmacyInboxManage);
 
         group.MapGet("/opd/patients/{patientId:guid}/prescriptions", async (
             Guid hospitalId,

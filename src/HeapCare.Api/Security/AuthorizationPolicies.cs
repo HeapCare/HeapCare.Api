@@ -61,6 +61,7 @@ public static class AuthorizationPolicies
     public const string PrescriptionManage = "PrescriptionManage";
     public const string PrescriptionSign = "PrescriptionSign";
     public const string PrescriptionCancel = "PrescriptionCancel";
+    public const string PharmacyInboxManage = "PharmacyInboxManage";
     public const string BillingCatalogueManage = "BillingCatalogueManage";
     public const string BillingInvoiceRead = "BillingInvoiceRead";
     public const string BillingPatientIdentityRead = "BillingPatientIdentityRead";
@@ -241,6 +242,9 @@ public static class AuthorizationPolicies
         options.AddPolicy(PrescriptionCancel, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.Cancel)));
+        options.AddPolicy(PharmacyInboxManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.PharmacyInboxManage)));
         options.AddPolicy(InpatientRead, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Read)));
