@@ -65,7 +65,6 @@ public sealed class ProcurementRequisitionService(
             Lines = lines
         };
         db.ProcurementRequisitions.Add(requisition);
-        AddAudit("CreateProcurementRequisition", requisition.Id, 201);
         await db.SaveChangesAsync(cancellationToken);
         return ProcurementRequisitionResult<ProcurementRequisitionDto>.Created(ToDto(requisition));
     }
@@ -111,7 +110,6 @@ public sealed class ProcurementRequisitionService(
             return Failure<ProcurementRequisitionDto>("Only a draft requisition can be submitted.", 409);
 
         requisition.Status = ProcurementRequisitionStatuses.Submitted;
-        AddAudit("SubmitProcurementRequisition", requisition.Id, 200);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException)
         { return Failure<ProcurementRequisitionDto>("The requisition changed concurrently. Reload and retry.", 409); }
@@ -136,7 +134,6 @@ public sealed class ProcurementRequisitionService(
 
         requisition.Status = ProcurementRequisitionStatuses.Cancelled;
         requisition.CancelReason = reason;
-        AddAudit("CancelProcurementRequisition", requisition.Id, 200);
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException)
         { return Failure<ProcurementRequisitionDto>("The requisition changed concurrently. Reload and retry.", 409); }
@@ -152,24 +149,6 @@ public sealed class ProcurementRequisitionService(
         return await db.ProcurementRequisitions.Include(x => x.Lines).SingleOrDefaultAsync(
             x => x.Id == requisitionId && x.HospitalId == hospitalId, cancellationToken);
     }
-
-    private void AddAudit(string action, Guid resourceId, int statusCode) => db.AuditEvents.Add(new AuditEvent
-    {
-        Action = action,
-        ResourceType = "ProcurementRequisition",
-        ResourceId = resourceId,
-        HttpMethod = "POST",
-        RouteTemplate = action switch
-        {
-            "CreateProcurementRequisition" => "/api/v1/hospitals/{hospitalId}/procurement/requisitions",
-            "SubmitProcurementRequisition" => "/api/v1/hospitals/{hospitalId}/procurement/requisitions/{requisitionId}/submit",
-            "CancelProcurementRequisition" => "/api/v1/hospitals/{hospitalId}/procurement/requisitions/{requisitionId}/cancel",
-            _ => "/api/v1/hospitals/{hospitalId}/procurement/requisitions"
-        },
-        Outcome = "Succeeded",
-        StatusCode = statusCode,
-        CorrelationId = Guid.NewGuid().ToString("N")
-    });
 
     private static ProcurementRequisitionDto ToDto(ProcurementRequisition value) => new(
         value.Id, value.HospitalId, value.RequisitionNumber, value.Title, value.Justification, value.Status,
