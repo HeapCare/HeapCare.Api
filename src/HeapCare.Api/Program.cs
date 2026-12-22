@@ -151,6 +151,8 @@ app.MapTenantRoleEndpoints();
 app.MapUserContextEndpoints();
 app.MapHospitalEndpoints();
 app.MapHospitalAssetEndpoints();
+app.MapFacilityOpsEndpoints();
+app.MapGovernanceAndSecurityEndpoints();
 app.MapHospitalVendorEndpoints();
 app.MapProcurementRequisitionEndpoints();
 app.MapProcurementCompleteEndpoints();

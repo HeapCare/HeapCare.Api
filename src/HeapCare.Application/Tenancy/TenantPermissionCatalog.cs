@@ -3,6 +3,7 @@ using HeapCare.Application.Appointments;
 using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
 using HeapCare.Application.Pharmacy;
@@ -464,7 +465,44 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(
                 NursingPermissions.MarManage, "Nursing", "nursing.mar", "manage",
                 "Record bedside medication administration (MAR)", "Record bedside medication administration and MAR exceptions (Given, Held, Refused, Missed, Delayed) with mandatory patient identity confirmation. Does not modify pharmacy inventory.",
-                TenantPermissionRisk.Critical, IsAssignable: true)
+                TenantPermissionRisk.Critical, IsAssignable: true),
+
+            new TenantPermissionDefinition(
+                GovernancePermissions.EntitlementRead, "Platform", "platform.entitlement", "read",
+                "View tenant module entitlements", "Inspect tenant module activation states and approval gates.",
+                TenantPermissionRisk.Standard, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.EntitlementManage, "Platform", "platform.entitlement", "manage",
+                "Manage tenant module entitlements", "Configure tenant module flags while enforcing activation gates for deferred/restricted modules.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.BreakGlassManage, "Security", "security.breakglass", "manage",
+                "Start and revoke emergency break-glass access", "Record time-bounded, justified emergency break-glass access sessions with audit trail.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.AccessReviewManage, "Security", "security.access_review", "manage",
+                "Manage periodic access review campaigns", "Create access review campaigns and record non-self reviewer Keep/Revoke decisions.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.PrivacyConsentManage, "Privacy", "privacy.consent", "manage",
+                "Manage patient privacy consent records", "Record and withdraw purpose-specific patient privacy consent notices.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.PrivacyDsrManage, "Privacy", "privacy.dsr", "manage",
+                "Manage DPDP data subject requests", "Track and resolve data access, correction, erasure, and grievance requests.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.AssetWorkOrderManage, "Facilities", "asset.workorder", "manage",
+                "Manage preventive and corrective maintenance work orders", "Create and complete hospital asset maintenance work orders.",
+                TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.AssetCalibrationManage, "Facilities", "asset.calibration", "manage",
+                "Record asset calibration certificates", "Record biomedical equipment calibration certificates and expiry dates.",
+                TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(
+                GovernancePermissions.FacilityInspectionManage, "Facilities", "facility.inspection", "manage",
+                "Record facility utility and safety inspections", "Record medical gas, power, water, HVAC, and fire safety inspection results.",
+                TenantPermissionRisk.Sensitive, IsAssignable: true)
         });
 
     private static readonly IReadOnlyList<TenantSystemRoleDefinition> SystemRoleDefinitions =

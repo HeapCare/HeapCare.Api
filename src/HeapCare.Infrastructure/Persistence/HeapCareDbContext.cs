@@ -84,6 +84,15 @@ public sealed class HeapCareDbContext(
     public DbSet<NursingObservationFlowsheet> NursingObservationFlowsheets => Set<NursingObservationFlowsheet>();
     public DbSet<NursingShiftHandover> NursingShiftHandovers => Set<NursingShiftHandover>();
     public DbSet<MedicationAdministrationRecord> MedicationAdministrationRecords => Set<MedicationAdministrationRecord>();
+    public DbSet<TenantEntitlement> TenantEntitlements => Set<TenantEntitlement>();
+    public DbSet<BreakGlassAccessSession> BreakGlassAccessSessions => Set<BreakGlassAccessSession>();
+    public DbSet<AccessReviewCampaign> AccessReviewCampaigns => Set<AccessReviewCampaign>();
+    public DbSet<AccessReviewItem> AccessReviewItems => Set<AccessReviewItem>();
+    public DbSet<PrivacyConsentRecord> PrivacyConsentRecords => Set<PrivacyConsentRecord>();
+    public DbSet<DataSubjectRequest> DataSubjectRequests => Set<DataSubjectRequest>();
+    public DbSet<AssetMaintenanceWorkOrder> AssetMaintenanceWorkOrders => Set<AssetMaintenanceWorkOrder>();
+    public DbSet<AssetCalibrationCertificate> AssetCalibrationCertificates => Set<AssetCalibrationCertificate>();
+    public DbSet<FacilityUtilityInspection> FacilityUtilityInspections => Set<FacilityUtilityInspection>();
     public DbSet<TenantRole> TenantRoles => Set<TenantRole>();
     public DbSet<TenantRolePermission> TenantRolePermissions => Set<TenantRolePermission>();
     public DbSet<TenantRoleChangeAudit> TenantRoleChangeAudits => Set<TenantRoleChangeAudit>();
