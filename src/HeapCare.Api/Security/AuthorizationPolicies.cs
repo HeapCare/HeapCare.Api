@@ -4,6 +4,7 @@ using HeapCare.Application.Appointments;
 using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
 using HeapCare.Application.Pharmacy;
@@ -117,6 +118,15 @@ public static class AuthorizationPolicies
     public const string NursingCareRead = "NursingCareRead";
     public const string NursingCareManage = "NursingCareManage";
     public const string NursingMarManage = "NursingMarManage";
+    public const string PlatformEntitlementRead = "PlatformEntitlementRead";
+    public const string PlatformEntitlementManage = "PlatformEntitlementManage";
+    public const string SecurityBreakGlassManage = "SecurityBreakGlassManage";
+    public const string SecurityAccessReviewManage = "SecurityAccessReviewManage";
+    public const string PrivacyConsentManage = "PrivacyConsentManage";
+    public const string PrivacyDsrManage = "PrivacyDsrManage";
+    public const string AssetWorkOrderManage = "AssetWorkOrderManage";
+    public const string AssetCalibrationManage = "AssetCalibrationManage";
+    public const string FacilityInspectionManage = "FacilityInspectionManage";
 
     public const string TenantIdClaim = "heapcare:tenant_id";
     public const string TenantRoleClaim = "heapcare:tenant_role";
@@ -429,6 +439,24 @@ public static class AuthorizationPolicies
         options.AddPolicy(NursingCareManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.CareManage)));
+        options.AddPolicy(PlatformEntitlementRead, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.EntitlementRead)));
+        options.AddPolicy(PlatformEntitlementManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.EntitlementManage)));
+        options.AddPolicy(SecurityBreakGlassManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.BreakGlassManage)));
+        options.AddPolicy(SecurityAccessReviewManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.AccessReviewManage)));
+        options.AddPolicy(PrivacyConsentManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.PrivacyConsentManage)));
+        options.AddPolicy(PrivacyDsrManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.PrivacyDsrManage)));
+        options.AddPolicy(AssetWorkOrderManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.AssetWorkOrderManage)));
+        options.AddPolicy(AssetCalibrationManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.AssetCalibrationManage)));
+        options.AddPolicy(FacilityInspectionManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.FacilityInspectionManage)));
         options.AddPolicy(NursingMarManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.MarManage)));
