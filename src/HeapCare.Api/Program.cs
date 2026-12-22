@@ -154,6 +154,7 @@ app.MapHospitalAssetEndpoints();
 app.MapFacilityOpsEndpoints();
 app.MapGovernanceAndSecurityEndpoints();
 app.MapDiagnosticsAcuteEndpoints();
+app.MapWave3PlatformEndpoints();
 app.MapHospitalVendorEndpoints();
 app.MapProcurementRequisitionEndpoints();
 app.MapProcurementCompleteEndpoints();

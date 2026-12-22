@@ -5,6 +5,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.DiagnosticsAcute;
+using HeapCare.Application.Wave3;
 using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
@@ -142,6 +143,15 @@ public static class AuthorizationPolicies
     public const string IcuManage = "IcuManage";
     public const string SpecialtyRead = "SpecialtyRead";
     public const string SpecialtyManage = "SpecialtyManage";
+    public const string InsuranceManage = "InsuranceManage";
+    public const string AccountingManage = "AccountingManage";
+    public const string QualityManage = "QualityManage";
+    public const string SafetyManage = "SafetyManage";
+    public const string LegalManage = "LegalManage";
+    public const string AnalyticsRead = "AnalyticsRead";
+    public const string WorkflowManage = "WorkflowManage";
+    public const string DocumentManage = "DocumentManage";
+    public const string SubscriptionManage = "SubscriptionManage";
 
     public const string TenantIdClaim = "heapcare:tenant_id";
     public const string TenantRoleClaim = "heapcare:tenant_role";
@@ -486,6 +496,15 @@ public static class AuthorizationPolicies
         options.AddPolicy(IcuManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.IcuManage)));
         options.AddPolicy(SpecialtyRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.SpecialtyRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.SpecialtyManage)));
         options.AddPolicy(SpecialtyManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.SpecialtyManage)));
+        options.AddPolicy(InsuranceManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.InsuranceManage)));
+        options.AddPolicy(AccountingManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.AccountingManage)));
+        options.AddPolicy(QualityManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.QualityManage)));
+        options.AddPolicy(SafetyManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.SafetyManage)));
+        options.AddPolicy(LegalManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.LegalManage)));
+        options.AddPolicy(AnalyticsRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.AnalyticsRead)));
+        options.AddPolicy(WorkflowManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.WorkflowManage)));
+        options.AddPolicy(DocumentManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.DocumentManage)));
+        options.AddPolicy(SubscriptionManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.SubscriptionManage)));
         options.AddPolicy(NursingMarManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.MarManage)));
