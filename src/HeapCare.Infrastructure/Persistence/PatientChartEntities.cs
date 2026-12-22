@@ -68,3 +68,21 @@ public sealed class PatientMedicationHistory : TenantOwnedEntity
     public string? ReconciledByIssuer { get; set; }
     public string? ReconciledBySubject { get; set; }
 }
+
+public sealed class StructuredDiagnosis : TenantOwnedEntity
+{
+    public Guid HospitalId { get; set; }
+    public Guid PatientId { get; set; }
+    public Guid? EncounterId { get; set; }
+    public Guid? AdmissionId { get; set; }
+    public string TerminologySystem { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+    public string DisplayTerm { get; set; } = string.Empty;
+    public string DiagnosisRole { get; set; } = "Primary";
+    public string ClinicalStatus { get; set; } = "Confirmed";
+    public Guid? AmendsDiagnosisId { get; set; }
+    public string? CorrectionReason { get; set; }
+    public string SignedByIssuer { get; set; } = string.Empty;
+    public string SignedBySubject { get; set; } = string.Empty;
+    public DateTimeOffset SignedAtUtc { get; set; }
+}

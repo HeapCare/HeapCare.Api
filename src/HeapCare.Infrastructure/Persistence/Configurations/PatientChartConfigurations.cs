@@ -152,3 +152,21 @@ public sealed class PatientMedicationHistoryConfiguration : IEntityTypeConfigura
             .OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+internal sealed class StructuredDiagnosisConfiguration : IEntityTypeConfiguration<StructuredDiagnosis>
+{
+    public void Configure(EntityTypeBuilder<StructuredDiagnosis> b)
+    {
+        b.ToTable("structured_diagnoses");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.TerminologySystem).HasMaxLength(24).IsRequired();
+        b.Property(x => x.Code).HasMaxLength(32).IsRequired();
+        b.Property(x => x.DisplayTerm).HasMaxLength(300).IsRequired();
+        b.Property(x => x.DiagnosisRole).HasMaxLength(24).IsRequired();
+        b.Property(x => x.ClinicalStatus).HasMaxLength(24).IsRequired();
+        b.Property(x => x.CorrectionReason).HasMaxLength(500);
+        b.Property(x => x.SignedByIssuer).HasMaxLength(255).IsRequired();
+        b.Property(x => x.SignedBySubject).HasMaxLength(255).IsRequired();
+        b.HasIndex(x => new { x.TenantId, x.HospitalId, x.PatientId, x.SignedAtUtc });
+    }
+}

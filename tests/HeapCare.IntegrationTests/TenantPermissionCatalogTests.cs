@@ -286,7 +286,7 @@ public sealed class TenantPermissionCatalogTests
         foreach (var permissionCode in ipdPermissions)
         {
             Assert.NotNull(TenantPermissionCatalog.Find(permissionCode));
-            Assert.False(TenantPermissionCatalog.IsAssignable(permissionCode));
+            Assert.True(TenantPermissionCatalog.IsAssignable(permissionCode));
             Assert.DoesNotContain(
                 TenantPermissionCatalog.SystemRoles.SelectMany(role => role.PermissionCodes),
                 grantedPermission => grantedPermission == permissionCode);

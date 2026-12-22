@@ -96,6 +96,29 @@ public static class PatientChartEndpoints
         }).WithName("ReconcilePatientMedicationHistory")
           .RequireAuthorization(AuthorizationPolicies.ClinicalChartManage);
 
+        group.MapGet("/diagnoses", async (Guid hospitalId, Guid patientId, IPatientChartService svc, CancellationToken ct) =>
+        {
+            var res = await svc.ListStructuredDiagnosesAsync(hospitalId, patientId, ct);
+            return res.IsSuccess ? Results.Ok(res.Value) : Problem(res);
+        }).WithName("ListStructuredDiagnoses")
+          .RequireAuthorization(AuthorizationPolicies.ClinicalChartRead);
+
+        group.MapPost("/diagnoses", async (Guid hospitalId, Guid patientId, CreateStructuredDiagnosisInput input, ClaimsPrincipal user, HttpContext ctx, IPatientChartService svc, CancellationToken ct) =>
+        {
+            var res = await svc.CreateStructuredDiagnosisAsync(hospitalId, patientId, input, GetActor(user), ct);
+            if (res.IsSuccess) ctx.Items[AuditEventMiddleware.ResourceIdItemKey] = res.Value!.Id;
+            return res.IsSuccess ? Results.Created(string.Empty, res.Value) : Problem(res);
+        }).WithName("CreateStructuredDiagnosis")
+          .RequireAuthorization(AuthorizationPolicies.ClinicalChartManage);
+
+        group.MapPost("/diagnoses/{diagnosisId:guid}/correct", async (Guid hospitalId, Guid patientId, Guid diagnosisId, CorrectStructuredDiagnosisInput input, ClaimsPrincipal user, HttpContext ctx, IPatientChartService svc, CancellationToken ct) =>
+        {
+            var res = await svc.CorrectStructuredDiagnosisAsync(hospitalId, patientId, diagnosisId, input, GetActor(user), ct);
+            if (res.IsSuccess) ctx.Items[AuditEventMiddleware.ResourceIdItemKey] = res.Value!.Id;
+            return res.IsSuccess ? Results.Created(string.Empty, res.Value) : Problem(res);
+        }).WithName("CorrectStructuredDiagnosis")
+          .RequireAuthorization(AuthorizationPolicies.ClinicalChartManage);
+
         return endpoints;
     }
 

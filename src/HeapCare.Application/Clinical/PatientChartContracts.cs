@@ -445,4 +445,58 @@ public interface IPatientChartService
         PatientMedicationReconcileInput input,
         PatientChartActor actor,
         CancellationToken cancellationToken);
+
+    Task<PatientChartResult<IReadOnlyList<StructuredDiagnosisDto>>> ListStructuredDiagnosesAsync(
+        Guid hospitalId,
+        Guid patientId,
+        CancellationToken cancellationToken);
+
+    Task<PatientChartResult<StructuredDiagnosisDto>> CreateStructuredDiagnosisAsync(
+        Guid hospitalId,
+        Guid patientId,
+        CreateStructuredDiagnosisInput input,
+        PatientChartActor actor,
+        CancellationToken cancellationToken);
+
+    Task<PatientChartResult<StructuredDiagnosisDto>> CorrectStructuredDiagnosisAsync(
+        Guid hospitalId,
+        Guid patientId,
+        Guid diagnosisId,
+        CorrectStructuredDiagnosisInput input,
+        PatientChartActor actor,
+        CancellationToken cancellationToken);
 }
+
+public sealed record StructuredDiagnosisDto(
+    Guid Id,
+    Guid HospitalId,
+    Guid PatientId,
+    Guid? EncounterId,
+    Guid? AdmissionId,
+    string TerminologySystem,
+    string Code,
+    string DisplayTerm,
+    string DiagnosisRole,
+    string ClinicalStatus,
+    Guid? AmendsDiagnosisId,
+    string? CorrectionReason,
+    string SignedByIssuer,
+    string SignedBySubject,
+    DateTimeOffset SignedAtUtc);
+
+public sealed record CreateStructuredDiagnosisInput(
+    Guid? EncounterId,
+    Guid? AdmissionId,
+    string TerminologySystem,
+    string Code,
+    string DisplayTerm,
+    string DiagnosisRole,
+    string ClinicalStatus);
+
+public sealed record CorrectStructuredDiagnosisInput(
+    string TerminologySystem,
+    string Code,
+    string DisplayTerm,
+    string DiagnosisRole,
+    string ClinicalStatus,
+    string CorrectionReason);
