@@ -5,6 +5,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Pharmacy;
 using HeapCare.Application.Procurement;
 using HeapCare.Application.Patients;
 using HeapCare.Application.Staff;
@@ -63,7 +64,13 @@ public static class AuthorizationPolicies
     public const string PrescriptionManage = "PrescriptionManage";
     public const string PrescriptionSign = "PrescriptionSign";
     public const string PrescriptionCancel = "PrescriptionCancel";
+    public const string PharmacyInboxRead = "PharmacyInboxRead";
     public const string PharmacyInboxManage = "PharmacyInboxManage";
+    public const string PharmacyDispenseManage = "PharmacyDispenseManage";
+    public const string PharmacyInventoryRead = "PharmacyInventoryRead";
+    public const string PharmacyInventoryManage = "PharmacyInventoryManage";
+    public const string PharmacyReturnManage = "PharmacyReturnManage";
+    public const string PharmacyRecallManage = "PharmacyRecallManage";
     public const string BillingCatalogueManage = "BillingCatalogueManage";
     public const string BillingInvoiceRead = "BillingInvoiceRead";
     public const string BillingPatientIdentityRead = "BillingPatientIdentityRead";
@@ -250,9 +257,27 @@ public static class AuthorizationPolicies
         options.AddPolicy(PrescriptionCancel, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.Cancel)));
+        options.AddPolicy(PharmacyInboxRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.PharmacyInboxRead)));
         options.AddPolicy(PharmacyInboxManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, PrescriptionPermissions.PharmacyInboxManage)));
+        options.AddPolicy(PharmacyDispenseManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PharmacyPermissions.DispenseManage)));
+        options.AddPolicy(PharmacyInventoryRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PharmacyPermissions.InventoryRead)));
+        options.AddPolicy(PharmacyInventoryManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PharmacyPermissions.InventoryManage)));
+        options.AddPolicy(PharmacyReturnManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PharmacyPermissions.ReturnManage)));
+        options.AddPolicy(PharmacyRecallManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PharmacyPermissions.RecallManage)));
         options.AddPolicy(InpatientRead, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.Read)));

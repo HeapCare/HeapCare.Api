@@ -549,6 +549,15 @@ public sealed class OpdPrescriptionService(
         if (prescription is null || prescription.Status != PrescriptionStatuses.Signed)
             return OpdPrescriptionResult<OpdPrescriptionDto>.Failure("Pharmacy hand-off not found.", 404);
 
+        if (SameActor(actor, prescription.PrescriberIssuer, prescription.PrescriberSubject) ||
+            (prescription.SignedByIssuer is not null && prescription.SignedBySubject is not null &&
+             SameActor(actor, prescription.SignedByIssuer, prescription.SignedBySubject)))
+        {
+            return OpdPrescriptionResult<OpdPrescriptionDto>.Failure(
+                "Separation of duties: the prescribing or signing clinician cannot acknowledge or reject their own prescription hand-off.",
+                403);
+        }
+
         var handoff = await db.PrescriptionPharmacyHandoffs.SingleOrDefaultAsync(value =>
             value.Id == handoffId &&
             value.HospitalId == hospitalId &&

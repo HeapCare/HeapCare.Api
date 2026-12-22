@@ -68,6 +68,16 @@ public sealed class HeapCareDbContext(
     public DbSet<OpdPrescription> OpdPrescriptions => Set<OpdPrescription>();
     public DbSet<OpdPrescriptionItem> OpdPrescriptionItems => Set<OpdPrescriptionItem>();
     public DbSet<PrescriptionPharmacyHandoff> PrescriptionPharmacyHandoffs => Set<PrescriptionPharmacyHandoff>();
+    public DbSet<PharmacyStockLot> PharmacyStockLots => Set<PharmacyStockLot>();
+    public DbSet<PharmacyStockMovement> PharmacyStockMovements => Set<PharmacyStockMovement>();
+    public DbSet<PharmacyStockReservation> PharmacyStockReservations => Set<PharmacyStockReservation>();
+    public DbSet<PharmacyIntervention> PharmacyInterventions => Set<PharmacyIntervention>();
+    public DbSet<PharmacyDispense> PharmacyDispenses => Set<PharmacyDispense>();
+    public DbSet<PharmacyDispenseItem> PharmacyDispenseItems => Set<PharmacyDispenseItem>();
+    public DbSet<PharmacyDispenseAllocation> PharmacyDispenseAllocations => Set<PharmacyDispenseAllocation>();
+    public DbSet<PharmacyDispenseReturn> PharmacyDispenseReturns => Set<PharmacyDispenseReturn>();
+    public DbSet<PharmacyDispenseReturnItem> PharmacyDispenseReturnItems => Set<PharmacyDispenseReturnItem>();
+    public DbSet<PharmacyBatchRecall> PharmacyBatchRecalls => Set<PharmacyBatchRecall>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -188,6 +198,26 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<OpdPrescriptionItem>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<PrescriptionPharmacyHandoff>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyStockLot>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyStockMovement>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyStockReservation>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyIntervention>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyDispense>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyDispenseItem>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyDispenseAllocation>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyDispenseReturn>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyDispenseReturnItem>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PharmacyBatchRecall>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
 
         TenantModelConfiguration.ApplyTenantFilters(modelBuilder, this);
@@ -435,6 +465,60 @@ public sealed class HeapCareDbContext(
         {
             if (entry.State == EntityState.Deleted)
                 throw new InvalidOperationException("Prescription pharmacy hand-off events are retained and cannot be deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyStockMovement>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy stock movement ledger entries are append-only and cannot be modified or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyDispenseReturn>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy dispense return records are immutable and cannot be modified or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyDispenseReturnItem>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy dispense return items are immutable and cannot be modified or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyStockLot>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy stock lots are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyDispense>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy dispenses are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyDispenseItem>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy dispense items are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyDispenseAllocation>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy dispense allocations are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyBatchRecall>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy batch recalls are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PharmacyIntervention>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Pharmacy interventions are retained and cannot be physically deleted.");
         }
 
         foreach (var entry in ChangeTracker.Entries<PatientIdentifier>())
