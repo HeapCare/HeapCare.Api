@@ -93,6 +93,13 @@ public sealed class HeapCareDbContext(
     public DbSet<AssetMaintenanceWorkOrder> AssetMaintenanceWorkOrders => Set<AssetMaintenanceWorkOrder>();
     public DbSet<AssetCalibrationCertificate> AssetCalibrationCertificates => Set<AssetCalibrationCertificate>();
     public DbSet<FacilityUtilityInspection> FacilityUtilityInspections => Set<FacilityUtilityInspection>();
+    public DbSet<LabOrder> LabOrders => Set<LabOrder>();
+    public DbSet<ImagingOrder> ImagingOrders => Set<ImagingOrder>();
+    public DbSet<BloodBankUnit> BloodBankUnits => Set<BloodBankUnit>();
+    public DbSet<EmergencyVisit> EmergencyVisits => Set<EmergencyVisit>();
+    public DbSet<OtBooking> OtBookings => Set<OtBooking>();
+    public DbSet<IcuStay> IcuStays => Set<IcuStay>();
+    public DbSet<SpecialtySession> SpecialtySessions => Set<SpecialtySession>();
     public DbSet<TenantRole> TenantRoles => Set<TenantRole>();
     public DbSet<TenantRolePermission> TenantRolePermissions => Set<TenantRolePermission>();
     public DbSet<TenantRoleChangeAudit> TenantRoleChangeAudits => Set<TenantRoleChangeAudit>();

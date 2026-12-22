@@ -4,6 +4,7 @@ using HeapCare.Application.Appointments;
 using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.DiagnosticsAcute;
 using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
@@ -127,6 +128,20 @@ public static class AuthorizationPolicies
     public const string AssetWorkOrderManage = "AssetWorkOrderManage";
     public const string AssetCalibrationManage = "AssetCalibrationManage";
     public const string FacilityInspectionManage = "FacilityInspectionManage";
+    public const string LisRead = "LisRead";
+    public const string LisManage = "LisManage";
+    public const string RisRead = "RisRead";
+    public const string RisManage = "RisManage";
+    public const string BloodBankRead = "BloodBankRead";
+    public const string BloodBankManage = "BloodBankManage";
+    public const string EmergencyRead = "EmergencyRead";
+    public const string EmergencyManage = "EmergencyManage";
+    public const string OtRead = "OtRead";
+    public const string OtManage = "OtManage";
+    public const string IcuRead = "IcuRead";
+    public const string IcuManage = "IcuManage";
+    public const string SpecialtyRead = "SpecialtyRead";
+    public const string SpecialtyManage = "SpecialtyManage";
 
     public const string TenantIdClaim = "heapcare:tenant_id";
     public const string TenantRoleClaim = "heapcare:tenant_role";
@@ -457,6 +472,20 @@ public static class AuthorizationPolicies
             policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.AssetCalibrationManage)));
         options.AddPolicy(FacilityInspectionManage, policy =>
             policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, GovernancePermissions.FacilityInspectionManage)));
+        options.AddPolicy(LisRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.LisRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.LisManage)));
+        options.AddPolicy(LisManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.LisManage)));
+        options.AddPolicy(RisRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.RisRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.RisManage)));
+        options.AddPolicy(RisManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.RisManage)));
+        options.AddPolicy(BloodBankRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.BloodBankRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.BloodBankManage)));
+        options.AddPolicy(BloodBankManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.BloodBankManage)));
+        options.AddPolicy(EmergencyRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.EmergencyRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.EmergencyManage)));
+        options.AddPolicy(EmergencyManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.EmergencyManage)));
+        options.AddPolicy(OtRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.OtRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.OtManage)));
+        options.AddPolicy(OtManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.OtManage)));
+        options.AddPolicy(IcuRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.IcuRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.IcuManage)));
+        options.AddPolicy(IcuManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.IcuManage)));
+        options.AddPolicy(SpecialtyRead, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.SpecialtyRead) || HasMembershipPermission(c, DiagnosticsAcutePermissions.SpecialtyManage)));
+        options.AddPolicy(SpecialtyManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, DiagnosticsAcutePermissions.SpecialtyManage)));
         options.AddPolicy(NursingMarManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.MarManage)));

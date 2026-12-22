@@ -3,6 +3,7 @@ using HeapCare.Application.Appointments;
 using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.DiagnosticsAcute;
 using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
@@ -502,7 +503,22 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(
                 GovernancePermissions.FacilityInspectionManage, "Facilities", "facility.inspection", "manage",
                 "Record facility utility and safety inspections", "Record medical gas, power, water, HVAC, and fire safety inspection results.",
-                TenantPermissionRisk.Sensitive, IsAssignable: true)
+                TenantPermissionRisk.Sensitive, IsAssignable: true),
+
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.LisRead, "LIS", "lis.order", "read", "View lab orders", "Read LIS orders, specimens, and verified reports.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.LisManage, "LIS", "lis.order", "manage", "Manage lab orders and verification", "Create LIS orders, collect specimens, and verify lab reports.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.RisRead, "RIS", "ris.order", "read", "View imaging orders", "Read RIS orders, DICOM study UIDs, and radiology reports.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.RisManage, "RIS", "ris.order", "manage", "Manage imaging orders and reports", "Create imaging orders, record acquisition, and verify reports.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.BloodBankRead, "BloodBank", "bloodbank.unit", "read", "View blood bank inventory", "Read blood bank component units and crossmatch status.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.BloodBankManage, "BloodBank", "bloodbank.unit", "manage", "Manage blood bank units and transfusions", "Register units, crossmatch, issue, and log transfusion reactions.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.EmergencyRead, "Emergency", "ed.visit", "read", "View emergency visits", "Read ED triage visits, bay assignments, and dispositions.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.EmergencyManage, "Emergency", "ed.visit", "manage", "Manage emergency triage and disposition", "Triage emergency arrivals, assign bays, and record disposition.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.OtRead, "OT", "ot.surgery", "read", "View OT bookings", "Read theatre schedules, WHO checklists, and surgery notes.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.OtManage, "OT", "ot.surgery", "manage", "Manage OT bookings and checklists", "Schedule surgeries, complete WHO checklists, and record intra-op notes.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.IcuRead, "ICU", "icu.stay", "read", "View ICU/CCU/HDU stays", "Read critical care admissions, ventilator settings, and severity scores.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.IcuManage, "ICU", "icu.stay", "manage", "Manage ICU/CCU/HDU flowsheets", "Admit critical care patients and record ventilator/severity flowsheets.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.SpecialtyRead, "Specialty", "specialty.session", "read", "View specialty clinic sessions", "Read dialysis, oncology, cardiology, physio, and dental sessions.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.SpecialtyManage, "Specialty", "specialty.session", "manage", "Record specialty clinic sessions", "Record specialty and allied healthcare clinical sessions.", TenantPermissionRisk.Critical, IsAssignable: true)
         });
 
     private static readonly IReadOnlyList<TenantSystemRoleDefinition> SystemRoleDefinitions =
