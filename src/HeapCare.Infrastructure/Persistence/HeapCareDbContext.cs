@@ -108,6 +108,15 @@ public sealed class HeapCareDbContext(
     public DbSet<WorkflowSlaRule> WorkflowSlaRules => Set<WorkflowSlaRule>();
     public DbSet<DocumentTemplateRecord> DocumentTemplateRecords => Set<DocumentTemplateRecord>();
     public DbSet<TenantSubscriptionPlan> TenantSubscriptionPlans => Set<TenantSubscriptionPlan>();
+    public DbSet<MpiMergeRequest> MpiMergeRequests => Set<MpiMergeRequest>();
+    public DbSet<AppointmentWaitlistEntry> AppointmentWaitlistEntries => Set<AppointmentWaitlistEntry>();
+    public DbSet<PatientCommunicationLog> PatientCommunicationLogs => Set<PatientCommunicationLog>();
+    public DbSet<TelemedicineSession> TelemedicineSessions => Set<TelemedicineSession>();
+    public DbSet<InteroperabilityExchangeMessage> InteroperabilityExchangeMessages => Set<InteroperabilityExchangeMessage>();
+    public DbSet<HrRosterEntry> HrRosterEntries => Set<HrRosterEntry>();
+    public DbSet<PatientPortalLinkRequest> PatientPortalLinkRequests => Set<PatientPortalLinkRequest>();
+    public DbSet<AiAssistSuggestion> AiAssistSuggestions => Set<AiAssistSuggestion>();
+    public DbSet<IotDeviceReading> IotDeviceReadings => Set<IotDeviceReading>();
     public DbSet<TenantRole> TenantRoles => Set<TenantRole>();
     public DbSet<TenantRolePermission> TenantRolePermissions => Set<TenantRolePermission>();
     public DbSet<TenantRoleChangeAudit> TenantRoleChangeAudits => Set<TenantRoleChangeAudit>();

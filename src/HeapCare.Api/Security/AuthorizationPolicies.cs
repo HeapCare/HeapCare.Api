@@ -6,6 +6,7 @@ using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.DiagnosticsAcute;
 using HeapCare.Application.Wave3;
+using HeapCare.Application.Wave4;
 using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
@@ -152,6 +153,15 @@ public static class AuthorizationPolicies
     public const string WorkflowManage = "WorkflowManage";
     public const string DocumentManage = "DocumentManage";
     public const string SubscriptionManage = "SubscriptionManage";
+    public const string MpiMergeManage = "MpiMergeManage";
+    public const string WaitlistManage = "WaitlistManage";
+    public const string CommunicationManage = "CommunicationManage";
+    public const string TelemedicineManage = "TelemedicineManage";
+    public const string InteropManage = "InteropManage";
+    public const string HrRosterManage = "HrRosterManage";
+    public const string PortalManage = "PortalManage";
+    public const string AiAssistManage = "AiAssistManage";
+    public const string IotTelemetryManage = "IotTelemetryManage";
 
     public const string TenantIdClaim = "heapcare:tenant_id";
     public const string TenantRoleClaim = "heapcare:tenant_role";
@@ -505,6 +515,15 @@ public static class AuthorizationPolicies
         options.AddPolicy(WorkflowManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.WorkflowManage)));
         options.AddPolicy(DocumentManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.DocumentManage)));
         options.AddPolicy(SubscriptionManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave3Permissions.SubscriptionManage)));
+        options.AddPolicy(MpiMergeManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.MpiMergeManage)));
+        options.AddPolicy(WaitlistManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.WaitlistManage)));
+        options.AddPolicy(CommunicationManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.CommunicationManage)));
+        options.AddPolicy(TelemedicineManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.TelemedicineManage)));
+        options.AddPolicy(InteropManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.InteropManage)));
+        options.AddPolicy(HrRosterManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.HrRosterManage)));
+        options.AddPolicy(PortalManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.PortalManage)));
+        options.AddPolicy(AiAssistManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.AiAssistManage)));
+        options.AddPolicy(IotTelemetryManage, policy => policy.RequireAuthenticatedUser().RequireAssertion(c => HasMembershipPermission(c, Wave4Permissions.IotTelemetryManage)));
         options.AddPolicy(NursingMarManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.MarManage)));

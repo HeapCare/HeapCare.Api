@@ -5,6 +5,7 @@ using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.DiagnosticsAcute;
 using HeapCare.Application.Wave3;
+using HeapCare.Application.Wave4;
 using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
@@ -528,7 +529,16 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(Wave3Permissions.AnalyticsRead, "Analytics", "analytics.kpi", "read", "View hospital KPI analytics", "Read aggregated hospital operational KPI summaries.", TenantPermissionRisk.Standard, IsAssignable: true),
             new TenantPermissionDefinition(Wave3Permissions.WorkflowManage, "Workflow", "workflow.sla", "manage", "Manage workflow SLA rules", "Configure SLA escalation rules across modules.", TenantPermissionRisk.Sensitive, IsAssignable: true),
             new TenantPermissionDefinition(Wave3Permissions.DocumentManage, "Documents", "document.template", "manage", "Manage document templates", "Author and publish versioned clinical/operational templates.", TenantPermissionRisk.Standard, IsAssignable: true),
-            new TenantPermissionDefinition(Wave3Permissions.SubscriptionManage, "Commercial", "commercial.subscription", "manage", "Manage tenant subscription plan", "Configure commercial plan tier, hospital/user limits, and billing cycle.", TenantPermissionRisk.Critical, IsAssignable: true)
+            new TenantPermissionDefinition(Wave3Permissions.SubscriptionManage, "Commercial", "commercial.subscription", "manage", "Manage tenant subscription plan", "Configure commercial plan tier, hospital/user limits, and billing cycle.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.MpiMergeManage, "Patients", "patient.mpi.merge", "manage", "Request and review MPI merges", "Propose and independently review duplicate patient merge requests.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.WaitlistManage, "Appointments", "appointment.waitlist", "manage", "Manage appointment waitlists", "Add and manage patient appointment waitlists.", TenantPermissionRisk.Standard, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.CommunicationManage, "CRM", "crm.communication", "manage", "Log patient communications", "Queue consent-verified patient communications.", TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.TelemedicineManage, "Telemedicine", "telemedicine.session", "manage", "Manage telemedicine sessions", "Schedule consent-verified virtual care sessions.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.InteropManage, "Interoperability", "interop.exchange", "manage", "Manage FHIR/HL7/ABDM/DICOM messages", "Queue and track external interoperability exchange messages.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.HrRosterManage, "HR", "hr.roster", "manage", "Manage staff shift rosters (gated)", "Manage staff shift rosters when M22 gate is approved.", TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.PortalManage, "Portal", "portal.link", "manage", "Manage patient portal links (gated)", "Request patient portal access links when M23 gate is approved.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.AiAssistManage, "AI", "ai.assist", "manage", "Review AI-assisted suggestions (gated)", "Create and human-review AI suggestions when M38 gate is approved.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave4Permissions.IotTelemetryManage, "IoT", "iot.device", "manage", "Record smart hospital IoT readings (gated)", "Record device telemetry for human review when M39 gate is approved.", TenantPermissionRisk.Sensitive, IsAssignable: true)
         });
 
     private static readonly IReadOnlyList<TenantSystemRoleDefinition> SystemRoleDefinitions =
