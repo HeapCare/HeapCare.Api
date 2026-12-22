@@ -26,6 +26,15 @@ public sealed class HeapCareDbContext(
     public DbSet<HospitalVendor> HospitalVendors => Set<HospitalVendor>();
     public DbSet<ProcurementRequisition> ProcurementRequisitions => Set<ProcurementRequisition>();
     public DbSet<ProcurementRequisitionLine> ProcurementRequisitionLines => Set<ProcurementRequisitionLine>();
+    public DbSet<ProcurementQuotation> ProcurementQuotations => Set<ProcurementQuotation>();
+    public DbSet<ProcurementQuotationLine> ProcurementQuotationLines => Set<ProcurementQuotationLine>();
+    public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
+    public DbSet<PurchaseOrderLine> PurchaseOrderLines => Set<PurchaseOrderLine>();
+    public DbSet<GoodsReceipt> GoodsReceipts => Set<GoodsReceipt>();
+    public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
+    public DbSet<InventoryStockLot> InventoryStockLots => Set<InventoryStockLot>();
+    public DbSet<StoreStockMovement> StoreStockMovements => Set<StoreStockMovement>();
+    public DbSet<ProcurementWorkflowAudit> ProcurementWorkflowAudits => Set<ProcurementWorkflowAudit>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
     public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
@@ -117,6 +126,24 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<ProcurementRequisition>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ProcurementRequisitionLine>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProcurementQuotation>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProcurementQuotationLine>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PurchaseOrder>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PurchaseOrderLine>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<GoodsReceipt>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<GoodsReceiptLine>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InventoryStockLot>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<StoreStockMovement>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProcurementWorkflowAudit>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantRole>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -525,6 +552,48 @@ public sealed class HeapCareDbContext(
         {
             if (entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new InvalidOperationException("Patient identifiers are append-only and cannot be edited or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<StoreStockMovement>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Store stock movements are immutable and append-only.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<ProcurementWorkflowAudit>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Procurement workflow audit records are immutable and append-only.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<ProcurementRequisition>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Procurement requisitions are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<ProcurementQuotation>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Procurement quotations are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PurchaseOrder>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Purchase orders are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<GoodsReceipt>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Goods receipts are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<InventoryStockLot>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Inventory stock lots are retained and cannot be physically deleted.");
         }
 
         foreach (var entry in ChangeTracker.Entries<TenantOwnedEntity>())

@@ -95,11 +95,51 @@ public static class TenantPermissionCatalog
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
                 ProcurementRequisitionPermissions.Read, "Procurement", "procurement.requisition", "read",
-                "View procurement requisitions", "Read hospital-scoped procurement requisition drafts and submitted requests.",
+                "View procurement requisitions", "Read hospital-scoped procurement requisition drafts, pending approvals and decided requests.",
                 TenantPermissionRisk.Sensitive),
             new TenantPermissionDefinition(
                 ProcurementRequisitionPermissions.Manage, "Procurement", "procurement.requisition", "manage",
-                "Manage procurement requisitions", "Create, submit and cancel hospital-scoped procurement requisition drafts. This does not grant quotation, purchase-order, payment, receiving or stock authority.",
+                "Manage procurement requisitions", "Create, submit and cancel hospital-scoped procurement requisition drafts. This does not grant requisition approval authority.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                ProcurementRequisitionPermissions.Approve, "Procurement", "procurement.requisition", "approve",
+                "Approve procurement requisitions", "Approve or reject submitted procurement requisitions with strict maker-checker separation from the requisition creator and submitter.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                ProcurementQuotationPermissions.Read, "Procurement", "procurement.quotation", "read",
+                "View vendor quotations", "Read hospital-scoped vendor quotations and side-by-side comparison summaries.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                ProcurementQuotationPermissions.Manage, "Procurement", "procurement.quotation", "manage",
+                "Manage vendor quotations", "Record vendor quotations and select a winning quotation with documented justification.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PurchaseOrderPermissions.Read, "Procurement", "procurement.purchase_order", "read",
+                "View purchase orders", "Read hospital-scoped purchase orders and ordered-versus-received line tracking.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                PurchaseOrderPermissions.Manage, "Procurement", "procurement.purchase_order", "manage",
+                "Manage purchase orders", "Create draft purchase orders, submit them for approval and cancel eligible orders.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PurchaseOrderPermissions.Approve, "Procurement", "procurement.purchase_order", "approve",
+                "Approve purchase orders", "Approve or reject pending purchase orders with strict maker-checker separation from the order creator and submitter.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                GoodsReceiptPermissions.Read, "Procurement", "procurement.grn", "read",
+                "View goods receipts", "Read hospital-scoped goods receipt notes, inspection outcomes and batch/serial/expiry records.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                GoodsReceiptPermissions.Manage, "Procurement", "procurement.grn", "manage",
+                "Record goods receipts", "Receive goods against approved or partially received purchase orders, record inspection results and post accepted stock.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                InventoryPermissions.Read, "Inventory", "inventory.stock", "read",
+                "View store inventory", "Read store and department stock lot balances, immutable ledger movements and inventory valuation summaries.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                InventoryPermissions.Manage, "Inventory", "inventory.stock", "manage",
+                "Manage store inventory", "Execute intra-hospital store transfers, stock adjustments, vendor returns and wastage or expiry write-offs.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
                 TenantPermissions.MembershipManage, "Administration", "membership", "manage",

@@ -129,7 +129,7 @@ public sealed class ProcurementRequisitionApiTests
         var submit = await operatorClient.PostAsync(collection + $"/{requisitionId:D}/submit", content: null);
         Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
         var submitted = await submit.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(ProcurementRequisitionStatuses.Submitted, submitted.GetProperty("status").GetString());
+        Assert.Equal(ProcurementRequisitionStatuses.PendingApproval, submitted.GetProperty("status").GetString());
 
         var invalidCancel = await operatorClient.PostAsJsonAsync(
             collection + $"/{requisitionId:D}/cancel", new ProcurementRequisitionCancelInput("Too late"));

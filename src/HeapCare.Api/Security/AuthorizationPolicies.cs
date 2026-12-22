@@ -29,6 +29,17 @@ public static class AuthorizationPolicies
     public const string ProcurementVendorManage = "ProcurementVendorManage";
     public const string ProcurementRequisitionRead = "ProcurementRequisitionRead";
     public const string ProcurementRequisitionManage = "ProcurementRequisitionManage";
+    public const string ProcurementRequisitionApprove = "ProcurementRequisitionApprove";
+    public const string ProcurementQuotationRead = "ProcurementQuotationRead";
+    public const string ProcurementQuotationManage = "ProcurementQuotationManage";
+    public const string PurchaseOrderRead = "PurchaseOrderRead";
+    public const string PurchaseOrderManage = "PurchaseOrderManage";
+    public const string PurchaseOrderApprove = "PurchaseOrderApprove";
+    public const string GoodsReceiptRead = "GoodsReceiptRead";
+    public const string GoodsReceiptManage = "GoodsReceiptManage";
+    public const string InventoryStockRead = "InventoryStockRead";
+    public const string InventoryStockManage = "InventoryStockManage";
+    public const string ProcurementAuditRead = "ProcurementAuditRead";
     public const string TenantMembershipManage = "TenantMembershipManage";
     public const string PlatformOperator = "PlatformOperator";
     public const string PatientRead = "PatientRead";
@@ -140,6 +151,43 @@ public static class AuthorizationPolicies
         options.AddPolicy(ProcurementRequisitionManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, ProcurementRequisitionPermissions.Manage)));
+        options.AddPolicy(ProcurementRequisitionApprove, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ProcurementRequisitionPermissions.Approve)));
+        options.AddPolicy(ProcurementQuotationRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ProcurementQuotationPermissions.Read)));
+        options.AddPolicy(ProcurementQuotationManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ProcurementQuotationPermissions.Manage)));
+        options.AddPolicy(PurchaseOrderRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PurchaseOrderPermissions.Read)));
+        options.AddPolicy(PurchaseOrderManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PurchaseOrderPermissions.Manage)));
+        options.AddPolicy(PurchaseOrderApprove, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, PurchaseOrderPermissions.Approve)));
+        options.AddPolicy(GoodsReceiptRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, GoodsReceiptPermissions.Read)));
+        options.AddPolicy(GoodsReceiptManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, GoodsReceiptPermissions.Manage)));
+        options.AddPolicy(InventoryStockRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, InventoryPermissions.Read)));
+        options.AddPolicy(InventoryStockManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, InventoryPermissions.Manage)));
+        options.AddPolicy(ProcurementAuditRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context =>
+                    HasMembershipPermission(context, ProcurementRequisitionPermissions.Read) ||
+                    HasMembershipPermission(context, ProcurementQuotationPermissions.Read) ||
+                    HasMembershipPermission(context, PurchaseOrderPermissions.Read) ||
+                    HasMembershipPermission(context, GoodsReceiptPermissions.Read)));
         options.AddPolicy(TenantMembershipManage, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, TenantPermissions.MembershipManage)));

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using HeapCare.Api.Middleware;
 using HeapCare.Api.Security;
 using HeapCare.Application.Procurement;
@@ -21,10 +22,10 @@ public static class ProcurementRequisitionEndpoints
         }).WithName("ListProcurementRequisitions")
           .RequireAuthorization(AuthorizationPolicies.ProcurementRequisitionRead);
 
-        group.MapPost("/", async (Guid hospitalId, ProcurementRequisitionCreateInput request,
+        group.MapPost("/", async (Guid hospitalId, ProcurementRequisitionCreateInput request, ClaimsPrincipal user,
             IProcurementRequisitionService service, HttpContext httpContext, CancellationToken ct) =>
         {
-            var result = await service.CreateAsync(hospitalId, request, ct);
+            var result = await service.CreateAsync(hospitalId, request, GetActor(user), ct);
             if (result.IsSuccess && result.Value is not null)
                 httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = result.Value.Id;
             return result.IsSuccess
@@ -33,20 +34,40 @@ public static class ProcurementRequisitionEndpoints
         }).WithName("CreateProcurementRequisition")
           .RequireAuthorization(AuthorizationPolicies.ProcurementRequisitionManage);
 
-        group.MapPost("/{requisitionId:guid}/submit", async (Guid hospitalId, Guid requisitionId,
+        group.MapPost("/{requisitionId:guid}/submit", async (Guid hospitalId, Guid requisitionId, ClaimsPrincipal user,
             IProcurementRequisitionService service, HttpContext httpContext, CancellationToken ct) =>
         {
-            var result = await service.SubmitAsync(hospitalId, requisitionId, ct);
+            var result = await service.SubmitAsync(hospitalId, requisitionId, GetActor(user), ct);
             if (result.IsSuccess) httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = requisitionId;
             return result.IsSuccess ? Results.Ok(result.Value) : Problem(result);
         }).WithName("SubmitProcurementRequisition")
           .RequireAuthorization(AuthorizationPolicies.ProcurementRequisitionManage);
 
+        group.MapPost("/{requisitionId:guid}/approve", async (Guid hospitalId, Guid requisitionId,
+            ProcurementRequisitionDecisionInput? request, ClaimsPrincipal user,
+            IProcurementRequisitionService service, HttpContext httpContext, CancellationToken ct) =>
+        {
+            var result = await service.ApproveAsync(hospitalId, requisitionId, request, GetActor(user), ct);
+            if (result.IsSuccess) httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = requisitionId;
+            return result.IsSuccess ? Results.Ok(result.Value) : Problem(result);
+        }).WithName("ApproveProcurementRequisition")
+          .RequireAuthorization(AuthorizationPolicies.ProcurementRequisitionApprove);
+
+        group.MapPost("/{requisitionId:guid}/reject", async (Guid hospitalId, Guid requisitionId,
+            ProcurementRequisitionDecisionInput? request, ClaimsPrincipal user,
+            IProcurementRequisitionService service, HttpContext httpContext, CancellationToken ct) =>
+        {
+            var result = await service.RejectAsync(hospitalId, requisitionId, request, GetActor(user), ct);
+            if (result.IsSuccess) httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = requisitionId;
+            return result.IsSuccess ? Results.Ok(result.Value) : Problem(result);
+        }).WithName("RejectProcurementRequisition")
+          .RequireAuthorization(AuthorizationPolicies.ProcurementRequisitionApprove);
+
         group.MapPost("/{requisitionId:guid}/cancel", async (Guid hospitalId, Guid requisitionId,
-            ProcurementRequisitionCancelInput request, IProcurementRequisitionService service,
+            ProcurementRequisitionCancelInput request, ClaimsPrincipal user, IProcurementRequisitionService service,
             HttpContext httpContext, CancellationToken ct) =>
         {
-            var result = await service.CancelAsync(hospitalId, requisitionId, request, ct);
+            var result = await service.CancelAsync(hospitalId, requisitionId, request, GetActor(user), ct);
             if (result.IsSuccess) httpContext.Items[AuditEventMiddleware.ResourceIdItemKey] = requisitionId;
             return result.IsSuccess ? Results.Ok(result.Value) : Problem(result);
         }).WithName("CancelProcurementRequisition")
@@ -57,4 +78,8 @@ public static class ProcurementRequisitionEndpoints
 
     private static IResult Problem<T>(ProcurementRequisitionResult<T> result) =>
         Results.Problem(title: "Procurement requisition request failed", detail: result.Error, statusCode: result.StatusCode);
+
+    private static ProcurementActor GetActor(ClaimsPrincipal user) => new(
+        user.FindFirst(AuthorizationPolicies.ValidatedIssuerClaim)?.Value ?? string.Empty,
+        user.FindFirst("sub")?.Value ?? string.Empty);
 }
