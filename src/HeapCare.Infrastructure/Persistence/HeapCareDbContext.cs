@@ -62,7 +62,13 @@ public sealed class HeapCareDbContext(
     public DbSet<BillingServiceItem> BillingServiceItems => Set<BillingServiceItem>();
     public DbSet<BillingInvoice> BillingInvoices => Set<BillingInvoice>();
     public DbSet<BillingInvoiceLine> BillingInvoiceLines => Set<BillingInvoiceLine>();
+    public DbSet<BillingPaymentBatch> BillingPaymentBatches => Set<BillingPaymentBatch>();
     public DbSet<BillingPayment> BillingPayments => Set<BillingPayment>();
+    public DbSet<PatientBillingCharge> PatientBillingCharges => Set<PatientBillingCharge>();
+    public DbSet<PatientAdvanceDeposit> PatientAdvanceDeposits => Set<PatientAdvanceDeposit>();
+    public DbSet<PatientDepositTransaction> PatientDepositTransactions => Set<PatientDepositTransaction>();
+    public DbSet<BillingRefundRequest> BillingRefundRequests => Set<BillingRefundRequest>();
+    public DbSet<BillingReconciliationBatch> BillingReconciliationBatches => Set<BillingReconciliationBatch>();
     public DbSet<InpatientAdmission> InpatientAdmissions => Set<InpatientAdmission>();
     public DbSet<InpatientBedPlacement> InpatientBedPlacements => Set<InpatientBedPlacement>();
     public DbSet<InpatientAdmissionRequest> InpatientAdmissionRequests => Set<InpatientAdmissionRequest>();
@@ -202,7 +208,19 @@ public sealed class HeapCareDbContext(
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<BillingInvoiceLine>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<BillingPaymentBatch>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<BillingPayment>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PatientBillingCharge>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PatientAdvanceDeposit>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PatientDepositTransaction>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<BillingRefundRequest>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<BillingReconciliationBatch>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<InpatientAdmission>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -405,32 +423,113 @@ public sealed class HeapCareDbContext(
                 throw new InvalidOperationException("Billing payments are append-only and cannot be modified or deleted.");
         }
 
+        foreach (var entry in ChangeTracker.Entries<BillingPaymentBatch>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Billing payment batches are append-only and cannot be modified or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PatientDepositTransaction>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Patient deposit transactions are append-only and cannot be modified or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PatientAdvanceDeposit>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Patient advance deposit wallets are retained and cannot be deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PatientBillingCharge>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Captured patient billing charges are retained and cannot be deleted.");
+            if (entry.State == EntityState.Modified)
+            {
+                var originalStatus = entry.Property(nameof(PatientBillingCharge.Status)).OriginalValue as string;
+                var currentStatus = entry.Property(nameof(PatientBillingCharge.Status)).CurrentValue as string;
+                if (originalStatus != BillingChargeStatuses.Pending ||
+                    currentStatus is not (BillingChargeStatuses.Posted or BillingChargeStatuses.Voided))
+                    throw new InvalidOperationException("Captured billing charges can only transition from Pending to Posted or Voided.");
+            }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<BillingRefundRequest>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Billing refund and credit note requests are retained and cannot be deleted.");
+            if (entry.State == EntityState.Modified)
+            {
+                var originalStatus = entry.Property(nameof(BillingRefundRequest.Status)).OriginalValue as string;
+                var currentStatus = entry.Property(nameof(BillingRefundRequest.Status)).CurrentValue as string;
+                var valid = (originalStatus == RefundRequestStatuses.Requested &&
+                             currentStatus is RefundRequestStatuses.Approved or RefundRequestStatuses.Rejected) ||
+                            (originalStatus == RefundRequestStatuses.Approved &&
+                             currentStatus == RefundRequestStatuses.Settled);
+                if (!valid)
+                    throw new InvalidOperationException("Billing refund request status transition is invalid.");
+            }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<BillingReconciliationBatch>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Billing reconciliation batches are retained and cannot be deleted.");
+        }
+
         foreach (var entry in ChangeTracker.Entries<BillingInvoice>())
         {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Issued invoices are retained and cannot be deleted.");
             if (entry.State != EntityState.Modified) continue;
 
-            var sequence = entry.Property(nameof(BillingInvoice.PaymentSequence));
-            var status = entry.Property(nameof(BillingInvoice.Status));
-            if (entry.Properties.Any(property => property.IsModified &&
-                property.Metadata.Name != nameof(BillingInvoice.PaymentSequence) &&
-                property.Metadata.Name != nameof(BillingInvoice.Status)))
+            var allowedNames = new HashSet<string>(StringComparer.Ordinal)
+            {
+                nameof(BillingInvoice.PaymentSequence),
+                nameof(BillingInvoice.RefundSequence),
+                nameof(BillingInvoice.Status),
+                nameof(BillingInvoice.SponsorName),
+                nameof(BillingInvoice.TpaHandoffStatus),
+                nameof(BillingInvoice.TpaReference),
+                nameof(BillingInvoice.TpaUpdatedAtUtc)
+            };
+
+            if (entry.Properties.Any(property => property.IsModified && !allowedNames.Contains(property.Metadata.Name)))
                 throw new InvalidOperationException("Issued invoice details are immutable after issue.");
 
-            if (status.IsModified != sequence.IsModified)
-                throw new InvalidOperationException("Invoice settlement status and payment sequence must change together.");
+            var paymentSeq = entry.Property(nameof(BillingInvoice.PaymentSequence));
+            var refundSeq = entry.Property(nameof(BillingInvoice.RefundSequence));
+            var status = entry.Property(nameof(BillingInvoice.Status));
 
-            if (sequence.IsModified && sequence.CurrentValue is int currentSequence &&
-                sequence.OriginalValue is int originalSequence && currentSequence != originalSequence + 1)
+            if (paymentSeq.IsModified && paymentSeq.CurrentValue is int currentPaySeq &&
+                paymentSeq.OriginalValue is int originalPaySeq && currentPaySeq != originalPaySeq + 1)
                 throw new InvalidOperationException("Invoice payment sequence must advance exactly once per payment.");
+
+            if (refundSeq.IsModified && refundSeq.CurrentValue is int currentRefSeq &&
+                refundSeq.OriginalValue is int originalRefSeq && currentRefSeq != originalRefSeq + 1)
+                throw new InvalidOperationException("Invoice refund sequence must advance exactly once per refund or credit note settlement.");
+
+            if (status.IsModified && !paymentSeq.IsModified && !refundSeq.IsModified)
+                throw new InvalidOperationException("Invoice settlement status can only change with a payment or refund settlement.");
 
             if (status.IsModified)
             {
                 var previousStatus = status.OriginalValue as string;
                 var currentStatus = status.CurrentValue as string;
                 var validTransition =
-                    previousStatus == InvoiceStatuses.Issued &&
-                        (currentStatus == InvoiceStatuses.PartiallyPaid || currentStatus == InvoiceStatuses.Paid) ||
-                    previousStatus == InvoiceStatuses.PartiallyPaid && currentStatus == InvoiceStatuses.Paid;
+                    (paymentSeq.IsModified &&
+                     ((previousStatus == InvoiceStatuses.Issued &&
+                       currentStatus is InvoiceStatuses.PartiallyPaid or InvoiceStatuses.Paid) ||
+                      (previousStatus == InvoiceStatuses.PartiallyPaid &&
+                       currentStatus is InvoiceStatuses.PartiallyPaid or InvoiceStatuses.Paid) ||
+                      (previousStatus is InvoiceStatuses.PartiallyRefunded or InvoiceStatuses.Refunded &&
+                       currentStatus is InvoiceStatuses.PartiallyPaid or InvoiceStatuses.Paid))) ||
+                    (refundSeq.IsModified &&
+                     ((previousStatus is InvoiceStatuses.Issued or InvoiceStatuses.PartiallyPaid or InvoiceStatuses.Paid &&
+                       currentStatus is InvoiceStatuses.PartiallyPaid or InvoiceStatuses.Paid or InvoiceStatuses.PartiallyRefunded or InvoiceStatuses.Refunded) ||
+                      (previousStatus == InvoiceStatuses.PartiallyRefunded &&
+                       currentStatus is InvoiceStatuses.PartiallyRefunded or InvoiceStatuses.Refunded)));
                 if (!validTransition)
                     throw new InvalidOperationException("Invoice settlement status transition is invalid.");
             }

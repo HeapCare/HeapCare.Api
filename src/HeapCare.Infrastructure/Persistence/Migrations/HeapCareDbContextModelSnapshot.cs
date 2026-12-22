@@ -218,11 +218,27 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AdmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BillingChannel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasDefaultValue("OPD");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal>("DiscountTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
 
                     b.Property<Guid>("HospitalId")
                         .HasColumnType("uuid");
@@ -232,8 +248,22 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<bool>("IsNonStatutoryEstimate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsSupplemental")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("IssuedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("NetTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
 
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid");
@@ -241,8 +271,24 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.Property<int>("PaymentSequence")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("QueueEntryId")
+                    b.Property<decimal>("ProvisionalTaxTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<Guid?>("QueueEntryId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("RefundSequence")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SourceQueueEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SponsorName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -256,6 +302,20 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("TpaHandoffStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("NotApplicable");
+
+                    b.Property<string>("TpaReference")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset?>("TpaUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -267,23 +327,44 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasAlternateKey("TenantId", "Id");
 
+                    b.HasIndex("TenantId", "HospitalId", "AdmissionId");
+
                     b.HasIndex("TenantId", "HospitalId", "DepartmentId");
 
                     b.HasIndex("TenantId", "HospitalId", "InvoiceNumber")
                         .IsUnique();
 
                     b.HasIndex("TenantId", "HospitalId", "QueueEntryId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"QueueEntryId\" IS NOT NULL AND \"IsSupplemental\" = FALSE");
+
+                    b.HasIndex("TenantId", "HospitalId", "SourceQueueEntryId");
+
+                    b.HasIndex("TenantId", "HospitalId", "TpaHandoffStatus");
 
                     b.HasIndex("TenantId", "HospitalId", "PatientId", "IssuedAtUtc");
 
                     b.ToTable("billing_invoices", null, t =>
                         {
+                            t.HasCheckConstraint("CK_billing_invoices_channel", "\"BillingChannel\" IN ('OPD', 'IPD')");
+
+                            t.HasCheckConstraint("CK_billing_invoices_discount_total", "\"DiscountTotal\" >= 0 AND \"DiscountTotal\" <= \"Subtotal\"");
+
+                            t.HasCheckConstraint("CK_billing_invoices_encounter_source", "(\"BillingChannel\" = 'OPD' AND (\"QueueEntryId\" IS NOT NULL OR \"SourceQueueEntryId\" IS NOT NULL) AND \"AdmissionId\" IS NULL) OR (\"BillingChannel\" = 'IPD' AND \"AdmissionId\" IS NOT NULL AND \"QueueEntryId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_billing_invoices_net_total", "\"NetTotal\" >= 0");
+
                             t.HasCheckConstraint("CK_billing_invoices_payment_sequence", "\"PaymentSequence\" >= 0");
 
-                            t.HasCheckConstraint("CK_billing_invoices_status", "\"Status\" IN ('Issued', 'PartiallyPaid', 'Paid')");
+                            t.HasCheckConstraint("CK_billing_invoices_provisional_tax_total", "\"ProvisionalTaxTotal\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_invoices_refund_sequence", "\"RefundSequence\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_invoices_status", "\"Status\" IN ('Issued', 'PartiallyPaid', 'Paid', 'PartiallyRefunded', 'Refunded')");
 
                             t.HasCheckConstraint("CK_billing_invoices_subtotal", "\"Subtotal\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_invoices_tpa_status", "\"TpaHandoffStatus\" IN ('NotApplicable', 'PendingPreAuth', 'ReadyForTpa', 'HandedOff')");
                         });
                 });
 
@@ -296,10 +377,19 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
 
                     b.Property<Guid>("HospitalId")
                         .HasColumnType("uuid");
@@ -311,6 +401,24 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<decimal>("NetLineTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<decimal>("ProvisionalTaxAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<decimal>("ProvisionalTaxRatePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0m);
+
                     b.Property<int>("Quantity")
                         .HasColumnType("integer");
 
@@ -320,6 +428,9 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(40)");
 
                     b.Property<Guid>("ServiceItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceChargeId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TenantId")
@@ -344,15 +455,25 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "InvoiceId");
 
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId");
+
                     b.HasIndex("TenantId", "HospitalId", "InvoiceId");
 
                     b.HasIndex("TenantId", "HospitalId", "ServiceItemId");
 
+                    b.HasIndex("TenantId", "HospitalId", "SourceChargeId")
+                        .IsUnique()
+                        .HasFilter("\"SourceChargeId\" IS NOT NULL");
+
                     b.ToTable("billing_invoice_lines", null, t =>
                         {
+                            t.HasCheckConstraint("CK_billing_invoice_lines_discount", "\"DiscountAmount\" >= 0 AND \"DiscountAmount\" <= \"LineTotal\"");
+
                             t.HasCheckConstraint("CK_billing_invoice_lines_price", "\"UnitPrice\" >= 0 AND \"LineTotal\" >= 0");
 
                             t.HasCheckConstraint("CK_billing_invoice_lines_quantity", "\"Quantity\" BETWEEN 1 AND 1000");
+
+                            t.HasCheckConstraint("CK_billing_invoice_lines_tax", "\"ProvisionalTaxRatePercent\" >= 0 AND \"ProvisionalTaxRatePercent\" <= 100 AND \"ProvisionalTaxAmount\" >= 0 AND \"NetLineTotal\" >= 0");
                         });
                 });
 
@@ -383,6 +504,12 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("PaidAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("PatientDepositTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PaymentBatchId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ReceiptNumber")
                         .IsRequired()
                         .HasMaxLength(48)
@@ -410,6 +537,10 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "HospitalId", "PaidAtUtc");
 
+                    b.HasIndex("TenantId", "HospitalId", "PatientDepositTransactionId");
+
+                    b.HasIndex("TenantId", "HospitalId", "PaymentBatchId");
+
                     b.HasIndex("TenantId", "HospitalId", "ReceiptNumber")
                         .IsUnique();
 
@@ -419,7 +550,417 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_billing_payments_amount", "\"Amount\" > 0");
 
-                            t.HasCheckConstraint("CK_billing_payments_method", "\"Method\" IN ('Cash', 'UPI', 'Card', 'BankTransfer')");
+                            t.HasCheckConstraint("CK_billing_payments_method", "\"Method\" IN ('Cash', 'UPI', 'Card', 'BankTransfer', 'AdvanceAdjustment')");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingPaymentBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorIssuer")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ActorSubject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("MasterReceiptNumber")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "HospitalId", "MasterReceiptNumber")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId", "PaidAtUtc");
+
+                    b.ToTable("billing_payment_batches", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_billing_payment_batches_amount", "\"TotalAmount\" > 0");
+
+                            t.HasCheckConstraint("CK_billing_payment_batches_method", "\"Method\" IN ('Cash', 'UPI', 'Card', 'BankTransfer')");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingReconciliationBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BatchNumber")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("CountedBankTransfer")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("CountedCard")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("CountedCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("CountedNetTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("CountedUpi")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("ExpectedBankTransfer")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ExpectedCard")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ExpectedCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ExpectedNetTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ExpectedRefundsOut")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ExpectedUpi")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("OpenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OpenedByIssuer")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("OpenedBySubject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ReviewNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReviewedByIssuer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ReviewedBySubject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ShiftLabel")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SubmittedByIssuer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SubmittedBySubject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("VarianceAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("VarianceNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("WindowEndUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("WindowStartUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasAlternateKey("TenantId", "HospitalId", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "BatchNumber")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId");
+
+                    b.HasIndex("TenantId", "HospitalId", "BusinessDate", "Status");
+
+                    b.ToTable("billing_reconciliation_batches", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_billing_reconciliation_counted", "\"CountedCash\" >= 0 AND \"CountedUpi\" >= 0 AND \"CountedCard\" >= 0 AND \"CountedBankTransfer\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_reconciliation_expected", "\"ExpectedCash\" >= 0 AND \"ExpectedUpi\" >= 0 AND \"ExpectedCard\" >= 0 AND \"ExpectedBankTransfer\" >= 0 AND \"ExpectedRefundsOut\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_reconciliation_reviewer_separation", "\"Status\" NOT IN ('Approved', 'Closed') OR (\"ReviewedByIssuer\" IS NOT NULL AND \"SubmittedByIssuer\" IS NOT NULL AND NOT (\"ReviewedByIssuer\" = \"SubmittedByIssuer\" AND \"ReviewedBySubject\" = \"SubmittedBySubject\"))");
+
+                            t.HasCheckConstraint("CK_billing_reconciliation_status", "\"Status\" IN ('Open', 'Submitted', 'Approved', 'Closed')");
+
+                            t.HasCheckConstraint("CK_billing_reconciliation_window", "\"WindowEndUtc\" > \"WindowStartUtc\"");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingRefundRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AdvanceDepositTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreditNoteNumber")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("RefundMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("RequestNumber")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)");
+
+                    b.Property<DateTimeOffset>("RequestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RequestedByIssuer")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RequestedBySubject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ReviewNotes")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReviewedByIssuer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ReviewedBySubject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("SettledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SettledByIssuer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SettledBySubject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SettlementIdempotencyKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("SettlementReference")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasAlternateKey("TenantId", "HospitalId", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "AdvanceDepositTransactionId");
+
+                    b.HasIndex("TenantId", "HospitalId", "CreditNoteNumber")
+                        .IsUnique()
+                        .HasFilter("\"CreditNoteNumber\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId");
+
+                    b.HasIndex("TenantId", "HospitalId", "RequestNumber")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "HospitalId", "SettlementIdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"SettlementIdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId", "Status");
+
+                    b.HasIndex("TenantId", "HospitalId", "InvoiceId", "Status");
+
+                    b.ToTable("billing_refund_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_billing_refund_requests_amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_billing_refund_requests_method", "\"RefundMethod\" IS NULL OR \"RefundMethod\" IN ('Cash', 'UPI', 'Card', 'BankTransfer', 'AdvanceWallet')");
+
+                            t.HasCheckConstraint("CK_billing_refund_requests_reviewer_separation", "\"ReviewedByIssuer\" IS NULL OR NOT (\"ReviewedByIssuer\" = \"RequestedByIssuer\" AND \"ReviewedBySubject\" = \"RequestedBySubject\")");
+
+                            t.HasCheckConstraint("CK_billing_refund_requests_settler_separation", "\"SettledByIssuer\" IS NULL OR NOT (\"SettledByIssuer\" = \"RequestedByIssuer\" AND \"SettledBySubject\" = \"RequestedBySubject\")");
+
+                            t.HasCheckConstraint("CK_billing_refund_requests_status", "\"Status\" IN ('Requested', 'Approved', 'Rejected', 'Settled')");
+
+                            t.HasCheckConstraint("CK_billing_refund_requests_type", "\"DocumentType\" IN ('Refund', 'CreditNote')");
                         });
                 });
 
@@ -442,6 +983,15 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal>("DefaultTaxRatePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("HospitalId")
                         .HasColumnType("uuid");
 
@@ -452,6 +1002,13 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
+
+                    b.Property<string>("ServiceType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("General");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -474,6 +1031,8 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "HospitalId", "Code")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId");
+
                     b.HasIndex("TenantId", "HospitalId", "IsActive", "Category");
 
                     b.ToTable("billing_service_items", null, t =>
@@ -483,6 +1042,10 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_billing_service_items_name", "length(trim(\"Name\")) BETWEEN 1 AND 160");
 
                             t.HasCheckConstraint("CK_billing_service_items_price", "\"UnitPrice\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_service_items_service_type", "\"ServiceType\" IN ('General', 'Consultation', 'Procedure', 'Diagnostic', 'Bed', 'Nursing', 'PharmacySummary')");
+
+                            t.HasCheckConstraint("CK_billing_service_items_tax_rate", "\"DefaultTaxRatePercent\" >= 0 AND \"DefaultTaxRatePercent\" <= 100");
                         });
                 });
 
@@ -2509,6 +3072,349 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.ToTable("patients", null, t =>
                         {
                             t.HasCheckConstraint("CK_patients_normalized_given_name", "\"NormalizedGivenName\" <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.PatientAdvanceDeposit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("CurrentBalance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("TotalApplied")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("TotalCollected")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("TotalRefunded")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("TransactionSequence")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId")
+                        .IsUnique();
+
+                    b.ToTable("billing_patient_deposits", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_billing_patient_deposits_balances", "\"CurrentBalance\" >= 0 AND \"TotalCollected\" >= 0 AND \"TotalApplied\" >= 0 AND \"TotalRefunded\" >= 0 AND \"TransactionSequence\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.PatientBillingCharge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AdmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CapturedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CapturedByIssuer")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CapturedBySubject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ChargeCategory")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("EncounterType")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<decimal>("GrossAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<decimal>("NetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PostedInvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PostedInvoiceLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("ProvisionalTaxAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ProvisionalTaxRatePercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("QueueEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ServiceCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("ServiceItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceReference")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<DateTimeOffset?>("VoidedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VoidedByIssuer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("VoidedBySubject")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasAlternateKey("TenantId", "HospitalId", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "AdmissionId");
+
+                    b.HasIndex("TenantId", "HospitalId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "HospitalId", "PostedInvoiceId");
+
+                    b.HasIndex("TenantId", "HospitalId", "PostedInvoiceLineId")
+                        .IsUnique()
+                        .HasFilter("\"PostedInvoiceLineId\" IS NOT NULL");
+
+                    b.HasIndex("TenantId", "HospitalId", "QueueEntryId");
+
+                    b.HasIndex("TenantId", "HospitalId", "ServiceItemId");
+
+                    b.HasIndex("TenantId", "HospitalId", "DepartmentId", "Status");
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId", "Status");
+
+                    b.ToTable("billing_patient_charges", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_billing_patient_charges_amounts", "\"UnitPrice\" >= 0 AND \"GrossAmount\" >= 0 AND \"DiscountAmount\" >= 0 AND \"DiscountAmount\" <= \"GrossAmount\" AND \"ProvisionalTaxRatePercent\" >= 0 AND \"ProvisionalTaxRatePercent\" <= 100 AND \"ProvisionalTaxAmount\" >= 0 AND \"NetAmount\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_patient_charges_category", "\"ChargeCategory\" IN ('Consultation', 'Procedure', 'Diagnostic', 'Bed', 'Nursing', 'PharmacySummary', 'Other')");
+
+                            t.HasCheckConstraint("CK_billing_patient_charges_encounter_link", "(\"EncounterType\" = 'OPD' AND \"QueueEntryId\" IS NOT NULL AND \"AdmissionId\" IS NULL) OR (\"EncounterType\" = 'IPD' AND \"AdmissionId\" IS NOT NULL AND \"QueueEntryId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_billing_patient_charges_encounter_type", "\"EncounterType\" IN ('OPD', 'IPD')");
+
+                            t.HasCheckConstraint("CK_billing_patient_charges_posted_link", "(\"Status\" = 'Posted' AND \"PostedInvoiceId\" IS NOT NULL AND \"PostedInvoiceLineId\" IS NOT NULL) OR (\"Status\" IN ('Pending', 'Voided') AND \"PostedInvoiceId\" IS NULL AND \"PostedInvoiceLineId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_billing_patient_charges_quantity", "\"Quantity\" BETWEEN 1 AND 1000");
+
+                            t.HasCheckConstraint("CK_billing_patient_charges_status", "\"Status\" IN ('Pending', 'Posted', 'Voided')");
+                        });
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.PatientDepositTransaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorIssuer")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ActorSubject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("AdmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DepositId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HospitalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("ReceiptNumber")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TransactionType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "HospitalId", "AdmissionId");
+
+                    b.HasIndex("TenantId", "HospitalId", "InvoiceId");
+
+                    b.HasIndex("TenantId", "HospitalId", "ReceiptNumber")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "HospitalId", "DepositId", "OccurredAtUtc");
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId", "OccurredAtUtc");
+
+                    b.HasIndex("TenantId", "HospitalId", "PatientId", "TransactionType", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_billing_patient_deposit_transactions_TenantId_HospitalId_P~1")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.ToTable("billing_patient_deposit_transactions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_billing_deposit_tx_amounts", "\"Amount\" > 0 AND \"BalanceAfter\" >= 0");
+
+                            t.HasCheckConstraint("CK_billing_deposit_tx_method", "\"PaymentMethod\" IS NULL OR \"PaymentMethod\" IN ('Cash', 'UPI', 'Card', 'BankTransfer', 'AdvanceAdjustment')");
+
+                            t.HasCheckConstraint("CK_billing_deposit_tx_type", "\"TransactionType\" IN ('Collect', 'Allocate', 'Refund')");
                         });
                 });
 
@@ -5711,6 +6617,12 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("HeapCare.Infrastructure.Persistence.InpatientAdmission", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "AdmissionId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "HospitalId", "DepartmentId")
@@ -5729,8 +6641,13 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "HospitalId", "QueueEntryId")
                         .HasPrincipalKey("TenantId", "HospitalId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.QueueEntry", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "SourceQueueEntryId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingInvoiceLine", b =>
@@ -5740,6 +6657,12 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "DepartmentId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("HeapCare.Infrastructure.Persistence.BillingInvoice", null)
                         .WithMany()
@@ -5777,6 +6700,106 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "HospitalId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.PatientDepositTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientDepositTransactionId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.BillingPaymentBatch", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PaymentBatchId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingPaymentBatch", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.HospitalPatientRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingReconciliationBatch", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "DepartmentId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingRefundRequest", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.PatientDepositTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "AdvanceDepositTransactionId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "DepartmentId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.BillingInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "InvoiceId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.HospitalPatientRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.BillingServiceItem", b =>
@@ -5793,6 +6816,12 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "DepartmentId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("HeapCare.Infrastructure.Persistence.CareFacility", b =>
@@ -6507,6 +7536,132 @@ namespace HeapCare.Infrastructure.Persistence.Migrations
                     b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.PatientAdvanceDeposit", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.HospitalPatientRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.PatientBillingCharge", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.InpatientAdmission", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "AdmissionId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Department", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "DepartmentId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.HospitalPatientRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.BillingInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PostedInvoiceId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.BillingInvoiceLine", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PostedInvoiceLineId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.QueueEntry", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "QueueEntryId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.BillingServiceItem", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "ServiceItemId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("HeapCare.Infrastructure.Persistence.PatientDepositTransaction", b =>
+                {
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.Hospital", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.InpatientAdmission", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "AdmissionId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.PatientAdvanceDeposit", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "DepositId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.BillingInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "InvoiceId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("HeapCare.Infrastructure.Persistence.HospitalPatientRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "HospitalId", "PatientId")
+                        .HasPrincipalKey("TenantId", "HospitalId", "PatientId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
