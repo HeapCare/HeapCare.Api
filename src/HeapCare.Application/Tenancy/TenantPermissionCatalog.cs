@@ -4,6 +4,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Pharmacy;
 using HeapCare.Application.Procurement;
 using HeapCare.Application.Patients;
 using HeapCare.Application.Staff;
@@ -261,8 +262,32 @@ public static class TenantPermissionCatalog
                 "Cancel signed OPD prescriptions", "Cancel a signed prescription with an attributed reason and effective clinical cancellation privilege.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
+                PrescriptionPermissions.PharmacyInboxRead, "Pharmacy", "pharmacy.prescription", "read",
+                "View pharmacy hand-offs", "View signed and cancelled prescription hand-offs, dispense progress and interventions in the assigned hospital.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
                 PrescriptionPermissions.PharmacyInboxManage, "Pharmacy", "pharmacy.prescription", "manage",
                 "Acknowledge pharmacy hand-offs", "Acknowledge or reject a signed prescription hand-off in the assigned hospital. This does not grant dispensing, substitution, inventory or medication-administration authority.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PharmacyPermissions.DispenseManage, "Pharmacy", "pharmacy.dispense", "manage",
+                "Dispense pharmacy prescriptions", "Reserve FEFO stock, dispense full or partial prescription quantities, record pharmacist clinical interventions and record approved substitutions in the assigned hospital. Does not grant bedside MAR administration.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PharmacyPermissions.InventoryRead, "Pharmacy", "pharmacy.inventory", "read",
+                "View pharmacy stock and movements", "Read hospital pharmacy batch/lot balances, expiry dates and immutable stock movement history.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                PharmacyPermissions.InventoryManage, "Pharmacy", "pharmacy.inventory", "manage",
+                "Manage pharmacy stock lots", "Receive stock lots, adjust balances with reason and manage lot quarantine in the assigned hospital.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PharmacyPermissions.ReturnManage, "Pharmacy", "pharmacy.return", "manage",
+                "Process pharmacy returns and wastage", "Process dispense returns or reversals into restock or wastage and record shelf wastage in the assigned hospital.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                PharmacyPermissions.RecallManage, "Pharmacy", "pharmacy.recall", "manage",
+                "Manage pharmacy batch recalls", "Initiate and close batch recalls, quarantine recalled lots and inspect affected dispense traceability within the assigned hospital.",
                 TenantPermissionRisk.Critical),
 
             new TenantPermissionDefinition(
