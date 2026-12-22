@@ -60,16 +60,26 @@ public static class ProcurementRequisitionPermissions
 {
     public const string Read = "procurement.requisition.read";
     public const string Manage = "procurement.requisition.manage";
+    public const string Approve = "procurement.requisition.approve";
 }
 
 public static class ProcurementRequisitionStatuses
 {
     public const string Draft = "Draft";
     public const string Submitted = "Submitted";
+    public const string PendingApproval = "PendingApproval";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
     public const string Cancelled = "Cancelled";
 }
 
-public sealed record ProcurementRequisitionLineInput(string? Description, decimal Quantity, string? Unit);
+public sealed record ProcurementActor(string Issuer, string Subject);
+
+public sealed record ProcurementRequisitionLineInput(
+    string? Description,
+    decimal Quantity,
+    string? Unit,
+    string? ItemCode = null);
 
 public sealed record ProcurementRequisitionCreateInput(
     string? Title,
@@ -77,6 +87,8 @@ public sealed record ProcurementRequisitionCreateInput(
     IReadOnlyList<ProcurementRequisitionLineInput> Lines);
 
 public sealed record ProcurementRequisitionCancelInput(string? Reason);
+
+public sealed record ProcurementRequisitionDecisionInput(string? Reason = null, string? Notes = null);
 
 public sealed record ProcurementRequisitionDto(
     Guid Id,
@@ -87,14 +99,25 @@ public sealed record ProcurementRequisitionDto(
     string Status,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    IReadOnlyList<ProcurementRequisitionLineDto> Lines);
+    IReadOnlyList<ProcurementRequisitionLineDto> Lines,
+    string? CreatedByIssuer = null,
+    string? CreatedBySubject = null,
+    string? SubmittedByIssuer = null,
+    string? SubmittedBySubject = null,
+    DateTimeOffset? SubmittedAtUtc = null,
+    string? DecidedByIssuer = null,
+    string? DecidedBySubject = null,
+    DateTimeOffset? DecidedAtUtc = null,
+    string? DecisionNotes = null,
+    string? CancelReason = null);
 
 public sealed record ProcurementRequisitionLineDto(
     Guid Id,
     string Description,
     decimal Quantity,
     string Unit,
-    int SortOrder);
+    int SortOrder,
+    string? ItemCode = null);
 
 public sealed record ProcurementRequisitionPage(
     IReadOnlyList<ProcurementRequisitionDto> Items,
@@ -116,11 +139,17 @@ public sealed record ProcurementRequisitionResult<T>(T? Value, string? Error, in
 public interface IProcurementRequisitionService
 {
     Task<ProcurementRequisitionResult<ProcurementRequisitionDto>> CreateAsync(
-        Guid hospitalId, ProcurementRequisitionCreateInput input, CancellationToken cancellationToken);
+        Guid hospitalId, ProcurementRequisitionCreateInput input, ProcurementActor actor, CancellationToken cancellationToken);
     Task<ProcurementRequisitionResult<ProcurementRequisitionPage>> ListAsync(
         Guid hospitalId, string? status, int page, int pageSize, CancellationToken cancellationToken);
-    Task<ProcurementRequisitionResult<ProcurementRequisitionDto>> SubmitAsync(
+    Task<ProcurementRequisitionResult<ProcurementRequisitionDto>> GetAsync(
         Guid hospitalId, Guid requisitionId, CancellationToken cancellationToken);
+    Task<ProcurementRequisitionResult<ProcurementRequisitionDto>> SubmitAsync(
+        Guid hospitalId, Guid requisitionId, ProcurementActor actor, CancellationToken cancellationToken);
+    Task<ProcurementRequisitionResult<ProcurementRequisitionDto>> ApproveAsync(
+        Guid hospitalId, Guid requisitionId, ProcurementRequisitionDecisionInput? input, ProcurementActor actor, CancellationToken cancellationToken);
+    Task<ProcurementRequisitionResult<ProcurementRequisitionDto>> RejectAsync(
+        Guid hospitalId, Guid requisitionId, ProcurementRequisitionDecisionInput? input, ProcurementActor actor, CancellationToken cancellationToken);
     Task<ProcurementRequisitionResult<ProcurementRequisitionDto>> CancelAsync(
-        Guid hospitalId, Guid requisitionId, ProcurementRequisitionCancelInput input, CancellationToken cancellationToken);
+        Guid hospitalId, Guid requisitionId, ProcurementRequisitionCancelInput input, ProcurementActor actor, CancellationToken cancellationToken);
 }
