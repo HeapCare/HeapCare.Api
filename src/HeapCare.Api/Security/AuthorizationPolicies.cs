@@ -5,6 +5,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Nursing;
 using HeapCare.Application.Pharmacy;
 using HeapCare.Application.Procurement;
 using HeapCare.Application.Patients;
@@ -107,6 +108,15 @@ public static class AuthorizationPolicies
     public const string InpatientAdmissionRequest = "InpatientAdmissionRequest";
     public const string InpatientAdmissionApprove = "InpatientAdmissionApprove";
     public const string InpatientAdmissionRequestRead = "InpatientAdmissionRequestRead";
+    public const string InpatientBedBoardRead = "InpatientBedBoardRead";
+    public const string InpatientBedReserve = "InpatientBedReserve";
+    public const string InpatientBedHousekeeping = "InpatientBedHousekeeping";
+    public const string InpatientBedBlockManage = "InpatientBedBlockManage";
+    public const string ClinicalChartRead = "ClinicalChartRead";
+    public const string ClinicalChartManage = "ClinicalChartManage";
+    public const string NursingCareRead = "NursingCareRead";
+    public const string NursingCareManage = "NursingCareManage";
+    public const string NursingMarManage = "NursingMarManage";
 
     public const string TenantIdClaim = "heapcare:tenant_id";
     public const string TenantRoleClaim = "heapcare:tenant_role";
@@ -393,6 +403,35 @@ public static class AuthorizationPolicies
         options.AddPolicy(InpatientAdmissionApprove, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.AdmissionApprove)));
+        options.AddPolicy(InpatientBedBoardRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context =>
+                    HasMembershipPermission(context, InpatientPermissions.Read) ||
+                    HasMembershipPermission(context, InpatientPermissions.BedBoardRead)));
+        options.AddPolicy(InpatientBedReserve, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.BedReserve)));
+        options.AddPolicy(InpatientBedHousekeeping, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.BedHousekeeping)));
+        options.AddPolicy(InpatientBedBlockManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, InpatientPermissions.BedBlockManage)));
+        options.AddPolicy(ClinicalChartRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicalChartPermissions.Read)));
+        options.AddPolicy(ClinicalChartManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, ClinicalChartPermissions.Manage)));
+        options.AddPolicy(NursingCareRead, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.CareRead)));
+        options.AddPolicy(NursingCareManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.CareManage)));
+        options.AddPolicy(NursingMarManage, policy =>
+            policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => HasMembershipPermission(context, NursingPermissions.MarManage)));
         options.AddPolicy(PlatformOperator, policy =>
             policy.RequireAuthenticatedUser()
                 .AddRequirements(new PlatformOperatorRequirement()));

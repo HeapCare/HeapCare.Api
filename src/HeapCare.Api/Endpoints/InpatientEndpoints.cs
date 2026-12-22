@@ -140,6 +140,40 @@ public static class InpatientEndpoints
         .WithName("TransferInpatientBed")
         .RequireAuthorization(AuthorizationPolicies.InpatientBedTransfer);
 
+        group.MapPost("/admissions/{admissionId:guid}/cancel", async (
+            Guid hospitalId,
+            Guid admissionId,
+            InpatientAdmissionCancelInput request,
+            ClaimsPrincipal user,
+            IInpatientService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.CancelAdmissionAsync(
+                hospitalId, admissionId, request, GetActor(user), cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(title: "IPD admission cancellation failed", detail: result.Error, statusCode: result.StatusCode);
+        })
+        .WithName("CancelInpatientAdmission")
+        .RequireAuthorization(AuthorizationPolicies.InpatientAdmissionCancel);
+
+        group.MapPost("/admissions/{admissionId:guid}/discharge", async (
+            Guid hospitalId,
+            Guid admissionId,
+            InpatientAdmissionDischargeInput request,
+            ClaimsPrincipal user,
+            IInpatientService service,
+            CancellationToken cancellationToken) =>
+        {
+            var result = await service.DischargeAdmissionAsync(
+                hospitalId, admissionId, request, GetActor(user), cancellationToken);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.Problem(title: "IPD admission discharge failed", detail: result.Error, statusCode: result.StatusCode);
+        })
+        .WithName("DischargeInpatientAdmission")
+        .RequireAuthorization(AuthorizationPolicies.InpatientDischarge);
+
         group.MapPost("/admission-requests", async (
             Guid hospitalId,
             InpatientAdmissionRequestInput request,

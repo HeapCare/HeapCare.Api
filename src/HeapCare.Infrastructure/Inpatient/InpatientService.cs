@@ -288,6 +288,44 @@ public sealed class InpatientService(
         if (!destination.IsActive)
             return Conflict("The selected bed is inactive.");
 
+        var now = DateTimeOffset.UtcNow;
+        var targetBed = await db.Beds.FirstOrDefaultAsync(b => b.Id == destination.BedId, cancellationToken);
+        if (targetBed is not null)
+        {
+            if (targetBed.OperationalStatus is BedOperationalStatuses.OutOfService or BedOperationalStatuses.Cleaning)
+                return Conflict($"The selected bed is currently {targetBed.OperationalStatus} and cannot be assigned.");
+            if (targetBed.OperationalStatus == BedOperationalStatuses.Blocked)
+            {
+                if (!location.OverrideBlocked || string.IsNullOrWhiteSpace(location.OverrideReason) ||
+                    !roleAssignments.CanManageDepartment(InpatientPermissions.BedBlockedOverride, hospitalId, destination.DepartmentId))
+                    return Conflict("The selected bed is Blocked; an explicit blocked-bed override permission and reason are required.");
+            }
+            var prev = targetBed.OperationalStatus;
+            targetBed.OperationalStatus = BedOperationalStatuses.Occupied;
+            targetBed.OperationalStatusReason = location.OverrideBlocked ? location.OverrideReason?.Trim() : "Assigned to admission";
+            targetBed.OperationalStatusUpdatedAtUtc = now;
+            targetBed.OperationalStatusUpdatedByIssuer = actor.Issuer.Trim();
+            targetBed.OperationalStatusUpdatedBySubject = actor.Subject.Trim();
+            db.InpatientBedLifecycleAudits.Add(new InpatientBedLifecycleAudit
+            {
+                TenantId = admission.TenantId,
+                HospitalId = hospitalId,
+                DepartmentId = destination.DepartmentId,
+                WardId = destination.WardId,
+                RoomId = destination.RoomId,
+                BedId = destination.BedId,
+                AdmissionId = admissionId,
+                EventType = prev == BedOperationalStatuses.Blocked ? InpatientBedLifecycleEventTypes.BlockedOverrideAssigned : InpatientBedLifecycleEventTypes.Occupied,
+                PreviousStatus = prev,
+                NewStatus = BedOperationalStatuses.Occupied,
+                Reason = location.OverrideBlocked ? location.OverrideReason!.Trim() : "Bed assigned to admission",
+                IsBlockedOverride = prev == BedOperationalStatuses.Blocked,
+                ActorIssuer = actor.Issuer.Trim(),
+                ActorSubject = actor.Subject.Trim(),
+                OccurredAtUtc = now
+            });
+        }
+
         db.InpatientBedPlacements.Add(new InpatientBedPlacement
         {
             HospitalId = hospitalId,
@@ -296,7 +334,7 @@ public sealed class InpatientService(
             WardId = destination.WardId,
             RoomId = destination.RoomId,
             BedId = destination.BedId,
-            StartedAtUtc = DateTimeOffset.UtcNow
+            StartedAtUtc = now
         });
 
         try
@@ -545,6 +583,165 @@ public sealed class InpatientService(
 
     private static InpatientOperationResult<InpatientAdmissionDto> NotFound() =>
         InpatientOperationResult<InpatientAdmissionDto>.Failure("Inpatient admission not found.", 404);
+
+    public async Task<InpatientOperationResult<InpatientAdmissionDto>> CancelAdmissionAsync(
+        Guid hospitalId,
+        Guid admissionId,
+        InpatientAdmissionCancelInput input,
+        InpatientActor actor,
+        CancellationToken cancellationToken)
+    {
+        if (!IsValidActor(actor))
+            return InpatientOperationResult<InpatientAdmissionDto>.Failure("A validated inpatient actor is required.", 401);
+        if (hospitalId == Guid.Empty || admissionId == Guid.Empty || input is null ||
+            string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Trim().Length > 300)
+            return InpatientOperationResult<InpatientAdmissionDto>.Failure("A valid cancellation reason (1-300 characters) is required.", 400);
+
+        var scopes = GetAuthorizedScopes(InpatientPermissions.CancelAdmission, InpatientPermissions.Read);
+        if (!HasHospitalWideScope(scopes, hospitalId) && GetDepartmentIds(scopes, hospitalId).Length == 0)
+            return NotFound();
+
+        var admission = await db.InpatientAdmissions.FirstOrDefaultAsync(
+            a => a.Id == admissionId && a.HospitalId == hospitalId, cancellationToken);
+        if (admission is null)
+            return NotFound();
+
+        var currentPlacement = await db.InpatientBedPlacements.FirstOrDefaultAsync(
+            p => p.AdmissionId == admissionId && p.HospitalId == hospitalId && p.EndedAtUtc == null, cancellationToken);
+
+        if (!HasHospitalWideScope(scopes, hospitalId) &&
+            (currentPlacement is null || !HasDepartmentScope(scopes, hospitalId, currentPlacement.DepartmentId)))
+            return NotFound();
+
+        if (admission.Status != InpatientAdmissionStatuses.Active)
+            return Conflict("Only active admissions can be cancelled.");
+
+        var now = DateTimeOffset.UtcNow;
+        var reason = input.Reason.Trim();
+        admission.Status = InpatientAdmissionStatuses.Cancelled;
+        admission.CancelledAtUtc = now;
+        admission.CancelledByIssuer = actor.Issuer.Trim();
+        admission.CancelledBySubject = actor.Subject.Trim();
+        admission.CancellationReason = reason;
+
+        if (currentPlacement is not null)
+        {
+            currentPlacement.EndedAtUtc = now;
+            currentPlacement.EndReason = $"Admission cancelled: {reason}";
+            var bed = await db.Beds.FirstOrDefaultAsync(b => b.Id == currentPlacement.BedId, cancellationToken);
+            if (bed is not null)
+            {
+                var prev = bed.OperationalStatus;
+                bed.OperationalStatus = BedOperationalStatuses.Cleaning;
+                bed.OperationalStatusReason = "Admission cancelled";
+                bed.OperationalStatusUpdatedAtUtc = now;
+                bed.OperationalStatusUpdatedByIssuer = actor.Issuer.Trim();
+                bed.OperationalStatusUpdatedBySubject = actor.Subject.Trim();
+                db.InpatientBedLifecycleAudits.Add(new InpatientBedLifecycleAudit
+                {
+                    TenantId = admission.TenantId,
+                    HospitalId = hospitalId,
+                    DepartmentId = currentPlacement.DepartmentId,
+                    WardId = currentPlacement.WardId,
+                    RoomId = currentPlacement.RoomId,
+                    BedId = currentPlacement.BedId,
+                    AdmissionId = admission.Id,
+                    EventType = InpatientBedLifecycleEventTypes.CancelledReleased,
+                    PreviousStatus = prev,
+                    NewStatus = BedOperationalStatuses.Cleaning,
+                    Reason = reason,
+                    IsBlockedOverride = false,
+                    ActorIssuer = actor.Issuer.Trim(),
+                    ActorSubject = actor.Subject.Trim(),
+                    OccurredAtUtc = now
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetAsync(hospitalId, admissionId, cancellationToken);
+    }
+
+    public async Task<InpatientOperationResult<InpatientAdmissionDto>> DischargeAdmissionAsync(
+        Guid hospitalId,
+        Guid admissionId,
+        InpatientAdmissionDischargeInput input,
+        InpatientActor actor,
+        CancellationToken cancellationToken)
+    {
+        if (!IsValidActor(actor))
+            return InpatientOperationResult<InpatientAdmissionDto>.Failure("A validated inpatient actor is required.", 401);
+        var disposition = InpatientDischargeDispositions.Normalize(input?.Disposition);
+        if (hospitalId == Guid.Empty || admissionId == Guid.Empty || input is null || disposition is null ||
+            string.IsNullOrWhiteSpace(input.Summary) || input.Summary.Trim().Length > 2000)
+            return InpatientOperationResult<InpatientAdmissionDto>.Failure("Valid discharge disposition and summary (1-2000 chars) are required.", 400);
+
+        var scopes = GetAuthorizedScopes(InpatientPermissions.Discharge, InpatientPermissions.Read);
+        if (!HasHospitalWideScope(scopes, hospitalId) && GetDepartmentIds(scopes, hospitalId).Length == 0)
+            return NotFound();
+
+        var admission = await db.InpatientAdmissions.FirstOrDefaultAsync(
+            a => a.Id == admissionId && a.HospitalId == hospitalId, cancellationToken);
+        if (admission is null)
+            return NotFound();
+
+        var currentPlacement = await db.InpatientBedPlacements.FirstOrDefaultAsync(
+            p => p.AdmissionId == admissionId && p.HospitalId == hospitalId && p.EndedAtUtc == null, cancellationToken);
+
+        if (!HasHospitalWideScope(scopes, hospitalId) &&
+            (currentPlacement is null || !HasDepartmentScope(scopes, hospitalId, currentPlacement.DepartmentId)))
+            return NotFound();
+
+        if (admission.Status != InpatientAdmissionStatuses.Active)
+            return Conflict("Only active admissions can be discharged.");
+
+        var now = DateTimeOffset.UtcNow;
+        admission.Status = InpatientAdmissionStatuses.Discharged;
+        admission.DischargedAtUtc = now;
+        admission.DischargedByIssuer = actor.Issuer.Trim();
+        admission.DischargedBySubject = actor.Subject.Trim();
+        admission.DischargeDisposition = disposition;
+        admission.DischargeSummary = input.Summary.Trim();
+        admission.ClinicalDischargeClearedAtUtc = now;
+        admission.BillingSettlementStatus ??= InpatientBillingSettlementStatuses.PendingSettlement;
+
+        if (currentPlacement is not null)
+        {
+            currentPlacement.EndedAtUtc = now;
+            currentPlacement.EndReason = $"Clinical discharge ({disposition})";
+            var bed = await db.Beds.FirstOrDefaultAsync(b => b.Id == currentPlacement.BedId, cancellationToken);
+            if (bed is not null)
+            {
+                var prev = bed.OperationalStatus;
+                bed.OperationalStatus = BedOperationalStatuses.Cleaning;
+                bed.OperationalStatusReason = $"Discharged ({disposition}) - cleaning required";
+                bed.OperationalStatusUpdatedAtUtc = now;
+                bed.OperationalStatusUpdatedByIssuer = actor.Issuer.Trim();
+                bed.OperationalStatusUpdatedBySubject = actor.Subject.Trim();
+                db.InpatientBedLifecycleAudits.Add(new InpatientBedLifecycleAudit
+                {
+                    TenantId = admission.TenantId,
+                    HospitalId = hospitalId,
+                    DepartmentId = currentPlacement.DepartmentId,
+                    WardId = currentPlacement.WardId,
+                    RoomId = currentPlacement.RoomId,
+                    BedId = currentPlacement.BedId,
+                    AdmissionId = admission.Id,
+                    EventType = InpatientBedLifecycleEventTypes.DischargeReleased,
+                    PreviousStatus = prev,
+                    NewStatus = BedOperationalStatuses.Cleaning,
+                    Reason = $"Clinical discharge ({disposition})",
+                    IsBlockedOverride = false,
+                    ActorIssuer = actor.Issuer.Trim(),
+                    ActorSubject = actor.Subject.Trim(),
+                    OccurredAtUtc = now
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return await GetAsync(hospitalId, admissionId, cancellationToken);
+    }
 
     private static InpatientOperationResult<InpatientAdmissionDto> Conflict(string error) =>
         InpatientOperationResult<InpatientAdmissionDto>.Failure(error, 409);

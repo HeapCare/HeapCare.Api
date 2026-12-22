@@ -4,6 +4,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.Inpatient;
+using HeapCare.Application.Nursing;
 using HeapCare.Application.Pharmacy;
 using HeapCare.Application.Procurement;
 using HeapCare.Application.Patients;
@@ -420,6 +421,49 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(
                 InpatientPermissions.AdmissionApprove, "IPD", "inpatient.admission.request", "approve",
                 "Approve inpatient admission requests", "Approve or reject a pending admission request and create its inpatient episode on approval.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+
+            new TenantPermissionDefinition(
+                InpatientPermissions.BedBoardRead, "IPD", "inpatient.bed.board", "read",
+                "View ward occupancy and bed operational board", "View aggregated ward occupancy counts and bed operational statuses without disclosing patient identity.",
+                TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(
+                InpatientPermissions.BedReserve, "IPD", "inpatient.bed", "reserve",
+                "Reserve and release inpatient beds", "Place or release time-bounded bed holds for registered patients or pending admissions.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                InpatientPermissions.BedHousekeeping, "IPD", "inpatient.bed", "housekeeping",
+                "Complete bed housekeeping cleaning", "Transition beds in Cleaning state back to Available after sanitization.",
+                TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(
+                InpatientPermissions.BedBlockManage, "IPD", "inpatient.bed", "block",
+                "Block, unblock, or mark beds out of service", "Place operational blocks or out-of-service flags on hospital beds with an explicit reason.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                InpatientPermissions.BedBlockedOverride, "IPD", "inpatient.bed", "override",
+                "Override blocked bed status during placement", "Authorize assigning or transferring an admission into a Blocked bed with mandatory reason and audit trail.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+
+            new TenantPermissionDefinition(
+                ClinicalChartPermissions.Read, "Clinical", "clinical.chart", "read",
+                "Read longitudinal patient chart", "View longitudinal patient chart timeline, allergies, problems and reconciled medication history within the authorized hospital scope.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                ClinicalChartPermissions.Manage, "Clinical", "clinical.chart", "manage",
+                "Manage longitudinal patient chart entries", "Record and verify allergies, clinician problem narratives (under ADR-022 terminology governance), and medication history reconciliations.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+
+            new TenantPermissionDefinition(
+                NursingPermissions.CareRead, "Nursing", "nursing.care", "read",
+                "View inpatient nursing care records", "Read nursing assessments, care plans, tasks, observation flowsheets, shift handovers, and MAR entries for authorized inpatient admissions.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                NursingPermissions.CareManage, "Nursing", "nursing.care", "manage",
+                "Document inpatient nursing care", "Record nursing assessments, care plans, task transitions, observation/I&O flowsheets, and SBAR shift handovers.",
+                TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(
+                NursingPermissions.MarManage, "Nursing", "nursing.mar", "manage",
+                "Record bedside medication administration (MAR)", "Record bedside medication administration and MAR exceptions (Given, Held, Refused, Missed, Delayed) with mandatory patient identity confirmation. Does not modify pharmacy inventory.",
                 TenantPermissionRisk.Critical, IsAssignable: true)
         });
 
