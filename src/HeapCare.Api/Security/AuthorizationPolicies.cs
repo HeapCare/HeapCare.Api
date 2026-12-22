@@ -86,7 +86,16 @@ public static class AuthorizationPolicies
     public const string BillingInvoiceRead = "BillingInvoiceRead";
     public const string BillingPatientIdentityRead = "BillingPatientIdentityRead";
     public const string BillingInvoiceManage = "BillingInvoiceManage";
+    public const string BillingChargeRead = "BillingChargeRead";
+    public const string BillingChargeManage = "BillingChargeManage";
+    public const string BillingDepositRead = "BillingDepositRead";
+    public const string BillingDepositManage = "BillingDepositManage";
     public const string BillingPaymentManage = "BillingPaymentManage";
+    public const string BillingRefundRead = "BillingRefundRead";
+    public const string BillingRefundRequest = "BillingRefundRequest";
+    public const string BillingRefundApprove = "BillingRefundApprove";
+    public const string BillingReconciliationRead = "BillingReconciliationRead";
+    public const string BillingReconciliationManage = "BillingReconciliationManage";
     public const string BillingReportRead = "BillingReportRead";
     public const string AuditRead = "AuditRead";
     public const string InpatientRead = "InpatientRead";
@@ -277,8 +286,36 @@ public static class AuthorizationPolicies
             policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.PatientIdentityRead)));
         options.AddPolicy(BillingInvoiceManage, policy =>
             policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.InvoiceManage)));
+        options.AddPolicy(BillingChargeRead, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                HasMembershipPermission(context, BillingPermissions.InvoiceRead) ||
+                HasMembershipPermission(context, BillingPermissions.ChargeManage)));
+        options.AddPolicy(BillingChargeManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.ChargeManage)));
+        options.AddPolicy(BillingDepositRead, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                HasMembershipPermission(context, BillingPermissions.DepositRead) ||
+                HasMembershipPermission(context, BillingPermissions.DepositManage)));
+        options.AddPolicy(BillingDepositManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.DepositManage)));
         options.AddPolicy(BillingPaymentManage, policy =>
             policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.PaymentManage)));
+        options.AddPolicy(BillingRefundRead, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                HasMembershipPermission(context, BillingPermissions.RefundRead) ||
+                HasMembershipPermission(context, BillingPermissions.RefundRequest) ||
+                HasMembershipPermission(context, BillingPermissions.RefundApprove)));
+        options.AddPolicy(BillingRefundRequest, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.RefundRequest)));
+        options.AddPolicy(BillingRefundApprove, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.RefundApprove)));
+        options.AddPolicy(BillingReconciliationRead, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                HasMembershipPermission(context, BillingPermissions.ReconciliationRead) ||
+                HasMembershipPermission(context, BillingPermissions.ReconciliationManage) ||
+                HasMembershipPermission(context, BillingPermissions.ReportRead)));
+        options.AddPolicy(BillingReconciliationManage, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => HasMembershipPermission(context, BillingPermissions.ReconciliationManage)));
         options.AddPolicy(AuditRead, policy =>
             policy.RequireAuthenticatedUser()
                 .RequireAssertion(context => HasMembershipPermission(context, AuditPermissions.Read)));

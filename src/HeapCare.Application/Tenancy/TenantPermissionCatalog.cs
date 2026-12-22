@@ -347,8 +347,40 @@ public static class TenantPermissionCatalog
                 "Create invoices", "Create invoices under supported billing workflows.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
+                BillingPermissions.ChargeManage, "Billing", "billing.charge", "manage",
+                "Capture and post billable charges", "Capture OPD and IPD pending charges, void pending charges, and post charges onto invoices within authorized hospital/department scope.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                BillingPermissions.DepositRead, "Billing", "billing.deposit", "read",
+                "View patient advance deposits", "Read patient advance deposit balances and deposit transaction history within the authorized hospital scope.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                BillingPermissions.DepositManage, "Billing", "billing.deposit", "manage",
+                "Manage patient advance deposits", "Collect patient advance deposits, allocate advances to open invoices, and refund unapplied advance balances.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
                 BillingPermissions.PaymentManage, "Billing", "payment", "manage",
                 "Record payments", "Record invoice payments under the supported settlement lifecycle.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                BillingPermissions.RefundRead, "Billing", "billing.refund", "read",
+                "View refund and credit note requests", "Read refund and credit note requests within the authorized hospital and department scope.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                BillingPermissions.RefundRequest, "Billing", "billing.refund", "request",
+                "Request refunds and credit notes", "Create refund and credit note requests subject to independent approval.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                BillingPermissions.RefundApprove, "Billing", "billing.refund", "approve",
+                "Approve and settle refunds and credit notes", "Independently approve, reject and settle refund and credit note requests created by another user.",
+                TenantPermissionRisk.Critical),
+            new TenantPermissionDefinition(
+                BillingPermissions.ReconciliationRead, "Billing", "billing.reconciliation", "read",
+                "View cashier shift reconciliations", "Read cashier shift reconciliation batches and variance summaries.",
+                TenantPermissionRisk.Sensitive),
+            new TenantPermissionDefinition(
+                BillingPermissions.ReconciliationManage, "Billing", "billing.reconciliation", "manage",
+                "Manage cashier shift reconciliations", "Open, submit counted drawer totals, and independently review/close cashier shift reconciliation batches.",
                 TenantPermissionRisk.Critical),
             new TenantPermissionDefinition(
                 BillingPermissions.ReportRead, "Billing", "billing.report", "read",
