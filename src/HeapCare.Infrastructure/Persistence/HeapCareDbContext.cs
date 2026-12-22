@@ -78,6 +78,7 @@ public sealed class HeapCareDbContext(
     public DbSet<PatientAllergy> PatientAllergies => Set<PatientAllergy>();
     public DbSet<PatientProblem> PatientProblems => Set<PatientProblem>();
     public DbSet<PatientMedicationHistory> PatientMedicationHistory => Set<PatientMedicationHistory>();
+    public DbSet<StructuredDiagnosis> StructuredDiagnoses => Set<StructuredDiagnosis>();
     public DbSet<NursingAssessment> NursingAssessments => Set<NursingAssessment>();
     public DbSet<NursingCarePlan> NursingCarePlans => Set<NursingCarePlan>();
     public DbSet<NursingTask> NursingTasks => Set<NursingTask>();

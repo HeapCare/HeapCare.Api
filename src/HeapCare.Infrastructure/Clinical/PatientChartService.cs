@@ -414,4 +414,106 @@ public sealed class PatientChartService(
         x.Dosage, x.Route, x.Frequency, x.Instructions, x.ReconciliationStatus, x.ReconciliationNote,
         x.StartedOn, x.StoppedOn, x.RecordedAtUtc, x.RecordedByIssuer, x.RecordedBySubject,
         x.ReconciledAtUtc, x.ReconciledByIssuer, x.ReconciledBySubject);
+
+    public async Task<PatientChartResult<IReadOnlyList<StructuredDiagnosisDto>>> ListStructuredDiagnosesAsync(
+        Guid hospitalId, Guid patientId, CancellationToken cancellationToken)
+    {
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty ||
+            !roleAssignments.CanAccessHospital(ClinicalChartPermissions.Read, hospitalId))
+            return PatientChartResult<IReadOnlyList<StructuredDiagnosisDto>>.Failure("Patient chart not found.", 404);
+
+        var items = await db.StructuredDiagnoses.AsNoTracking()
+            .Where(x => x.HospitalId == hospitalId && x.PatientId == patientId)
+            .OrderByDescending(x => x.SignedAtUtc)
+            .Select(x => MapDiagnosis(x))
+            .ToListAsync(cancellationToken);
+        return PatientChartResult<IReadOnlyList<StructuredDiagnosisDto>>.Success(items);
+    }
+
+    public async Task<PatientChartResult<StructuredDiagnosisDto>> CreateStructuredDiagnosisAsync(
+        Guid hospitalId, Guid patientId, CreateStructuredDiagnosisInput input, PatientChartActor actor, CancellationToken cancellationToken)
+    {
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty ||
+            !roleAssignments.CanAccessHospital(ClinicalChartPermissions.Manage, hospitalId))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("Patient chart not found.", 404);
+
+        if (input.TerminologySystem is not ("ICD-10" or "SNOMED-CT"))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("TerminologySystem must be ICD-10 or SNOMED-CT per ADR-022.", 400);
+        if (input.DiagnosisRole is not ("Primary" or "Secondary"))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("DiagnosisRole must be Primary or Secondary.", 400);
+        if (input.ClinicalStatus is not ("Provisional" or "Confirmed" or "RuledOut"))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("ClinicalStatus must be Provisional, Confirmed, or RuledOut.", 400);
+        if (string.IsNullOrWhiteSpace(input.Code) || string.IsNullOrWhiteSpace(input.DisplayTerm))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("Code and DisplayTerm are required.", 400);
+
+        var registered = await db.HospitalPatientRegistrations.AsNoTracking()
+            .AnyAsync(x => x.HospitalId == hospitalId && x.PatientId == patientId, cancellationToken);
+        if (!registered)
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("Patient chart not found.", 404);
+
+        var entity = new StructuredDiagnosis
+        {
+            HospitalId = hospitalId,
+            PatientId = patientId,
+            EncounterId = input.EncounterId,
+            AdmissionId = input.AdmissionId,
+            TerminologySystem = input.TerminologySystem,
+            Code = input.Code.Trim(),
+            DisplayTerm = input.DisplayTerm.Trim(),
+            DiagnosisRole = input.DiagnosisRole,
+            ClinicalStatus = input.ClinicalStatus,
+            SignedByIssuer = actor.Issuer,
+            SignedBySubject = actor.Subject,
+            SignedAtUtc = DateTimeOffset.UtcNow
+        };
+        db.StructuredDiagnoses.Add(entity);
+        await db.SaveChangesAsync(cancellationToken);
+        return PatientChartResult<StructuredDiagnosisDto>.Success(MapDiagnosis(entity));
+    }
+
+    public async Task<PatientChartResult<StructuredDiagnosisDto>> CorrectStructuredDiagnosisAsync(
+        Guid hospitalId, Guid patientId, Guid diagnosisId, CorrectStructuredDiagnosisInput input, PatientChartActor actor, CancellationToken cancellationToken)
+    {
+        if (hospitalId == Guid.Empty || patientId == Guid.Empty ||
+            !roleAssignments.CanAccessHospital(ClinicalChartPermissions.Manage, hospitalId))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("Patient chart not found.", 404);
+        if (string.IsNullOrWhiteSpace(input.CorrectionReason))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("CorrectionReason is required for append-only diagnosis correction.", 400);
+        if (input.TerminologySystem is not ("ICD-10" or "SNOMED-CT"))
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("TerminologySystem must be ICD-10 or SNOMED-CT per ADR-022.", 400);
+
+        var existing = await db.StructuredDiagnoses
+            .SingleOrDefaultAsync(x => x.HospitalId == hospitalId && x.PatientId == patientId && x.Id == diagnosisId, cancellationToken);
+        if (existing is null)
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("Structured diagnosis not found.", 404);
+        if (existing.ClinicalStatus == "EnteredInError")
+            return PatientChartResult<StructuredDiagnosisDto>.Failure("Superseded diagnosis cannot be corrected twice.", 409);
+
+        existing.ClinicalStatus = "EnteredInError";
+        var replacement = new StructuredDiagnosis
+        {
+            HospitalId = hospitalId,
+            PatientId = patientId,
+            EncounterId = existing.EncounterId,
+            AdmissionId = existing.AdmissionId,
+            TerminologySystem = input.TerminologySystem,
+            Code = input.Code.Trim(),
+            DisplayTerm = input.DisplayTerm.Trim(),
+            DiagnosisRole = input.DiagnosisRole,
+            ClinicalStatus = input.ClinicalStatus,
+            AmendsDiagnosisId = existing.Id,
+            CorrectionReason = input.CorrectionReason.Trim(),
+            SignedByIssuer = actor.Issuer,
+            SignedBySubject = actor.Subject,
+            SignedAtUtc = DateTimeOffset.UtcNow
+        };
+        db.StructuredDiagnoses.Add(replacement);
+        await db.SaveChangesAsync(cancellationToken);
+        return PatientChartResult<StructuredDiagnosisDto>.Success(MapDiagnosis(replacement));
+    }
+
+    private static StructuredDiagnosisDto MapDiagnosis(StructuredDiagnosis x) => new(
+        x.Id, x.HospitalId, x.PatientId, x.EncounterId, x.AdmissionId,
+        x.TerminologySystem, x.Code, x.DisplayTerm, x.DiagnosisRole, x.ClinicalStatus,
+        x.AmendsDiagnosisId, x.CorrectionReason, x.SignedByIssuer, x.SignedBySubject, x.SignedAtUtc);
 }

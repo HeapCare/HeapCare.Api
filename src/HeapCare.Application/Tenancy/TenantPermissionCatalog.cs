@@ -392,32 +392,32 @@ public static class TenantPermissionCatalog
                 "View billing reports", "Read billing collection reports within the authorized scope.",
                 TenantPermissionRisk.Sensitive),
 
-            // IPD identifiers are registered so every policy has canonical metadata, but they
-            // remain non-assignable until the separate IPD role/workflow approval is complete.
+            // Dedicated IPD permissions unlocked for governed hospital-scoped assignment per #200 standards decision
+            // (remain absent from baseline SystemRoles).
             new TenantPermissionDefinition(
                 InpatientPermissions.Read, "IPD", "inpatient.admission", "read",
                 "View inpatient admissions", "Read inpatient admissions and placement history within the assigned hospital and department scope.",
-                TenantPermissionRisk.Critical, IsAssignable: false),
+                TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(
                 InpatientPermissions.Admit, "IPD", "inpatient.admission", "admit",
                 "Admit patients", "Create an inpatient admission using an existing registration at the same hospital.",
-                TenantPermissionRisk.Critical, IsAssignable: false),
+                TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(
                 InpatientPermissions.BedAssign, "IPD", "inpatient.bed", "assign",
                 "Assign inpatient beds", "Assign an eligible bed to an active inpatient admission.",
-                TenantPermissionRisk.Critical, IsAssignable: false),
+                TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(
                 InpatientPermissions.BedTransfer, "IPD", "inpatient.bed", "transfer",
                 "Transfer inpatient beds", "Transfer an active placement to another eligible bed in the same hospital.",
-                TenantPermissionRisk.Critical, IsAssignable: false),
+                TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(
                 InpatientPermissions.CancelAdmission, "IPD", "inpatient.admission", "cancel",
                 "Cancel inpatient admissions", "Cancel an eligible inpatient admission with validated attribution and reason.",
-                TenantPermissionRisk.Critical, IsAssignable: false),
+                TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(
                 InpatientPermissions.Discharge, "IPD", "inpatient.admission", "discharge",
                 "Discharge inpatients", "Discharge an eligible inpatient admission with validated attribution.",
-                TenantPermissionRisk.Critical, IsAssignable: false),
+                TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(
                 InpatientPermissions.AdmissionRequest, "IPD", "inpatient.admission.request", "request",
                 "Request inpatient admission", "Submit an admission recommendation linked to a signed OPD encounter after independent clinician verification.",
