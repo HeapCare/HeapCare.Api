@@ -19,10 +19,25 @@ public sealed class InpatientAdmissionConfiguration : IEntityTypeConfiguration<I
                 OR ("Status" = 'Cancelled' AND "CancelledAtUtc" IS NOT NULL AND "DischargedAtUtc" IS NULL)
                 OR ("Status" = 'Discharged' AND "DischargedAtUtc" IS NOT NULL AND "CancelledAtUtc" IS NULL)
                 """);
+            table.HasCheckConstraint(
+                "CK_inpatient_admissions_discharge_disposition",
+                "\"DischargeDisposition\" IS NULL OR \"DischargeDisposition\" IN ('Home', 'TransferOut', 'AgainstMedicalAdvice', 'Deceased', 'StepDownFacility')");
+            table.HasCheckConstraint(
+                "CK_inpatient_admissions_billing_settlement_status",
+                "\"BillingSettlementStatus\" IS NULL OR \"BillingSettlementStatus\" IN ('PendingSettlement', 'PartiallySettled', 'Settled', 'Waived')");
         });
 
         b.Property(x => x.Status).HasMaxLength(20).IsRequired();
+        b.Property(x => x.CancelledByIssuer).HasMaxLength(255);
+        b.Property(x => x.CancelledBySubject).HasMaxLength(255);
+        b.Property(x => x.CancellationReason).HasMaxLength(500);
+        b.Property(x => x.DischargedByIssuer).HasMaxLength(255);
+        b.Property(x => x.DischargedBySubject).HasMaxLength(255);
+        b.Property(x => x.DischargeDisposition).HasMaxLength(40);
+        b.Property(x => x.DischargeSummary).HasMaxLength(2000);
+        b.Property(x => x.BillingSettlementStatus).HasMaxLength(40);
         b.HasAlternateKey(x => new { x.TenantId, x.HospitalId, x.Id });
+        b.HasAlternateKey(x => new { x.TenantId, x.HospitalId, x.Id, x.PatientId });
         b.HasIndex(x => new { x.TenantId, x.HospitalId, x.PatientId })
             .IsUnique()
             .HasFilter("\"Status\" = 'Active'");
@@ -271,6 +286,127 @@ public sealed class InpatientAdmissionRequestAuditConfiguration
         b.HasOne<HospitalPatientRegistration>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
             .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class InpatientBedReservationConfiguration : IEntityTypeConfiguration<InpatientBedReservation>
+{
+    public void Configure(EntityTypeBuilder<InpatientBedReservation> b)
+    {
+        b.ToTable("inpatient_bed_reservations", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_inpatient_bed_reservations_status",
+                "\"Status\" IN ('Active', 'Fulfilled', 'Released', 'Expired')");
+            table.HasCheckConstraint(
+                "CK_inpatient_bed_reservations_time_range",
+                "\"ExpiresAtUtc\" > \"ReservedAtUtc\"");
+            table.HasCheckConstraint(
+                "CK_inpatient_bed_reservations_target",
+                "\"PatientId\" IS NOT NULL OR \"AdmissionId\" IS NOT NULL");
+            table.HasCheckConstraint(
+                "CK_inpatient_bed_reservations_reason",
+                "length(trim(\"Reason\")) BETWEEN 1 AND 500");
+        });
+
+        b.Property(x => x.Status).HasMaxLength(24).IsRequired();
+        b.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+        b.Property(x => x.ReleaseReason).HasMaxLength(500);
+        b.Property(x => x.ReservedByIssuer).HasMaxLength(255).IsRequired();
+        b.Property(x => x.ReservedBySubject).HasMaxLength(255).IsRequired();
+        b.Property(x => x.ReleasedByIssuer).HasMaxLength(255);
+        b.Property(x => x.ReleasedBySubject).HasMaxLength(255);
+
+        b.HasAlternateKey(x => new { x.TenantId, x.HospitalId, x.Id });
+        b.HasIndex(x => new { x.TenantId, x.BedId })
+            .IsUnique()
+            .HasFilter("\"Status\" = 'Active'");
+        b.HasIndex(x => new { x.TenantId, x.HospitalId, x.Status, x.ExpiresAtUtc });
+
+        b.HasOne<Hospital>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId })
+            .HasPrincipalKey(x => new { x.TenantId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Department>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.DepartmentId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Ward>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.DepartmentId, x.WardId })
+            .HasPrincipalKey(x => new { x.TenantId, x.DepartmentId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Room>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.WardId, x.RoomId })
+            .HasPrincipalKey(x => new { x.TenantId, x.WardId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Bed>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.RoomId, x.BedId })
+            .HasPrincipalKey(x => new { x.TenantId, x.RoomId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<HospitalPatientRegistration>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.PatientId })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<InpatientAdmission>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.AdmissionId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class InpatientBedLifecycleAuditConfiguration : IEntityTypeConfiguration<InpatientBedLifecycleAudit>
+{
+    public void Configure(EntityTypeBuilder<InpatientBedLifecycleAudit> b)
+    {
+        b.ToTable("inpatient_bed_lifecycle_audits", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_inpatient_bed_lifecycle_audits_reason",
+                "length(trim(\"Reason\")) BETWEEN 1 AND 500");
+            table.HasCheckConstraint(
+                "CK_inpatient_bed_lifecycle_audits_actor",
+                "length(trim(\"ActorIssuer\")) BETWEEN 1 AND 255 AND length(trim(\"ActorSubject\")) BETWEEN 1 AND 255");
+        });
+
+        b.Property(x => x.EventType).HasMaxLength(40).IsRequired();
+        b.Property(x => x.PreviousStatus).HasMaxLength(30).IsRequired();
+        b.Property(x => x.NewStatus).HasMaxLength(30).IsRequired();
+        b.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+        b.Property(x => x.ActorIssuer).HasMaxLength(255).IsRequired();
+        b.Property(x => x.ActorSubject).HasMaxLength(255).IsRequired();
+
+        b.HasAlternateKey(x => new { x.TenantId, x.Id });
+        b.HasIndex(x => new { x.TenantId, x.HospitalId, x.BedId, x.OccurredAtUtc });
+        b.HasIndex(x => new { x.TenantId, x.HospitalId, x.AdmissionId, x.OccurredAtUtc });
+
+        b.HasOne<Hospital>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId })
+            .HasPrincipalKey(x => new { x.TenantId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Department>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.DepartmentId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Ward>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.DepartmentId, x.WardId })
+            .HasPrincipalKey(x => new { x.TenantId, x.DepartmentId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Room>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.WardId, x.RoomId })
+            .HasPrincipalKey(x => new { x.TenantId, x.WardId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Bed>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.RoomId, x.BedId })
+            .HasPrincipalKey(x => new { x.TenantId, x.RoomId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<InpatientAdmission>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.AdmissionId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<InpatientBedReservation>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.HospitalId, x.ReservationId })
+            .HasPrincipalKey(x => new { x.TenantId, x.HospitalId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

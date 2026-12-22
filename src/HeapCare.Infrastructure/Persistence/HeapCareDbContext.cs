@@ -73,6 +73,17 @@ public sealed class HeapCareDbContext(
     public DbSet<InpatientBedPlacement> InpatientBedPlacements => Set<InpatientBedPlacement>();
     public DbSet<InpatientAdmissionRequest> InpatientAdmissionRequests => Set<InpatientAdmissionRequest>();
     public DbSet<InpatientAdmissionRequestAudit> InpatientAdmissionRequestAudits => Set<InpatientAdmissionRequestAudit>();
+    public DbSet<InpatientBedReservation> InpatientBedReservations => Set<InpatientBedReservation>();
+    public DbSet<InpatientBedLifecycleAudit> InpatientBedLifecycleAudits => Set<InpatientBedLifecycleAudit>();
+    public DbSet<PatientAllergy> PatientAllergies => Set<PatientAllergy>();
+    public DbSet<PatientProblem> PatientProblems => Set<PatientProblem>();
+    public DbSet<PatientMedicationHistory> PatientMedicationHistory => Set<PatientMedicationHistory>();
+    public DbSet<NursingAssessment> NursingAssessments => Set<NursingAssessment>();
+    public DbSet<NursingCarePlan> NursingCarePlans => Set<NursingCarePlan>();
+    public DbSet<NursingTask> NursingTasks => Set<NursingTask>();
+    public DbSet<NursingObservationFlowsheet> NursingObservationFlowsheets => Set<NursingObservationFlowsheet>();
+    public DbSet<NursingShiftHandover> NursingShiftHandovers => Set<NursingShiftHandover>();
+    public DbSet<MedicationAdministrationRecord> MedicationAdministrationRecords => Set<MedicationAdministrationRecord>();
     public DbSet<TenantRole> TenantRoles => Set<TenantRole>();
     public DbSet<TenantRolePermission> TenantRolePermissions => Set<TenantRolePermission>();
     public DbSet<TenantRoleChangeAudit> TenantRoleChangeAudits => Set<TenantRoleChangeAudit>();
@@ -229,6 +240,28 @@ public sealed class HeapCareDbContext(
         modelBuilder.Entity<InpatientAdmissionRequest>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<InpatientAdmissionRequestAudit>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InpatientBedReservation>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InpatientBedLifecycleAudit>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PatientAllergy>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PatientProblem>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PatientMedicationHistory>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<NursingAssessment>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<NursingCarePlan>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<NursingTask>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<NursingObservationFlowsheet>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<NursingShiftHandover>().HasOne<Tenant>().WithMany()
+            .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MedicationAdministrationRecord>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<StaffIdentityLink>().HasOne<Tenant>().WithMany()
             .HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -409,6 +442,72 @@ public sealed class HeapCareDbContext(
         {
             if (entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new InvalidOperationException("Inpatient admission request audit history is append-only.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<InpatientBedReservation>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Inpatient bed reservations are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<InpatientBedLifecycleAudit>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Inpatient bed lifecycle audit history is append-only.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PatientAllergy>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Patient allergy records are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PatientProblem>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Patient problem records are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<PatientMedicationHistory>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Patient medication history records are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<NursingAssessment>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Nursing assessments are append-only clinical records and cannot be modified or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<NursingCarePlan>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Nursing care plans are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<NursingTask>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Nursing tasks are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<NursingObservationFlowsheet>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Nursing observation flowsheet entries are append-only and cannot be modified or deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<NursingShiftHandover>())
+        {
+            if (entry.State == EntityState.Deleted)
+                throw new InvalidOperationException("Nursing shift handovers are retained and cannot be physically deleted.");
+        }
+
+        foreach (var entry in ChangeTracker.Entries<MedicationAdministrationRecord>())
+        {
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Medication administration records (MAR) are append-only and cannot be modified or deleted.");
         }
 
         foreach (var entry in ChangeTracker.Entries<BillingInvoiceLine>())

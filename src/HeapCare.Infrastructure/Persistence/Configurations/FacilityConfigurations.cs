@@ -66,8 +66,14 @@ public sealed class BedConfiguration : IEntityTypeConfiguration<Bed>
 {
     public void Configure(EntityTypeBuilder<Bed> b)
     {
-        b.ToTable("beds");
+        b.ToTable("beds", table => table.HasCheckConstraint(
+            "CK_beds_operational_status",
+            "\"OperationalStatus\" IN ('Available', 'Reserved', 'Occupied', 'Cleaning', 'Blocked', 'OutOfService')"));
         b.Property(x => x.Number).HasMaxLength(50).IsRequired();
+        b.Property(x => x.OperationalStatus).HasMaxLength(30).HasDefaultValue("Available").IsRequired();
+        b.Property(x => x.OperationalStatusReason).HasMaxLength(500);
+        b.Property(x => x.OperationalStatusUpdatedByIssuer).HasMaxLength(255);
+        b.Property(x => x.OperationalStatusUpdatedBySubject).HasMaxLength(255);
         b.HasAlternateKey(x => new { x.TenantId, x.Id });
         b.HasAlternateKey(x => new { x.TenantId, x.RoomId, x.Id });
         b.HasIndex(x => new { x.TenantId, x.RoomId, x.Number }).IsUnique();

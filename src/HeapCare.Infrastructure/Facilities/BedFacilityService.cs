@@ -1,4 +1,5 @@
 using HeapCare.Application.Facilities;
+using HeapCare.Application.Inpatient;
 using HeapCare.Application.Tenancy;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -65,7 +66,10 @@ public sealed partial class FacilityService
         {
             RoomId = roomId,
             Number = number,
-            IsActive = input.IsActive
+            IsActive = input.IsActive,
+            OperationalStatus = input.IsActive
+                ? BedOperationalStatuses.Available
+                : BedOperationalStatuses.OutOfService
         };
 
         db.Beds.Add(bed);
@@ -114,6 +118,14 @@ public sealed partial class FacilityService
 
         bed.Number = number;
         bed.IsActive = input.IsActive;
+        if (!input.IsActive && bed.OperationalStatus == BedOperationalStatuses.Available)
+        {
+            bed.OperationalStatus = BedOperationalStatuses.OutOfService;
+        }
+        else if (input.IsActive && bed.OperationalStatus == BedOperationalStatuses.OutOfService)
+        {
+            bed.OperationalStatus = BedOperationalStatuses.Available;
+        }
 
         try
         {

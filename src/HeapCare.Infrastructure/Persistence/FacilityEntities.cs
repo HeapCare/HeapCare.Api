@@ -1,3 +1,5 @@
+using HeapCare.Application.Inpatient;
+
 namespace HeapCare.Infrastructure.Persistence;
 
 public sealed class Hospital : TenantOwnedEntity
@@ -38,4 +40,9 @@ public sealed class Bed : TenantOwnedEntity
     public Room Room { get; set; } = null!;
     public string Number { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+    public string OperationalStatus { get; set; } = BedOperationalStatuses.Available;
+    public string? OperationalStatusReason { get; set; }
+    public DateTimeOffset? OperationalStatusUpdatedAtUtc { get; set; }
+    public string? OperationalStatusUpdatedByIssuer { get; set; }
+    public string? OperationalStatusUpdatedBySubject { get; set; }
 }

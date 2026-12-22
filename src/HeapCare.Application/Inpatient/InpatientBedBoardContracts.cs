@@ -23,7 +23,11 @@ public sealed record InpatientBedBoardItem(
     Guid BedId,
     string BedNumber,
     bool IsActive,
-    bool IsOccupied);
+    bool IsOccupied)
+{
+    public string OperationalStatus { get; init; } = "Available";
+    public DateTimeOffset? ReservedUntilUtc { get; init; }
+}
 
 public sealed record InpatientBedBoardPage(
     IReadOnlyList<InpatientBedBoardItem> Items,
