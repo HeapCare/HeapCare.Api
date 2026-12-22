@@ -4,6 +4,7 @@ using HeapCare.Application.Auditing;
 using HeapCare.Application.Billing;
 using HeapCare.Application.Clinical;
 using HeapCare.Application.DiagnosticsAcute;
+using HeapCare.Application.Wave3;
 using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
@@ -518,7 +519,16 @@ public static class TenantPermissionCatalog
             new TenantPermissionDefinition(DiagnosticsAcutePermissions.IcuRead, "ICU", "icu.stay", "read", "View ICU/CCU/HDU stays", "Read critical care admissions, ventilator settings, and severity scores.", TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(DiagnosticsAcutePermissions.IcuManage, "ICU", "icu.stay", "manage", "Manage ICU/CCU/HDU flowsheets", "Admit critical care patients and record ventilator/severity flowsheets.", TenantPermissionRisk.Critical, IsAssignable: true),
             new TenantPermissionDefinition(DiagnosticsAcutePermissions.SpecialtyRead, "Specialty", "specialty.session", "read", "View specialty clinic sessions", "Read dialysis, oncology, cardiology, physio, and dental sessions.", TenantPermissionRisk.Critical, IsAssignable: true),
-            new TenantPermissionDefinition(DiagnosticsAcutePermissions.SpecialtyManage, "Specialty", "specialty.session", "manage", "Record specialty clinic sessions", "Record specialty and allied healthcare clinical sessions.", TenantPermissionRisk.Critical, IsAssignable: true)
+            new TenantPermissionDefinition(DiagnosticsAcutePermissions.SpecialtyManage, "Specialty", "specialty.session", "manage", "Record specialty clinic sessions", "Record specialty and allied healthcare clinical sessions.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.InsuranceManage, "Insurance", "insurance.claim", "manage", "Manage insurance & TPA claims", "Submit, track, and adjudicate insurance/TPA/government scheme claims.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.AccountingManage, "Accounting", "accounting.ledger", "manage", "Manage GL journals", "Post balanced double-entry GL journal entries.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.QualityManage, "Quality", "quality.nabh", "manage", "Manage NABH quality indicators", "Record NABH quality audit indicators and compliance findings.", TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.SafetyManage, "Safety", "safety.incident", "manage", "Manage patient safety & infection events", "Report incidents, HAIs, and CSSD sterilization exceptions.", TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.LegalManage, "Legal", "legal.mlc", "manage", "Manage MLC & medico-legal records", "Record MLC, legal hold, and subpoena metadata.", TenantPermissionRisk.Critical, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.AnalyticsRead, "Analytics", "analytics.kpi", "read", "View hospital KPI analytics", "Read aggregated hospital operational KPI summaries.", TenantPermissionRisk.Standard, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.WorkflowManage, "Workflow", "workflow.sla", "manage", "Manage workflow SLA rules", "Configure SLA escalation rules across modules.", TenantPermissionRisk.Sensitive, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.DocumentManage, "Documents", "document.template", "manage", "Manage document templates", "Author and publish versioned clinical/operational templates.", TenantPermissionRisk.Standard, IsAssignable: true),
+            new TenantPermissionDefinition(Wave3Permissions.SubscriptionManage, "Commercial", "commercial.subscription", "manage", "Manage tenant subscription plan", "Configure commercial plan tier, hospital/user limits, and billing cycle.", TenantPermissionRisk.Critical, IsAssignable: true)
         });
 
     private static readonly IReadOnlyList<TenantSystemRoleDefinition> SystemRoleDefinitions =
