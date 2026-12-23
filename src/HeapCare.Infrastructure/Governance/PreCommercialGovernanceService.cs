@@ -428,15 +428,15 @@ internal sealed class PreCommercialGovernanceService(
         if (entity is null)
         {
             return GovernanceOperationResult<HospitalTaxProfileDto>.Ok(new HospitalTaxProfileDto(
-                Guid.Empty, hospitalId, null, null, "2026-27", "DEMO", null, null, null,
-                false, BillingDocumentNotices.DemoWatermark, null, DateTimeOffset.UtcNow));
+                Guid.Empty, hospitalId, null, null, "2026-27", "INV", null, null, null,
+                false, BillingDocumentNotices.OperationalInvoiceClassification, null, DateTimeOffset.UtcNow));
         }
 
         return GovernanceOperationResult<HospitalTaxProfileDto>.Ok(new HospitalTaxProfileDto(
             entity.Id, entity.HospitalId, entity.LegalEntityName, entity.Gstin,
             entity.FinancialYearCode, entity.InvoicePrefix, entity.PlaceOfSupplyCode,
             entity.HsnSacSummary, entity.TaxComponentsSummary, entity.IsActive,
-            entity.IsActive ? "STATUTORY TAX INVOICE" : BillingDocumentNotices.DemoWatermark,
+            entity.IsActive ? BillingDocumentNotices.StatutoryTaxInvoiceClassification : BillingDocumentNotices.OperationalInvoiceClassification,
             entity.ApprovedBySubject, entity.UpdatedAtUtc));
     }
 
@@ -470,7 +470,7 @@ internal sealed class PreCommercialGovernanceService(
         entity.LegalEntityName = input.LegalEntityName?.Trim();
         entity.Gstin = input.Gstin?.Trim();
         entity.FinancialYearCode = string.IsNullOrWhiteSpace(input.FinancialYearCode) ? "2026-27" : input.FinancialYearCode.Trim();
-        entity.InvoicePrefix = string.IsNullOrWhiteSpace(input.InvoicePrefix) ? "DEMO" : input.InvoicePrefix.Trim();
+        entity.InvoicePrefix = string.IsNullOrWhiteSpace(input.InvoicePrefix) ? "INV" : input.InvoicePrefix.Trim();
         entity.PlaceOfSupplyCode = input.PlaceOfSupplyCode?.Trim();
         entity.HsnSacSummary = input.HsnSacSummary?.Trim();
         entity.TaxComponentsSummary = input.TaxComponentsSummary?.Trim();
@@ -482,7 +482,7 @@ internal sealed class PreCommercialGovernanceService(
             entity.Id, entity.HospitalId, entity.LegalEntityName, entity.Gstin,
             entity.FinancialYearCode, entity.InvoicePrefix, entity.PlaceOfSupplyCode,
             entity.HsnSacSummary, entity.TaxComponentsSummary, entity.IsActive,
-            entity.IsActive ? "STATUTORY TAX INVOICE" : BillingDocumentNotices.DemoWatermark,
+            entity.IsActive ? BillingDocumentNotices.StatutoryTaxInvoiceClassification : BillingDocumentNotices.OperationalInvoiceClassification,
             entity.ApprovedBySubject, entity.UpdatedAtUtc));
     }
 
