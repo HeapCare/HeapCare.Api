@@ -20,12 +20,13 @@ public static class BillingPermissions
 
 public static class BillingDocumentNotices
 {
+    public const string DemoWatermark = "DEMO — NOT A TAX INVOICE";
     public const string NonStatutoryInvoice =
-        "Non-statutory operational billing estimate. Not a statutory GST or tax invoice until finance/legal sign-off.";
+        "DEMO — NOT A TAX INVOICE. Non-statutory operational billing estimate until verified legal entity, GSTIN, and finance/legal sign-off.";
     public const string NonStatutoryReceipt =
-        "Operational payment receipt only. Does not constitute a statutory tax invoice.";
+        "DEMO — NOT A TAX INVOICE. Operational payment receipt only.";
     public const string NonStatutoryCreditNote =
-        "Operational credit note / refund advice only. Subject to hospital finance governance and non-statutory tax boundary.";
+        "DEMO — NOT A TAX INVOICE. Operational credit note / refund advice only. Subject to hospital finance governance.";
 }
 
 public static class PaymentMethods

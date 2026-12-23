@@ -155,6 +155,7 @@ app.MapFacilityOpsEndpoints();
 app.MapGovernanceAndSecurityEndpoints();
 app.MapDiagnosticsAcuteEndpoints();
 app.MapWave3PlatformEndpoints();
+app.MapPreCommercialGovernanceEndpoints();
 app.MapWave4EcosystemEndpoints();
 app.MapHospitalVendorEndpoints();
 app.MapProcurementRequisitionEndpoints();
