@@ -429,7 +429,7 @@ public sealed class TenantRoleAdministrationService(
             .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
     }
 
-    private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
+    internal static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
         IsHospitalAdminDelegableAssetPermission(permissionCode) ||
         IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
         IsHospitalAdminDelegableIpdPermission(permissionCode) ||
