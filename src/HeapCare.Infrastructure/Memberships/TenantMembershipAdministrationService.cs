@@ -610,41 +610,7 @@ public sealed partial class TenantMembershipAdministrationService(
     }
 
     private static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
-        IsHospitalAdminDelegableAssetPermission(permissionCode) ||
-        IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
-        IsHospitalAdminDelegableIpdPermission(permissionCode) ||
-        IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode) ||
-        IsHospitalAdminDelegableProcurementVendorPermission(permissionCode);
-
-    private static bool IsHospitalAdminDelegableAssetPermission(string permissionCode) =>
-        permissionCode is AssetPermissions.Read or AssetPermissions.Manage or
-            AssetPermissions.ServiceRead or AssetPermissions.ServiceRecord;
-
-    private static bool IsHospitalAdminDelegablePrescriptionPermission(string permissionCode) =>
-        permissionCode is
-            PrescriptionPermissions.CatalogueRead or
-            PrescriptionPermissions.CatalogueManage or
-            PrescriptionPermissions.Read or
-            PrescriptionPermissions.Manage or
-            PrescriptionPermissions.Sign or
-            PrescriptionPermissions.Cancel;
-
-    private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
-        permissionCode is InpatientPermissions.AdmissionRequest or InpatientPermissions.AdmissionApprove;
-
-    private static bool IsHospitalAdminDelegableProcurementVendorPermission(string permissionCode) =>
-        permissionCode is ProcurementVendorPermissions.Read or
-            ProcurementVendorPermissions.Manage;
-
-    private static bool IsHospitalAdminDelegableClinicianGovernancePermission(string permissionCode) =>
-        permissionCode is
-            ClinicianIdentityPermissions.Read or
-            ClinicianIdentityPermissions.LinkRequest or
-            ClinicianIdentityPermissions.LinkApprove or
-            ClinicianIdentityPermissions.CredentialRead or
-            ClinicianIdentityPermissions.CredentialManage or
-            ClinicianIdentityPermissions.PrivilegeRead or
-            ClinicianIdentityPermissions.PrivilegeManage;
+        TenantRoleAdministrationService.IsHospitalAdminDelegablePermission(permissionCode);
 
     private static bool CanScopesBeManagedBy(
         IReadOnlyList<OrganizationScope> targetScopes,
