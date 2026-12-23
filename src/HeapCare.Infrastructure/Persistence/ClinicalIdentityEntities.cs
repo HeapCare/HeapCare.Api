@@ -53,10 +53,13 @@ public sealed class ProfessionalCredentialEvidence : TenantOwnedEntity
 
 public static class CredentialEvidenceStatuses
 {
+    public const string NotSubmitted = "NotSubmitted";
+    public const string PendingReview = "PendingReview";
     public const string Pending = "Pending";
     public const string Verified = "Verified";
     public const string Rejected = "Rejected";
     public const string Expired = "Expired";
+    public const string Suspended = "Suspended";
     public const string Revoked = "Revoked";
 }
 

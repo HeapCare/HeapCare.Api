@@ -128,6 +128,15 @@ public sealed class HeapCareDbContext(
     public DbSet<OpdPrescription> OpdPrescriptions => Set<OpdPrescription>();
     public DbSet<OpdPrescriptionItem> OpdPrescriptionItems => Set<OpdPrescriptionItem>();
     public DbSet<PrescriptionPharmacyHandoff> PrescriptionPharmacyHandoffs => Set<PrescriptionPharmacyHandoff>();
+    public DbSet<GovernanceApprovalRecord> GovernanceApprovalRecords => Set<GovernanceApprovalRecord>();
+    public DbSet<GovernanceApprovalAuditEntry> GovernanceApprovalAuditEntries => Set<GovernanceApprovalAuditEntry>();
+    public DbSet<TerminologyReleaseLicense> TerminologyReleaseLicenses => Set<TerminologyReleaseLicense>();
+    public DbSet<HospitalIpdPolicy> HospitalIpdPolicies => Set<HospitalIpdPolicy>();
+    public DbSet<PrivacyNoticeTemplate> PrivacyNoticeTemplates => Set<PrivacyNoticeTemplate>();
+    public DbSet<RetentionPolicyRule> RetentionPolicyRules => Set<RetentionPolicyRule>();
+    public DbSet<RetentionDisposalRequest> RetentionDisposalRequests => Set<RetentionDisposalRequest>();
+    public DbSet<HospitalTaxProfile> HospitalTaxProfiles => Set<HospitalTaxProfile>();
+    public DbSet<KeyCustodyAuditEvent> KeyCustodyAuditEvents => Set<KeyCustodyAuditEvent>();
     public DbSet<PharmacyStockLot> PharmacyStockLots => Set<PharmacyStockLot>();
     public DbSet<PharmacyStockMovement> PharmacyStockMovements => Set<PharmacyStockMovement>();
     public DbSet<PharmacyStockReservation> PharmacyStockReservations => Set<PharmacyStockReservation>();

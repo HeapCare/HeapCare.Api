@@ -123,6 +123,8 @@ public static class DependencyInjection
         services.AddScoped<IGovernanceAndSecurityService, GovernanceAndSecurityService>();
         services.AddScoped<IDiagnosticsAndAcuteService, DiagnosticsAndAcuteService>();
         services.AddScoped<IWave3PlatformService, Wave3PlatformService>();
+        services.AddScoped<IPreCommercialGovernanceService, PreCommercialGovernanceService>();
+        services.AddScoped<IKeyManagementService, LocalDevKeyManagementService>();
         services.AddScoped<IWave4EcosystemService, Wave4EcosystemService>();
         services.AddScoped<IHospitalVendorService, HospitalVendorService>();
         services.AddScoped<IProcurementRequisitionService, ProcurementRequisitionService>();
