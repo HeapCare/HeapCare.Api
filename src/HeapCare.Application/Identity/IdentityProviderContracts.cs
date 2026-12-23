@@ -85,4 +85,9 @@ public interface IIdentityProviderAdministration
     Task<IdentityProviderOperationResult<IdentityProviderOperationReceipt>> InitiatePasswordRecoveryAsync(
         ExternalIdentityReference identity,
         CancellationToken cancellationToken);
+
+    Task<IdentityProviderOperationResult<IdentityProviderOperationReceipt>> ChangeOwnPasswordAsync(
+        ExternalIdentityReference identity,
+        string newPassword,
+        CancellationToken cancellationToken);
 }

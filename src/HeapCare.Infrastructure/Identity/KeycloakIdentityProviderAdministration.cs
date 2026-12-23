@@ -241,6 +241,79 @@ public sealed class KeycloakIdentityProviderAdministration(
                 "password_recovery_delivery_not_configured"));
     }
 
+    public async Task<IdentityProviderOperationResult<IdentityProviderOperationReceipt>> ChangeOwnPasswordAsync(
+        ExternalIdentityReference identity,
+        string newPassword,
+        CancellationToken cancellationToken)
+    {
+        if (!IsConfigured)
+            return IdentityProviderOperationResult<IdentityProviderOperationReceipt>.Unsupported(
+                "keycloak_admin_not_configured");
+
+        if (!IsValidIdentity(identity))
+            return IdentityProviderOperationResult<IdentityProviderOperationReceipt>.Failed(
+                "identity_reference_invalid");
+
+        if (!IsStrongPassword(newPassword))
+            return IdentityProviderOperationResult<IdentityProviderOperationReceipt>.Failed(
+                "password_policy_not_met");
+
+        using var content = new StringContent(
+            JsonSerializer.Serialize(new
+            {
+                type = "password",
+                value = newPassword,
+                temporary = false
+            }),
+            Encoding.UTF8,
+            "application/json");
+
+        var (response, errorCode) = await SendAdminRequestAsync(
+            HttpMethod.Put,
+            $"{UserPath(identity.Subject)}/reset-password",
+            content,
+            cancellationToken);
+
+        if (response is null)
+            return IdentityProviderOperationResult<IdentityProviderOperationReceipt>.Failed(
+                errorCode ?? "provider_unavailable");
+
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return IdentityProviderOperationResult<IdentityProviderOperationReceipt>.NotFound();
+
+            if (!response.IsSuccessStatusCode)
+                return IdentityProviderOperationResult<IdentityProviderOperationReceipt>.Failed(
+                    MapProviderError(response.StatusCode));
+
+            return IdentityProviderOperationResult<IdentityProviderOperationReceipt>.Success(
+                CreateReceipt(
+                    identity,
+                    IdentityProviderOperationOutcomes.Succeeded,
+                    "Password updated via self-service portal."));
+        }
+    }
+
+    private static bool IsStrongPassword(string? password)
+    {
+        if (string.IsNullOrEmpty(password) || password.Length < 12 || password.Length > 128)
+            return false;
+
+        var hasUpper = false;
+        var hasLower = false;
+        var hasDigit = false;
+        var hasSpecial = false;
+        foreach (var ch in password)
+        {
+            if (char.IsUpper(ch)) hasUpper = true;
+            else if (char.IsLower(ch)) hasLower = true;
+            else if (char.IsDigit(ch)) hasDigit = true;
+            else if (!char.IsWhiteSpace(ch)) hasSpecial = true;
+        }
+        return hasUpper && hasLower && hasDigit && hasSpecial;
+    }
+
     private bool IsValidIdentity(ExternalIdentityReference? identity) =>
         identity is not null &&
         !string.IsNullOrWhiteSpace(identity.Issuer) &&
