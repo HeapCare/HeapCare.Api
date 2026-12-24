@@ -150,12 +150,12 @@ public sealed class PreCommercialGovernanceApiTests
             new CreateRetentionDisposalInput("ClinicalRecord", heldPatientId, "Routine test"));
         Assert.Equal(HttpStatusCode.Conflict, blockedDisposal.StatusCode);
 
-        // 6. Tax profile & DEMO — NOT A TAX INVOICE watermark
+        // 6. Tax profile & professional non-statutory Invoice classification (no DEMO watermark)
         var defaultTax = await client.GetFromJsonAsync<HospitalTaxProfileDto>($"/api/v1/hospitals/{hospitalId}/governance/tax-profile");
         Assert.NotNull(defaultTax);
         Assert.False(defaultTax.IsActive);
-        Assert.Equal(BillingDocumentNotices.DemoWatermark, defaultTax.InvoiceWatermark);
-        Assert.Contains("DEMO — NOT A TAX INVOICE", BillingDocumentNotices.NonStatutoryInvoice);
+        Assert.Equal(BillingDocumentNotices.OperationalInvoiceClassification, defaultTax.InvoiceWatermark);
+        Assert.DoesNotContain("DEMO", BillingDocumentNotices.NonStatutoryInvoice, StringComparison.OrdinalIgnoreCase);
 
         var blockedStatutory = await client.PutAsJsonAsync($"/api/v1/hospitals/{hospitalId}/governance/tax-profile",
             new UpsertHospitalTaxProfileInput(null, null, "2026-27", "INV", null, null, null, ActivateStatutoryInvoicing: true));

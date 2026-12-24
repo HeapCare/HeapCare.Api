@@ -98,7 +98,7 @@ public sealed class HospitalTaxProfile : TenantOwnedEntity
     public string? LegalEntityName { get; set; }
     public string? Gstin { get; set; }
     public string FinancialYearCode { get; set; } = "2026-27";
-    public string InvoicePrefix { get; set; } = "DEMO";
+    public string InvoicePrefix { get; set; } = "INV";
     public string? PlaceOfSupplyCode { get; set; }
     public string? HsnSacSummary { get; set; }
     public string? TaxComponentsSummary { get; set; }
