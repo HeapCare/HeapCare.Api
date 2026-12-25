@@ -1,10 +1,14 @@
 using System.Text.Json;
 using HeapCare.Application.Assets;
 using HeapCare.Application.Clinical;
+using HeapCare.Application.DiagnosticsAcute;
+using HeapCare.Application.Governance;
 using HeapCare.Application.Inpatient;
 using HeapCare.Application.Nursing;
+using HeapCare.Application.Pharmacy;
 using HeapCare.Application.Procurement;
 using HeapCare.Application.Tenancy;
+using HeapCare.Application.Wave3;
 using HeapCare.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -432,11 +436,82 @@ public sealed class TenantRoleAdministrationService(
     internal static bool IsHospitalAdminDelegablePermission(string permissionCode) =>
         IsHospitalAdminDelegableAssetPermission(permissionCode) ||
         IsHospitalAdminDelegablePrescriptionPermission(permissionCode) ||
+        IsHospitalAdminDelegablePharmacyPermission(permissionCode) ||
         IsHospitalAdminDelegableIpdPermission(permissionCode) ||
         IsHospitalAdminDelegableClinicianGovernancePermission(permissionCode) ||
-        IsHospitalAdminDelegableProcurementVendorPermission(permissionCode) ||
+        IsHospitalAdminDelegableProcurementPermission(permissionCode) ||
         IsHospitalAdminDelegableClinicalChartPermission(permissionCode) ||
-        IsHospitalAdminDelegableNursingPermission(permissionCode);
+        IsHospitalAdminDelegableNursingPermission(permissionCode) ||
+        IsHospitalAdminDelegableDiagnosticsAcutePermission(permissionCode) ||
+        IsHospitalAdminDelegableEnterpriseOpsPermission(permissionCode) ||
+        IsHospitalAdminDelegableGovernancePermission(permissionCode);
+
+    private static bool IsHospitalAdminDelegablePharmacyPermission(string permissionCode) =>
+        permissionCode is
+            PrescriptionPermissions.PharmacyInboxRead or
+            PrescriptionPermissions.PharmacyInboxManage or
+            PharmacyPermissions.DispenseManage or
+            PharmacyPermissions.InventoryRead or
+            PharmacyPermissions.InventoryManage or
+            PharmacyPermissions.ReturnManage or
+            PharmacyPermissions.RecallManage;
+
+    private static bool IsHospitalAdminDelegableProcurementPermission(string permissionCode) =>
+        permissionCode is
+            ProcurementVendorPermissions.Read or
+            ProcurementVendorPermissions.Manage or
+            ProcurementRequisitionPermissions.Read or
+            ProcurementRequisitionPermissions.Manage or
+            ProcurementRequisitionPermissions.Approve or
+            ProcurementQuotationPermissions.Read or
+            ProcurementQuotationPermissions.Manage or
+            PurchaseOrderPermissions.Read or
+            PurchaseOrderPermissions.Manage or
+            PurchaseOrderPermissions.Approve or
+            GoodsReceiptPermissions.Read or
+            GoodsReceiptPermissions.Manage or
+            InventoryPermissions.Read or
+            InventoryPermissions.Manage;
+
+    private static bool IsHospitalAdminDelegableDiagnosticsAcutePermission(string permissionCode) =>
+        permissionCode is
+            DiagnosticsAcutePermissions.LisRead or
+            DiagnosticsAcutePermissions.LisManage or
+            DiagnosticsAcutePermissions.RisRead or
+            DiagnosticsAcutePermissions.RisManage or
+            DiagnosticsAcutePermissions.BloodBankRead or
+            DiagnosticsAcutePermissions.BloodBankManage or
+            DiagnosticsAcutePermissions.EmergencyRead or
+            DiagnosticsAcutePermissions.EmergencyManage or
+            DiagnosticsAcutePermissions.OtRead or
+            DiagnosticsAcutePermissions.OtManage or
+            DiagnosticsAcutePermissions.IcuRead or
+            DiagnosticsAcutePermissions.IcuManage or
+            DiagnosticsAcutePermissions.SpecialtyRead or
+            DiagnosticsAcutePermissions.SpecialtyManage;
+
+    // Deliberately excludes Wave3Permissions.SubscriptionManage (platform/tenant commercial scope).
+    private static bool IsHospitalAdminDelegableEnterpriseOpsPermission(string permissionCode) =>
+        permissionCode is
+            Wave3Permissions.InsuranceManage or
+            Wave3Permissions.AccountingManage or
+            Wave3Permissions.QualityManage or
+            Wave3Permissions.SafetyManage or
+            Wave3Permissions.LegalManage or
+            Wave3Permissions.AnalyticsRead or
+            Wave3Permissions.WorkflowManage or
+            Wave3Permissions.DocumentManage;
+
+    // Deliberately excludes GovernancePermissions.EntitlementManage, BreakGlassManage,
+    // and all activation-gated / security-held Wave 4 permissions (M22, M23, M24, M38, M39).
+    private static bool IsHospitalAdminDelegableGovernancePermission(string permissionCode) =>
+        permissionCode is
+            GovernancePermissions.AssetWorkOrderManage or
+            GovernancePermissions.AssetCalibrationManage or
+            GovernancePermissions.FacilityInspectionManage or
+            GovernancePermissions.AccessReviewManage or
+            GovernancePermissions.PrivacyConsentManage or
+            GovernancePermissions.PrivacyDsrManage;
 
     private static bool IsHospitalAdminDelegableAssetPermission(string permissionCode) =>
         permissionCode is AssetPermissions.Read or AssetPermissions.Manage or
@@ -453,6 +528,12 @@ public sealed class TenantRoleAdministrationService(
 
     private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
         permissionCode is
+            InpatientPermissions.Read or
+            InpatientPermissions.Admit or
+            InpatientPermissions.BedAssign or
+            InpatientPermissions.BedTransfer or
+            InpatientPermissions.CancelAdmission or
+            InpatientPermissions.Discharge or
             InpatientPermissions.AdmissionRequest or
             InpatientPermissions.AdmissionApprove or
             InpatientPermissions.BedBoardRead or
@@ -466,10 +547,6 @@ public sealed class TenantRoleAdministrationService(
 
     private static bool IsHospitalAdminDelegableNursingPermission(string permissionCode) =>
         permissionCode is NursingPermissions.CareRead or NursingPermissions.CareManage or NursingPermissions.MarManage;
-
-    private static bool IsHospitalAdminDelegableProcurementVendorPermission(string permissionCode) =>
-        permissionCode is ProcurementVendorPermissions.Read or
-            ProcurementVendorPermissions.Manage;
 
     private static bool IsHospitalAdminDelegableClinicianGovernancePermission(string permissionCode) =>
         permissionCode is
