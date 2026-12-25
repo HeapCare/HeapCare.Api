@@ -66,6 +66,8 @@ internal sealed class DiagnosticsAndAcuteService(
         var entity = await db.LabOrders.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == orderId, ct);
         if (entity is null) return DiagOpResult<LabOrderDto>.Fail("Lab order not found.", 404);
         if (entity.Status == "Verified") return DiagOpResult<LabOrderDto>.Fail("Verified lab order cannot be modified.", 409);
+        if (entity.Status == "Collected") return DiagOpResult<LabOrderDto>.Fail("Lab specimen has already been collected.", 409);
+        if (entity.Status != "Ordered") return DiagOpResult<LabOrderDto>.Fail($"Lab specimen cannot be collected when order status is '{entity.Status}'.", 409);
         entity.SpecimenBarcode = input.SpecimenBarcode.Trim();
         entity.Status = "Collected";
         await db.SaveChangesAsync(ct);
@@ -82,6 +84,8 @@ internal sealed class DiagnosticsAndAcuteService(
         var entity = await db.LabOrders.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == orderId, ct);
         if (entity is null) return DiagOpResult<LabOrderDto>.Fail("Lab order not found.", 404);
         if (entity.Status == "Verified") return DiagOpResult<LabOrderDto>.Fail("Verified lab report is immutable.", 409);
+        if (entity.Status != "Collected" || string.IsNullOrWhiteSpace(entity.SpecimenBarcode))
+            return DiagOpResult<LabOrderDto>.Fail($"Lab result cannot be verified before specimen collection (current status: '{entity.Status}').", 409);
         entity.ResultSummary = input.ResultSummary.Trim();
         entity.AbnormalFlag = string.IsNullOrWhiteSpace(input.AbnormalFlag) ? "Normal" : input.AbnormalFlag.Trim();
         entity.Status = "Verified";

@@ -57,14 +57,26 @@ public sealed class DiagnosticsAcuteW2ApiTests
 
         using var client = CreateClient(tenantId, subject);
 
-        // M12 LIS: create -> collect -> verify (immutable after verify)
+        // M12 LIS: create -> verify blocked before collect -> collect -> dup collect blocked -> verify -> dup verify/collect blocked (DEF-LIS-STATE-001)
         var labResp = await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/lis/orders",
             new CreateLabOrderInput(patientId, "CBC", "Complete Blood Count", "STAT"));
         Assert.Equal(HttpStatusCode.Created, labResp.StatusCode);
         var lab = (await labResp.Content.ReadFromJsonAsync<LabOrderDto>())!;
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/lis/orders/{lab.Id:D}/verify", new VerifyLabResultInput("Premature", "Normal"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/lis/orders/{lab.Id:D}/collect", new CollectLabSpecimenInput("BAR-1001"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/lis/orders/{lab.Id:D}/collect", new CollectLabSpecimenInput("BAR-1002"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/lis/orders/{lab.Id:D}/verify", new VerifyLabResultInput("WBC 8.4 x10^9/L", "Normal"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/lis/orders/{lab.Id:D}/verify", new VerifyLabResultInput("Overwrite", "High"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/lis/orders/{lab.Id:D}/collect", new CollectLabSpecimenInput("BAR-1003"))).StatusCode);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId);
+            var db = scope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+            var saved = await db.LabOrders.AsNoTracking().SingleAsync(x => x.Id == lab.Id);
+            Assert.Equal("Verified", saved.Status);
+            Assert.Equal("BAR-1001", saved.SpecimenBarcode);
+            Assert.Equal("WBC 8.4 x10^9/L", saved.ResultSummary);
+        }
 
         // M13 RIS: create -> acquire -> verify
         var risResp = await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders",
