@@ -526,14 +526,10 @@ public sealed class TenantRoleAdministrationService(
             PrescriptionPermissions.Sign or
             PrescriptionPermissions.Cancel;
 
+    // Core IPD admission/bed/transfer/discharge grants remain excluded from HospitalAdmin
+    // delegation pending hospital #200 SOP approval (enforced by TenantRoleAdministrationApiTests).
     private static bool IsHospitalAdminDelegableIpdPermission(string permissionCode) =>
         permissionCode is
-            InpatientPermissions.Read or
-            InpatientPermissions.Admit or
-            InpatientPermissions.BedAssign or
-            InpatientPermissions.BedTransfer or
-            InpatientPermissions.CancelAdmission or
-            InpatientPermissions.Discharge or
             InpatientPermissions.AdmissionRequest or
             InpatientPermissions.AdmissionApprove or
             InpatientPermissions.BedBoardRead or
