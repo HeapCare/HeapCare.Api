@@ -129,12 +129,28 @@ internal sealed class Wave4EcosystemService(
         return Wave4Result<InteropMessageDto>.Created(new InteropMessageDto(entity.Id, entity.HospitalId, entity.Standard, entity.Direction, entity.ResourceType, entity.ExternalRef, entity.Status, entity.CreatedAtUtc));
     }
 
+    public async Task<Wave4Result<IReadOnlyList<HrRosterEntryDto>>> ListHrRosterAsync(Guid hospitalId, DateOnly? shiftDate, CancellationToken ct)
+    {
+        if (!HasPerm(hospitalId, Wave4Permissions.HrRosterManage)) return Wave4Result<IReadOnlyList<HrRosterEntryDto>>.Fail("HR roster permission required.", 403);
+        var tenantId = RequireTenantId();
+        if (!await IsModuleApprovedAndEnabledAsync(tenantId, "M22", ct))
+            return Wave4Result<IReadOnlyList<HrRosterEntryDto>>.Fail("Module M22 (HR & Payroll) is disabled pending activation gate approval.", 409);
+        var query = db.HrRosterEntries.AsNoTracking().Where(x => x.TenantId == tenantId && x.HospitalId == hospitalId);
+        if (shiftDate.HasValue) query = query.Where(x => x.ShiftDate == shiftDate.Value);
+        var items = await query.OrderBy(x => x.ShiftDate).ThenBy(x => x.ShiftCode)
+            .Select(x => new HrRosterEntryDto(x.Id, x.HospitalId, x.StaffSubject, x.ShiftCode, x.ShiftDate, x.Status))
+            .ToListAsync(ct);
+        return Wave4Result<IReadOnlyList<HrRosterEntryDto>>.Ok(items);
+    }
+
     public async Task<Wave4Result<HrRosterEntryDto>> CreateHrRosterAsync(Guid hospitalId, CreateHrRosterEntryInput input, string actor, CancellationToken ct)
     {
         if (!HasPerm(hospitalId, Wave4Permissions.HrRosterManage)) return Wave4Result<HrRosterEntryDto>.Fail("HR roster permission required.", 403);
         var tenantId = RequireTenantId();
         if (!await IsModuleApprovedAndEnabledAsync(tenantId, "M22", ct))
             return Wave4Result<HrRosterEntryDto>.Fail("Module M22 (HR & Payroll) is disabled pending activation gate approval.", 409);
+        if (string.IsNullOrWhiteSpace(input.StaffSubject)) return Wave4Result<HrRosterEntryDto>.Fail("StaffSubject is required.");
+        if (string.IsNullOrWhiteSpace(input.ShiftCode)) return Wave4Result<HrRosterEntryDto>.Fail("ShiftCode is required.");
         var entity = new HrRosterEntry
         {
             TenantId = tenantId, HospitalId = hospitalId, StaffSubject = input.StaffSubject.Trim(),
@@ -145,12 +161,45 @@ internal sealed class Wave4EcosystemService(
         return Wave4Result<HrRosterEntryDto>.Created(new HrRosterEntryDto(entity.Id, entity.HospitalId, entity.StaffSubject, entity.ShiftCode, entity.ShiftDate, entity.Status));
     }
 
+    public async Task<Wave4Result<HrRosterEntryDto>> UpdateHrRosterStatusAsync(Guid hospitalId, Guid entryId, UpdateHrRosterStatusInput input, string actor, CancellationToken ct)
+    {
+        if (!HasPerm(hospitalId, Wave4Permissions.HrRosterManage)) return Wave4Result<HrRosterEntryDto>.Fail("HR roster permission required.", 403);
+        var tenantId = RequireTenantId();
+        if (!await IsModuleApprovedAndEnabledAsync(tenantId, "M22", ct))
+            return Wave4Result<HrRosterEntryDto>.Fail("Module M22 (HR & Payroll) is disabled pending activation gate approval.", 409);
+        if (input.Status is not ("Completed" or "Absent" or "Cancelled"))
+            return Wave4Result<HrRosterEntryDto>.Fail("Status must be Completed, Absent, or Cancelled.");
+        var entity = await db.HrRosterEntries.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == entryId, ct);
+        if (entity is null) return Wave4Result<HrRosterEntryDto>.Fail("Roster entry not found.", 404);
+        if (entity.Status != "Scheduled")
+            return Wave4Result<HrRosterEntryDto>.Fail($"Only Scheduled roster entries can transition (current status: '{entity.Status}').", 409);
+        entity.Status = input.Status;
+        await db.SaveChangesAsync(ct);
+        return Wave4Result<HrRosterEntryDto>.Ok(new HrRosterEntryDto(entity.Id, entity.HospitalId, entity.StaffSubject, entity.ShiftCode, entity.ShiftDate, entity.Status));
+    }
+
+    public async Task<Wave4Result<IReadOnlyList<PortalLinkRequestDto>>> ListPortalLinksAsync(Guid hospitalId, CancellationToken ct)
+    {
+        if (!HasPerm(hospitalId, Wave4Permissions.PortalManage)) return Wave4Result<IReadOnlyList<PortalLinkRequestDto>>.Fail("Portal link permission required.", 403);
+        var tenantId = RequireTenantId();
+        if (!await IsModuleApprovedAndEnabledAsync(tenantId, "M23", ct))
+            return Wave4Result<IReadOnlyList<PortalLinkRequestDto>>.Fail("Module M23 (Patient Portal) is disabled pending activation gate approval.", 409);
+        var items = await db.PatientPortalLinkRequests.AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.HospitalId == hospitalId)
+            .OrderByDescending(x => x.Id)
+            .Select(x => new PortalLinkRequestDto(x.Id, x.HospitalId, x.PatientId, x.Channel, x.Status))
+            .ToListAsync(ct);
+        return Wave4Result<IReadOnlyList<PortalLinkRequestDto>>.Ok(items);
+    }
+
     public async Task<Wave4Result<PortalLinkRequestDto>> CreatePortalLinkAsync(Guid hospitalId, CreatePortalLinkRequestInput input, string actor, CancellationToken ct)
     {
         if (!HasPerm(hospitalId, Wave4Permissions.PortalManage)) return Wave4Result<PortalLinkRequestDto>.Fail("Portal link permission required.", 403);
         var tenantId = RequireTenantId();
         if (!await IsModuleApprovedAndEnabledAsync(tenantId, "M23", ct))
             return Wave4Result<PortalLinkRequestDto>.Fail("Module M23 (Patient Portal) is disabled pending activation gate approval.", 409);
+        if (input.Channel is not ("App" or "Web"))
+            return Wave4Result<PortalLinkRequestDto>.Fail("Channel must be App or Web.");
         var entity = new PatientPortalLinkRequest
         {
             TenantId = tenantId, HospitalId = hospitalId, PatientId = input.PatientId,
@@ -159,6 +208,40 @@ internal sealed class Wave4EcosystemService(
         db.PatientPortalLinkRequests.Add(entity);
         await db.SaveChangesAsync(ct);
         return Wave4Result<PortalLinkRequestDto>.Created(new PortalLinkRequestDto(entity.Id, entity.HospitalId, entity.PatientId, entity.Channel, entity.Status));
+    }
+
+    public async Task<Wave4Result<PortalLinkRequestDto>> ReviewPortalLinkAsync(Guid hospitalId, Guid requestId, ReviewPortalLinkRequestInput input, string actor, CancellationToken ct)
+    {
+        if (!HasPerm(hospitalId, Wave4Permissions.PortalManage)) return Wave4Result<PortalLinkRequestDto>.Fail("Portal link permission required.", 403);
+        var tenantId = RequireTenantId();
+        if (!await IsModuleApprovedAndEnabledAsync(tenantId, "M23", ct))
+            return Wave4Result<PortalLinkRequestDto>.Fail("Module M23 (Patient Portal) is disabled pending activation gate approval.", 409);
+        if (input.Decision is not ("Approved" or "Rejected"))
+            return Wave4Result<PortalLinkRequestDto>.Fail("Decision must be Approved or Rejected.");
+        var entity = await db.PatientPortalLinkRequests.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == requestId, ct);
+        if (entity is null) return Wave4Result<PortalLinkRequestDto>.Fail("Portal link request not found.", 404);
+        if (entity.Status != "PendingApproval")
+            return Wave4Result<PortalLinkRequestDto>.Fail($"Portal link request already decided (current status: '{entity.Status}').", 409);
+        if (string.Equals(entity.RequestedBySubject, actor, StringComparison.Ordinal))
+            return Wave4Result<PortalLinkRequestDto>.Fail("Requester cannot self-approve their own portal link request.", 403);
+        entity.Status = input.Decision;
+        await db.SaveChangesAsync(ct);
+        return Wave4Result<PortalLinkRequestDto>.Ok(new PortalLinkRequestDto(entity.Id, entity.HospitalId, entity.PatientId, entity.Channel, entity.Status));
+    }
+
+    public async Task<Wave4Result<IReadOnlyList<PatientPortalAppointmentSummaryDto>>> ListPatientPortalAppointmentsAsync(Guid hospitalId, Guid patientId, CancellationToken ct)
+    {
+        if (!HasPerm(hospitalId, Wave4Permissions.PortalManage)) return Wave4Result<IReadOnlyList<PatientPortalAppointmentSummaryDto>>.Fail("Portal link permission required.", 403);
+        var tenantId = RequireTenantId();
+        if (!await IsModuleApprovedAndEnabledAsync(tenantId, "M23", ct))
+            return Wave4Result<IReadOnlyList<PatientPortalAppointmentSummaryDto>>.Fail("Module M23 (Patient Portal) is disabled pending activation gate approval.", 409);
+        var items = await db.Appointments.AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.PatientId == patientId)
+            .OrderByDescending(x => x.SlotStartsAtUtc)
+            .Join(db.Departments.AsNoTracking(), a => a.DepartmentId, d => d.Id,
+                (a, d) => new PatientPortalAppointmentSummaryDto(a.Id, a.HospitalId, d.Name, a.SlotStartsAtUtc, a.Status))
+            .ToListAsync(ct);
+        return Wave4Result<IReadOnlyList<PatientPortalAppointmentSummaryDto>>.Ok(items);
     }
 
     public async Task<Wave4Result<AiAssistSuggestionDto>> CreateAiSuggestionAsync(Guid hospitalId, CreateAiAssistSuggestionInput input, string actor, CancellationToken ct)
