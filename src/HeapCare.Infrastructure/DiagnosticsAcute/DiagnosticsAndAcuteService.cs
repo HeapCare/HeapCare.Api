@@ -136,6 +136,10 @@ internal sealed class DiagnosticsAndAcuteService(
         var tenantId = RequireTenantId();
         var entity = await db.ImagingOrders.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == orderId, ct);
         if (entity is null) return DiagOpResult<ImagingOrderDto>.Fail("Imaging order not found.", 404);
+        if (entity.Status == "Verified") return DiagOpResult<ImagingOrderDto>.Fail("Verified imaging order cannot be modified.", 409);
+        if (entity.Status == "Acquired") return DiagOpResult<ImagingOrderDto>.Fail("Imaging study has already been acquired.", 409);
+        if (entity.Status != "Ordered") return DiagOpResult<ImagingOrderDto>.Fail($"Imaging acquisition cannot complete when order status is '{entity.Status}'.", 409);
+        if (string.IsNullOrWhiteSpace(input.DicomStudyUid)) return DiagOpResult<ImagingOrderDto>.Fail("DicomStudyUid is required.");
         entity.DicomStudyUid = input.DicomStudyUid.Trim();
         entity.Status = "Acquired";
         await db.SaveChangesAsync(ct);
@@ -149,6 +153,10 @@ internal sealed class DiagnosticsAndAcuteService(
         var tenantId = RequireTenantId();
         var entity = await db.ImagingOrders.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == orderId, ct);
         if (entity is null) return DiagOpResult<ImagingOrderDto>.Fail("Imaging order not found.", 404);
+        if (entity.Status == "Verified") return DiagOpResult<ImagingOrderDto>.Fail("Verified radiology report is immutable.", 409);
+        if (entity.Status != "Acquired" || string.IsNullOrWhiteSpace(entity.DicomStudyUid))
+            return DiagOpResult<ImagingOrderDto>.Fail($"Radiology report cannot be verified before image acquisition (current status: '{entity.Status}').", 409);
+        if (string.IsNullOrWhiteSpace(input.ReportImpression)) return DiagOpResult<ImagingOrderDto>.Fail("ReportImpression is required.");
         entity.ReportImpression = input.ReportImpression.Trim();
         entity.Status = "Verified";
         entity.VerifiedBySubject = actor;
@@ -199,6 +207,8 @@ internal sealed class DiagnosticsAndAcuteService(
         var tenantId = RequireTenantId();
         var entity = await db.BloodBankUnits.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == unitId, ct);
         if (entity is null) return DiagOpResult<BloodBankUnitDto>.Fail("Blood unit not found.", 404);
+        if (entity.Status != "Available")
+            return DiagOpResult<BloodBankUnitDto>.Fail($"Only Available blood units can be crossmatched (current status: '{entity.Status}').", 409);
         if (entity.ExpiresAtUtc <= DateTimeOffset.UtcNow)
             return DiagOpResult<BloodBankUnitDto>.Fail("Expired blood unit cannot be crossmatched.", 409);
         if (!string.Equals(input.CompatibilityResult, "Compatible", StringComparison.OrdinalIgnoreCase))
@@ -231,6 +241,9 @@ internal sealed class DiagnosticsAndAcuteService(
         var tenantId = RequireTenantId();
         var entity = await db.BloodBankUnits.SingleOrDefaultAsync(x => x.TenantId == tenantId && x.HospitalId == hospitalId && x.Id == unitId, ct);
         if (entity is null) return DiagOpResult<BloodBankUnitDto>.Fail("Blood unit not found.", 404);
+        if (entity.Status is not ("Issued" or "ReactionFlagged"))
+            return DiagOpResult<BloodBankUnitDto>.Fail($"Transfusion reaction can only be recorded for an Issued unit (current status: '{entity.Status}').", 409);
+        if (string.IsNullOrWhiteSpace(input.ReactionNotes)) return DiagOpResult<BloodBankUnitDto>.Fail("ReactionNotes are required.");
         entity.ReactionNotes = input.ReactionNotes.Trim();
         entity.Status = "ReactionFlagged";
         await db.SaveChangesAsync(ct);

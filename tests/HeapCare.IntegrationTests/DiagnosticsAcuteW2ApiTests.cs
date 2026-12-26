@@ -78,22 +78,28 @@ public sealed class DiagnosticsAcuteW2ApiTests
             Assert.Equal("WBC 8.4 x10^9/L", saved.ResultSummary);
         }
 
-        // M13 RIS: create -> acquire -> verify
+        // M13 RIS: create -> verify blocked before acquire -> acquire -> dup acquire blocked -> verify -> dup verify/acquire blocked
         var risResp = await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders",
             new CreateImagingOrderInput(patientId, "CT", "CT Chest w/ Contrast"));
         Assert.Equal(HttpStatusCode.Created, risResp.StatusCode);
         var ris = (await risResp.Content.ReadFromJsonAsync<ImagingOrderDto>())!;
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders/{ris.Id:D}/verify", new VerifyRadiologyReportInput("Premature"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders/{ris.Id:D}/acquire", new CompleteImagingAcquisitionInput("1.2.840.113619.2.1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders/{ris.Id:D}/acquire", new CompleteImagingAcquisitionInput("1.2.840.113619.2.2"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders/{ris.Id:D}/verify", new VerifyRadiologyReportInput("No acute pulmonary embolism."))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders/{ris.Id:D}/verify", new VerifyRadiologyReportInput("Overwrite"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/ris/orders/{ris.Id:D}/acquire", new CompleteImagingAcquisitionInput("1.2.840.113619.2.3"))).StatusCode);
 
-        // M15 Blood Bank: issue blocked before crossmatch -> crossmatch -> issue
+        // M15 Blood Bank: reaction/issue blocked before proper state -> crossmatch -> issue -> re-crossmatch blocked
         var bbResp = await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/blood-bank/units",
             new RegisterBloodUnitInput("UNIT-O-POS-1", "PRBC", "O", "Positive", DateTimeOffset.UtcNow.AddDays(21)));
         Assert.Equal(HttpStatusCode.Created, bbResp.StatusCode);
         var unit = (await bbResp.Content.ReadFromJsonAsync<BloodBankUnitDto>())!;
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/blood-bank/units/{unit.Id:D}/issue", new IssueBloodUnitInput(patientId, "Unmatched"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/blood-bank/units/{unit.Id:D}/reaction", new TransfusionReactionInput("Premature reaction"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/blood-bank/units/{unit.Id:D}/crossmatch", new CrossmatchBloodUnitInput(patientId, "Compatible"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/blood-bank/units/{unit.Id:D}/issue", new IssueBloodUnitInput(patientId, "Issued to OT-1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/blood-bank/units/{unit.Id:D}/crossmatch", new CrossmatchBloodUnitInput(patientId, "Compatible"))).StatusCode);
 
         // M07 ED
         var edResp = await client.PostAsJsonAsync($"/api/v1/hospitals/{hospitalId:D}/emergency/visits",
