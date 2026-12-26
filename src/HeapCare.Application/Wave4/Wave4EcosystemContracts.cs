@@ -31,9 +31,12 @@ public sealed record CreateInteropMessageInput(string Standard, string Direction
 
 public sealed record HrRosterEntryDto(Guid Id, Guid HospitalId, string StaffSubject, string ShiftCode, DateOnly ShiftDate, string Status);
 public sealed record CreateHrRosterEntryInput(string StaffSubject, string ShiftCode, DateOnly ShiftDate);
+public sealed record UpdateHrRosterStatusInput(string Status);
 
 public sealed record PortalLinkRequestDto(Guid Id, Guid HospitalId, Guid PatientId, string Channel, string Status);
 public sealed record CreatePortalLinkRequestInput(Guid PatientId, string Channel);
+public sealed record ReviewPortalLinkRequestInput(string Decision);
+public sealed record PatientPortalAppointmentSummaryDto(Guid AppointmentId, Guid HospitalId, string DepartmentName, DateTimeOffset StartsAtUtc, string Status);
 
 public sealed record AiAssistSuggestionDto(Guid Id, Guid HospitalId, Guid PatientId, string Category, string SuggestionText, string HumanReviewStatus, string? ReviewedBySubject);
 public sealed record CreateAiAssistSuggestionInput(Guid PatientId, string Category, string SuggestionText);
@@ -62,8 +65,13 @@ public interface IWave4EcosystemService
     Task<Wave4Result<InteropMessageDto>> QueueInteropMessageAsync(Guid hospitalId, CreateInteropMessageInput input, string actor, CancellationToken ct);
 
     // Gated modules (M22, M23, M38, M39)
+    Task<Wave4Result<IReadOnlyList<HrRosterEntryDto>>> ListHrRosterAsync(Guid hospitalId, DateOnly? shiftDate, CancellationToken ct);
     Task<Wave4Result<HrRosterEntryDto>> CreateHrRosterAsync(Guid hospitalId, CreateHrRosterEntryInput input, string actor, CancellationToken ct);
+    Task<Wave4Result<HrRosterEntryDto>> UpdateHrRosterStatusAsync(Guid hospitalId, Guid entryId, UpdateHrRosterStatusInput input, string actor, CancellationToken ct);
+    Task<Wave4Result<IReadOnlyList<PortalLinkRequestDto>>> ListPortalLinksAsync(Guid hospitalId, CancellationToken ct);
     Task<Wave4Result<PortalLinkRequestDto>> CreatePortalLinkAsync(Guid hospitalId, CreatePortalLinkRequestInput input, string actor, CancellationToken ct);
+    Task<Wave4Result<PortalLinkRequestDto>> ReviewPortalLinkAsync(Guid hospitalId, Guid requestId, ReviewPortalLinkRequestInput input, string actor, CancellationToken ct);
+    Task<Wave4Result<IReadOnlyList<PatientPortalAppointmentSummaryDto>>> ListPatientPortalAppointmentsAsync(Guid hospitalId, Guid patientId, CancellationToken ct);
     Task<Wave4Result<AiAssistSuggestionDto>> CreateAiSuggestionAsync(Guid hospitalId, CreateAiAssistSuggestionInput input, string actor, CancellationToken ct);
     Task<Wave4Result<AiAssistSuggestionDto>> ReviewAiSuggestionAsync(Guid hospitalId, Guid suggestionId, ReviewAiAssistSuggestionInput input, string actor, CancellationToken ct);
     Task<Wave4Result<IotDeviceReadingDto>> RecordIotReadingAsync(Guid hospitalId, RecordIotDeviceReadingInput input, string actor, CancellationToken ct);

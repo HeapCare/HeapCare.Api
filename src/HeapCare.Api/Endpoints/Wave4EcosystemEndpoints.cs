@@ -31,9 +31,19 @@ public static class Wave4EcosystemEndpoints
         g.MapPost("/interoperability/messages", async (Guid hospitalId, CreateInteropMessageInput input, ClaimsPrincipal u, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.QueueInteropMessageAsync(hospitalId, input, Actor(u), ct)))
             .RequireAuthorization(AuthorizationPolicies.InteropManage);
 
+        g.MapGet("/hr/roster", async (Guid hospitalId, DateOnly? shiftDate, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.ListHrRosterAsync(hospitalId, shiftDate, ct)))
+            .RequireAuthorization(AuthorizationPolicies.HrRosterManage);
         g.MapPost("/hr/roster", async (Guid hospitalId, CreateHrRosterEntryInput input, ClaimsPrincipal u, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.CreateHrRosterAsync(hospitalId, input, Actor(u), ct)))
             .RequireAuthorization(AuthorizationPolicies.HrRosterManage);
+        g.MapPost("/hr/roster/{entryId:guid}/status", async (Guid hospitalId, Guid entryId, UpdateHrRosterStatusInput input, ClaimsPrincipal u, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.UpdateHrRosterStatusAsync(hospitalId, entryId, input, Actor(u), ct)))
+            .RequireAuthorization(AuthorizationPolicies.HrRosterManage);
+        g.MapGet("/portal/link-requests", async (Guid hospitalId, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.ListPortalLinksAsync(hospitalId, ct)))
+            .RequireAuthorization(AuthorizationPolicies.PortalManage);
         g.MapPost("/portal/link-requests", async (Guid hospitalId, CreatePortalLinkRequestInput input, ClaimsPrincipal u, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.CreatePortalLinkAsync(hospitalId, input, Actor(u), ct)))
+            .RequireAuthorization(AuthorizationPolicies.PortalManage);
+        g.MapPost("/portal/link-requests/{requestId:guid}/review", async (Guid hospitalId, Guid requestId, ReviewPortalLinkRequestInput input, ClaimsPrincipal u, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.ReviewPortalLinkAsync(hospitalId, requestId, input, Actor(u), ct)))
+            .RequireAuthorization(AuthorizationPolicies.PortalManage);
+        g.MapGet("/portal/patients/{patientId:guid}/appointments", async (Guid hospitalId, Guid patientId, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.ListPatientPortalAppointmentsAsync(hospitalId, patientId, ct)))
             .RequireAuthorization(AuthorizationPolicies.PortalManage);
         g.MapPost("/ai/suggestions", async (Guid hospitalId, CreateAiAssistSuggestionInput input, ClaimsPrincipal u, IWave4EcosystemService s, CancellationToken ct) => ToResult(await s.CreateAiSuggestionAsync(hospitalId, input, Actor(u), ct)))
             .RequireAuthorization(AuthorizationPolicies.AiAssistManage);
