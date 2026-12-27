@@ -7,7 +7,9 @@ public sealed record TenantInvitationEmailMessage(
     string InvitationSecret,
     DateTimeOffset ExpiresAtUtc,
     IReadOnlyList<string> RoleCodes,
-    bool IsInitialAdministrator);
+    bool IsInitialAdministrator,
+    string? TemporaryPassword = null,
+    string? Username = null);
 
 public sealed record InvitationEmailSendResult(
     bool Succeeded,

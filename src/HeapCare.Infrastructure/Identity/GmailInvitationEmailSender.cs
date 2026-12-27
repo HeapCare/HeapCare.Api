@@ -131,10 +131,19 @@ public sealed class GmailInvitationEmailSender(
             string.Empty,
             $"You have been invited to join HeapCare as: {roleLabel}.",
             string.Empty,
-            $"Invitation ID: {message.InvitationId}",
-            $"One-Time Invitation Token: {message.InvitationSecret}",
-            $"Expires: {expiresFormatted}",
         };
+        if (!string.IsNullOrWhiteSpace(message.TemporaryPassword))
+        {
+            var loginName = string.IsNullOrWhiteSpace(message.Username) ? safeTo : message.Username.Trim();
+            plainLines.Add("First-Time Sign-In Credentials:");
+            plainLines.Add($"  Username / Email: {loginName}");
+            plainLines.Add($"  Temporary Password: {message.TemporaryPassword}");
+            plainLines.Add("  (You will be prompted to create your own new password on first sign-in.)");
+            plainLines.Add(string.Empty);
+        }
+        plainLines.Add($"Invitation ID: {message.InvitationId}");
+        plainLines.Add($"One-Time Invitation Token: {message.InvitationSecret}");
+        plainLines.Add($"Expires: {expiresFormatted}");
         if (appUrl is not null)
         {
             plainLines.Add(string.Empty);
@@ -146,6 +155,15 @@ public sealed class GmailInvitationEmailSender(
         plainLines.Add(string.Empty);
         plainLines.Add("— HeapCare Platform");
         var plainText = string.Join("\n", plainLines);
+
+        var credsHtml = !string.IsNullOrWhiteSpace(message.TemporaryPassword)
+            ? "<div style=\"background:#f3faf8;border:1px solid #b9e4d9;border-radius:8px;padding:14px 16px;margin:16px 0;\">" +
+              "<div style=\"font-size:11px;color:#0f5c4e;text-transform:uppercase;letter-spacing:.05em;font-weight:700;\">First-Time Sign-In Credentials</div>" +
+              $"<div style=\"margin-top:6px;font-size:13.5px;color:#102e3a;\"><strong>Username / Email:</strong> {WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(message.Username) ? safeTo : message.Username.Trim())}</div>" +
+              $"<div style=\"margin-top:4px;font-size:13.5px;color:#102e3a;\"><strong>Temporary Password:</strong> <code style=\"background:#e4f4f0;padding:2px 6px;border-radius:4px;font-weight:700;\">{WebUtility.HtmlEncode(message.TemporaryPassword)}</code></div>" +
+              "<div style=\"font-size:12px;color:#3d665f;margin-top:6px;\">You will be asked to create your own new password on your first sign-in.</div>" +
+              "</div>"
+            : string.Empty;
 
         var linkHtml = appUrl is not null
             ? $"<p style=\"margin:18px 0;\"><a href=\"{WebUtility.HtmlEncode(appUrl)}\" style=\"display:inline-block;padding:11px 20px;background:#102e3a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;\">Open HeapCare to Accept</a></p>"
@@ -160,6 +178,7 @@ public sealed class GmailInvitationEmailSender(
             $"<h1 style=\"margin:6px 0 0;font-size:20px;font-weight:700;\">{WebUtility.HtmlEncode(safeSubject)}</h1></td></tr>" +
             "<tr><td style=\"padding:24px;color:#1e293b;font-size:14px;line-height:1.6;\">" +
             $"<p style=\"margin:0 0 12px;\">You have been invited to join HeapCare as <strong>{WebUtility.HtmlEncode(roleLabel)}</strong>.</p>" +
+            credsHtml +
             "<div style=\"background:#f0f6fc;border:1px solid #cfe0f3;border-radius:8px;padding:14px 16px;margin:16px 0;\">" +
             $"<div style=\"font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.05em;\">One-Time Invitation Token</div>" +
             $"<div style=\"font-family:monospace;font-size:14px;font-weight:700;color:#102e3a;margin-top:4px;word-break:break-all;\">{WebUtility.HtmlEncode(message.InvitationSecret)}</div>" +

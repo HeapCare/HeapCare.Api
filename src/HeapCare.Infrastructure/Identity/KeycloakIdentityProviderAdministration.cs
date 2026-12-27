@@ -14,7 +14,7 @@ namespace HeapCare.Infrastructure.Identity;
 /// </summary>
 public sealed class KeycloakIdentityProviderAdministration(
     HttpClient httpClient,
-    IOptions<KeycloakAdminOptions> options) : IIdentityProviderAdministration
+    IOptions<KeycloakAdminOptions> options) : IIdentityProviderAdministration, IInvitedUserProvisioner
 {
     private readonly KeycloakAdminOptions _options = options.Value;
     private readonly SemaphoreSlim _tokenGate = new(1, 1);
@@ -292,6 +292,89 @@ public sealed class KeycloakIdentityProviderAdministration(
                     identity,
                     IdentityProviderOperationOutcomes.Succeeded,
                     "Password updated via self-service portal."));
+        }
+    }
+
+    public bool IsEnabled => IsConfigured;
+
+    public async Task<InvitedUserProvisionResult> EnsureInvitedUserAsync(
+        string email,
+        string temporaryPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+            return new InvitedUserProvisionResult(false, false, "NotConfigured", ErrorCode: "keycloak_admin_not_configured");
+
+        var normalizedEmail = (email ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(normalizedEmail))
+            return new InvitedUserProvisionResult(false, false, "Failed", ErrorCode: "invalid_email");
+
+        if (!IsStrongPassword(temporaryPassword))
+            return new InvitedUserProvisionResult(false, false, "Failed", ErrorCode: "password_policy_not_met");
+
+        var usersBase = $"/admin/realms/{Uri.EscapeDataString(_options.Realm)}/users";
+        var (lookupResponse, lookupError) = await SendAdminRequestAsync(
+            HttpMethod.Get,
+            $"{usersBase}?email={Uri.EscapeDataString(normalizedEmail)}&exact=true",
+            content: null,
+            cancellationToken);
+
+        if (lookupResponse is null)
+            return new InvitedUserProvisionResult(false, false, "Failed", ErrorCode: lookupError ?? "provider_unavailable");
+
+        using (lookupResponse)
+        {
+            if (!lookupResponse.IsSuccessStatusCode)
+                return new InvitedUserProvisionResult(false, false, "Failed", ErrorCode: MapProviderError(lookupResponse.StatusCode));
+
+            var body = await lookupResponse.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "[]" : body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0)
+            {
+                // Never overwrite or reset the password of an existing Keycloak account.
+                return new InvitedUserProvisionResult(false, true, "AlreadyExists", Username: normalizedEmail);
+            }
+        }
+
+        using var createContent = new StringContent(
+            JsonSerializer.Serialize(new
+            {
+                username = normalizedEmail,
+                email = normalizedEmail,
+                emailVerified = true,
+                enabled = true,
+                requiredActions = new[] { "UPDATE_PASSWORD" },
+                credentials = new[]
+                {
+                    new
+                    {
+                        type = "password",
+                        value = temporaryPassword,
+                        temporary = true
+                    }
+                }
+            }),
+            Encoding.UTF8,
+            "application/json");
+
+        var (createResponse, createError) = await SendAdminRequestAsync(
+            HttpMethod.Post,
+            usersBase,
+            createContent,
+            cancellationToken);
+
+        if (createResponse is null)
+            return new InvitedUserProvisionResult(false, false, "Failed", ErrorCode: createError ?? "provider_unavailable");
+
+        using (createResponse)
+        {
+            if (createResponse.StatusCode == HttpStatusCode.Conflict)
+                return new InvitedUserProvisionResult(false, true, "AlreadyExists", Username: normalizedEmail);
+
+            if (!createResponse.IsSuccessStatusCode)
+                return new InvitedUserProvisionResult(false, false, "Failed", ErrorCode: MapProviderError(createResponse.StatusCode));
+
+            return new InvitedUserProvisionResult(true, false, "Provisioned", Username: normalizedEmail);
         }
     }
 
