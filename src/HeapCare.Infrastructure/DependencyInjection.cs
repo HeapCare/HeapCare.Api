@@ -91,6 +91,8 @@ public static class DependencyInjection
                 "Enabled Keycloak administration requires an absolute base URL, realm, admin credentials and the validated OIDC authority.")
             .ValidateOnStart();
         services.AddHttpClient<IIdentityProviderAdministration, KeycloakIdentityProviderAdministration>();
+        services.AddScoped<IInvitedUserProvisioner>(sp =>
+            (IInvitedUserProvisioner)sp.GetRequiredService<IIdentityProviderAdministration>());
         services.AddScoped<IPatientService, PatientService>();
         services.AddScoped<IPatientDuplicateDetectionService, PatientDuplicateDetectionService>();
         services.AddScoped<IPatientIdentifierService, PatientIdentifierService>();

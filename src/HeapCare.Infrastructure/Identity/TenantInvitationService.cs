@@ -26,7 +26,8 @@ public sealed class TenantInvitationService(
     ITenantRoleAssignmentContext roleAssignmentContext,
     IOptions<TenantInvitationOptions> options,
     IHostEnvironment environment,
-    ITenantInvitationEmailSender? emailSender = null) : ITenantInvitationService
+    ITenantInvitationEmailSender? emailSender = null,
+    IInvitedUserProvisioner? invitedUserProvisioner = null) : ITenantInvitationService
 {
     private static readonly JsonSerializerOptions FingerprintJsonOptions =
         new(JsonSerializerDefaults.Web);
@@ -1344,6 +1345,22 @@ public sealed class TenantInvitationService(
         if (emailSender is null || !emailSender.IsEnabled)
             return null;
 
+        string? temporaryPassword = null;
+        string? username = null;
+        if (invitedUserProvisioner is not null && invitedUserProvisioner.IsEnabled)
+        {
+            var candidatePassword = GenerateTemporaryPassword();
+            var provisioned = await invitedUserProvisioner.EnsureInvitedUserAsync(
+                invitation.InvitedEmail,
+                candidatePassword,
+                cancellationToken);
+            if (provisioned.Provisioned)
+            {
+                temporaryPassword = candidatePassword;
+                username = provisioned.Username;
+            }
+        }
+
         var result = await emailSender.SendInvitationAsync(
             new TenantInvitationEmailMessage(
                 invitation.Id,
@@ -1352,9 +1369,33 @@ public sealed class TenantInvitationService(
                 secret,
                 invitation.ExpiresAtUtc,
                 roleCodes,
-                isInitialAdministrator),
+                isInitialAdministrator,
+                temporaryPassword,
+                username),
             cancellationToken);
         return result.DeliveryStatus;
+    }
+
+    private static string GenerateTemporaryPassword()
+    {
+        // CSPRNG 16-char password guaranteed to satisfy upper/lower/digit/special rules.
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnopqrstuvwxyz";
+        const string digits = "23456789";
+        const string special = "!@#$%^&*_-+=";
+        const string all = upper + lower + digits + special;
+
+        var chars = new char[16];
+        chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];
+        chars[1] = lower[RandomNumberGenerator.GetInt32(lower.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        chars[3] = special[RandomNumberGenerator.GetInt32(special.Length)];
+        for (var i = 4; i < chars.Length; i++)
+        {
+            chars[i] = all[RandomNumberGenerator.GetInt32(all.Length)];
+        }
+        RandomNumberGenerator.Shuffle(chars.AsSpan());
+        return new string(chars);
     }
 
     private static TenantInvitationDto ToDto(
