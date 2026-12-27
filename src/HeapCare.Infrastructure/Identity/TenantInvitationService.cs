@@ -25,7 +25,8 @@ public sealed class TenantInvitationService(
     ITenantContext tenantContext,
     ITenantRoleAssignmentContext roleAssignmentContext,
     IOptions<TenantInvitationOptions> options,
-    IHostEnvironment environment) : ITenantInvitationService
+    IHostEnvironment environment,
+    ITenantInvitationEmailSender? emailSender = null) : ITenantInvitationService
 {
     private static readonly JsonSerializerOptions FingerprintJsonOptions =
         new(JsonSerializerDefaults.Web);
@@ -236,8 +237,10 @@ public sealed class TenantInvitationService(
         }
 
         var roleCodes = validated.ToDictionary(value => value.Role.Id, value => value.Role.Code);
+        var deliveryStatus = await TrySendInvitationEmailAsync(
+            invitation, secret, roleCodes.Values.ToArray(), isInitialAdministrator: false, cancellationToken);
         return TenantInvitationResult<TenantInvitationDto>.Success(
-            ToDto(invitation, roleCodes, CanExposeLocalSecret() ? secret : null, now),
+            ToDto(invitation, roleCodes, CanExposeLocalSecret() ? secret : null, now, deliveryStatus),
             201);
     }
 
@@ -423,8 +426,10 @@ public sealed class TenantInvitationService(
                 409);
         }
 
+        var deliveryStatus = await TrySendInvitationEmailAsync(
+            invitation, secret, roleCodes.Values.ToArray(), isInitialAdministrator: true, cancellationToken);
         return TenantInvitationResult<TenantInvitationDto>.Success(
-            ToDto(invitation, roleCodes, CanExposeLocalSecret() ? secret : null, now),
+            ToDto(invitation, roleCodes, CanExposeLocalSecret() ? secret : null, now, deliveryStatus),
             201);
     }
 
@@ -472,8 +477,10 @@ public sealed class TenantInvitationService(
         await db.SaveChangesAsync(cancellationToken);
 
         var roleCodes = await GetRoleCodesAsync(tenantId, invitation, cancellationToken);
+        var deliveryStatus = await TrySendInvitationEmailAsync(
+            invitation, secret, roleCodes.Values.ToArray(), isInitialAdministrator: false, cancellationToken);
         return TenantInvitationResult<TenantInvitationDto>.Success(
-            ToDto(invitation, roleCodes, CanExposeLocalSecret() ? secret : null, now));
+            ToDto(invitation, roleCodes, CanExposeLocalSecret() ? secret : null, now, deliveryStatus));
     }
 
     public async Task<TenantInvitationResult<TenantInvitationDto>> RevokeAsync(
@@ -1327,11 +1334,35 @@ public sealed class TenantInvitationService(
         }
     }
 
+    private async Task<string?> TrySendInvitationEmailAsync(
+        TenantInvitation invitation,
+        string secret,
+        IReadOnlyList<string> roleCodes,
+        bool isInitialAdministrator,
+        CancellationToken cancellationToken)
+    {
+        if (emailSender is null || !emailSender.IsEnabled)
+            return null;
+
+        var result = await emailSender.SendInvitationAsync(
+            new TenantInvitationEmailMessage(
+                invitation.Id,
+                invitation.TenantId,
+                invitation.InvitedEmail,
+                secret,
+                invitation.ExpiresAtUtc,
+                roleCodes,
+                isInitialAdministrator),
+            cancellationToken);
+        return result.DeliveryStatus;
+    }
+
     private static TenantInvitationDto ToDto(
         TenantInvitation invitation,
         IReadOnlyDictionary<Guid, string> roleCodes,
         string? localSecret,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? deliveryStatusOverride = null)
     {
         var requestedRoles = invitation.RoleAssignments
             .Where(value => roleCodes.ContainsKey(value.RoleId))
@@ -1358,7 +1389,7 @@ public sealed class TenantInvitationService(
             invitation.Reason,
             Array.AsReadOnly(requestedRoles),
             localSecret,
-            localSecret is null ? "NotConfigured" : "DevelopmentHandOff");
+            deliveryStatusOverride ?? (localSecret is null ? "NotConfigured" : "DevelopmentHandOff"));
     }
 
     private static string CreateRequestFingerprint(

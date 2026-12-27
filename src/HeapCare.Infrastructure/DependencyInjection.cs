@@ -65,6 +65,9 @@ public static class DependencyInjection
         services.AddScoped<ITenantRegistryService, TenantRegistryService>();
         services.AddScoped<ITenantMembershipAdministrationService, TenantMembershipAdministrationService>();
         services.AddScoped<ITenantInvitationService, TenantInvitationService>();
+        services.AddOptions<GmailInvitationOptions>()
+            .Bind(configuration.GetSection(GmailInvitationOptions.SectionName));
+        services.AddHttpClient<ITenantInvitationEmailSender, GmailInvitationEmailSender>();
         services.AddOptions<TenantInvitationOptions>()
             .Bind(configuration.GetSection(TenantInvitationOptions.SectionName))
             .Validate(options => options.DefaultExpiryDays > 0 &&
