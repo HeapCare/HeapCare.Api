@@ -50,6 +50,40 @@ public sealed class GmailInvitationEmailSender(
             return new InvitationEmailSendResult(false, "DeliveryFailed", ErrorCode: "INVALID_MESSAGE");
         }
 
+        return await SendMimeAsync(rawMime, message.InvitationId, "invitation", cancellationToken);
+    }
+
+    public async Task<InvitationEmailSendResult> SendInvitationAcceptedNotificationAsync(
+        TenantInvitationAcceptedEmailMessage message,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_options.HasRequiredCredentials)
+        {
+            return new InvitationEmailSendResult(false, "NotConfigured", ErrorCode: "GMAIL_NOT_CONFIGURED");
+        }
+
+        string rawMime;
+        try
+        {
+            rawMime = BuildAcceptedNotificationMimeMessage(message);
+        }
+        catch (ArgumentException)
+        {
+            logger.LogWarning(
+                "Gmail accepted-notification rejected invalid headers for invitation {InvitationId}.",
+                message.InvitationId);
+            return new InvitationEmailSendResult(false, "DeliveryFailed", ErrorCode: "INVALID_MESSAGE");
+        }
+
+        return await SendMimeAsync(rawMime, message.InvitationId, "invitation-accepted notification", cancellationToken);
+    }
+
+    private async Task<InvitationEmailSendResult> SendMimeAsync(
+        string rawMime,
+        Guid invitationId,
+        string emailKind,
+        CancellationToken cancellationToken)
+    {
         var tokenResult = await GetAccessTokenAsync(cancellationToken);
         if (!tokenResult.Succeeded)
         {
@@ -74,8 +108,9 @@ public sealed class GmailInvitationEmailSender(
                 }
 
                 logger.LogError(
-                    "Gmail invitation delivery failed for invitation {InvitationId} with HTTP {StatusCode}.",
-                    message.InvitationId,
+                    "Gmail {EmailKind} delivery failed for invitation {InvitationId} with HTTP {StatusCode}.",
+                    emailKind,
+                    invitationId,
                     statusCode);
                 return new InvitationEmailSendResult(false, "DeliveryFailed", ErrorCode: $"GMAIL_HTTP_{statusCode}");
             }
@@ -92,19 +127,102 @@ public sealed class GmailInvitationEmailSender(
             }
 
             logger.LogInformation(
-                "Gmail invitation email sent for invitation {InvitationId} (message {MessageId}).",
-                message.InvitationId,
+                "Gmail {EmailKind} email sent for invitation {InvitationId} (message {MessageId}).",
+                emailKind,
+                invitationId,
                 externalId ?? "unknown");
             return new InvitationEmailSendResult(true, "Sent", ExternalMessageId: externalId);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
             logger.LogError(
-                "Gmail invitation delivery transport error for invitation {InvitationId}: {ExceptionType}.",
-                message.InvitationId,
+                "Gmail {EmailKind} delivery transport error for invitation {InvitationId}: {ExceptionType}.",
+                emailKind,
+                invitationId,
                 ex.GetType().Name);
             return new InvitationEmailSendResult(false, "DeliveryFailed", ErrorCode: "GMAIL_TRANSPORT_ERROR");
         }
+    }
+
+    private string BuildAcceptedNotificationMimeMessage(TenantInvitationAcceptedEmailMessage message)
+    {
+        var safeFrom = SanitizeEmailAddress(_options.SenderAddress);
+        var safeFromName = SanitizeHeaderValue(_options.SenderName, 80).Replace("\"", string.Empty);
+        var adminRecipient = string.IsNullOrWhiteSpace(_options.AdminNotificationAddress)
+            ? _options.SenderAddress
+            : _options.AdminNotificationAddress;
+        var safeTo = SanitizeEmailAddress(adminRecipient);
+        var safeInvited = SanitizeHeaderValue(message.InvitedEmail, 254);
+        var safeSubject = SanitizeHeaderValue($"[HeapCare] Invitation Accepted — {safeInvited}", 200);
+        var roles = message.AssignedRoles.Count > 0
+            ? string.Join(", ", message.AssignedRoles.OrderBy(r => r, StringComparer.Ordinal))
+            : "—";
+        var acceptedFormatted = message.AcceptedAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'");
+        var platformUrl = Uri.TryCreate(_options.AppBaseUrl, UriKind.Absolute, out var parsedAppUrl) &&
+                          parsedAppUrl.Scheme is "https" or "http"
+            ? $"{parsedAppUrl.ToString().TrimEnd('/')}/#platform-tenants"
+            : null;
+
+        var plainLines = new List<string>
+        {
+            "HeapCare — Invitation Accepted",
+            string.Empty,
+            $"Invited Email: {safeInvited}",
+            $"Assigned Roles: {roles}",
+            $"Tenant ID: {message.TenantId}",
+            $"Invitation ID: {message.InvitationId}",
+            $"Accepted At: {acceptedFormatted}",
+        };
+        if (platformUrl is not null)
+        {
+            plainLines.Add(string.Empty);
+            plainLines.Add($"Open Platform Tenants to activate: {platformUrl}");
+        }
+        var plainText = string.Join("\n", plainLines);
+
+        var buttonHtml = platformUrl is not null
+            ? $"<p style=\"margin:18px 0;\"><a href=\"{WebUtility.HtmlEncode(platformUrl)}\" style=\"display:inline-block;padding:11px 20px;background:#102e3a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;\">Open Platform Tenants</a></p>"
+            : string.Empty;
+
+        var htmlText =
+            "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\"></head>" +
+            "<body style=\"margin:0;padding:24px;background:#f4f7fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;\">" +
+            "<table role=\"presentation\" style=\"max-width:620px;margin:0 auto;width:100%;background:#ffffff;border:1px solid #dce3ee;border-radius:10px;overflow:hidden;\">" +
+            "<tr><td style=\"background:linear-gradient(135deg,#102e3a,#14506b);padding:20px 24px;color:#ffffff;\">" +
+            "<div style=\"font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#62d7c2;font-weight:700;\">HeapCare · Platform Admin Update</div>" +
+            "<h1 style=\"margin:6px 0 0;font-size:20px;font-weight:700;\">Invitation Accepted</h1></td></tr>" +
+            "<tr><td style=\"padding:24px;color:#1e293b;font-size:14px;line-height:1.6;\">" +
+            $"<p style=\"margin:0 0 12px;\"><strong>{WebUtility.HtmlEncode(safeInvited)}</strong> has accepted their HeapCare invitation.</p>" +
+            "<table style=\"width:100%;border-collapse:collapse;font-size:13.5px;margin:12px 0;\">" +
+            $"<tr><td style=\"padding:8px 12px;border:1px solid #dce3ee;background:#f8fafc;font-weight:600;width:160px;\">Invited Email</td><td style=\"padding:8px 12px;border:1px solid #dce3ee;\">{WebUtility.HtmlEncode(safeInvited)}</td></tr>" +
+            $"<tr><td style=\"padding:8px 12px;border:1px solid #dce3ee;background:#f8fafc;font-weight:600;\">Assigned Roles</td><td style=\"padding:8px 12px;border:1px solid #dce3ee;\">{WebUtility.HtmlEncode(roles)}</td></tr>" +
+            $"<tr><td style=\"padding:8px 12px;border:1px solid #dce3ee;background:#f8fafc;font-weight:600;\">Tenant ID</td><td style=\"padding:8px 12px;border:1px solid #dce3ee;font-family:monospace;\">{WebUtility.HtmlEncode(message.TenantId.ToString())}</td></tr>" +
+            $"<tr><td style=\"padding:8px 12px;border:1px solid #dce3ee;background:#f8fafc;font-weight:600;\">Accepted At</td><td style=\"padding:8px 12px;border:1px solid #dce3ee;\">{WebUtility.HtmlEncode(acceptedFormatted)}</td></tr>" +
+            "</table>" +
+            buttonHtml +
+            "<p style=\"margin:12px 0 0;color:#64748b;font-size:12px;\">If this tenant is still in Provisioning, you can now activate it from Platform Tenants.</p>" +
+            "</td></tr>" +
+            "<tr><td style=\"background:#f8fafc;border-top:1px solid #e2e8f0;padding:12px 24px;font-size:12px;color:#64748b;\">HeapCare Hospital Management System · Automated admin notification</td></tr>" +
+            "</table></body></html>";
+
+        var boundary = $"heapcare_{Guid.NewGuid():N}";
+        var sb = new StringBuilder();
+        sb.Append($"From: \"{safeFromName}\" <{safeFrom}>\r\n");
+        sb.Append($"To: {safeTo}\r\n");
+        sb.Append($"Subject: {EncodeRfc2047IfNeeded(safeSubject)}\r\n");
+        sb.Append("MIME-Version: 1.0\r\n");
+        sb.Append($"Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n");
+        sb.Append($"--{boundary}\r\n");
+        sb.Append("Content-Type: text/plain; charset=\"UTF-8\"\r\n");
+        sb.Append("Content-Transfer-Encoding: base64\r\n\r\n");
+        sb.Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(plainText), Base64FormattingOptions.InsertLineBreaks));
+        sb.Append($"\r\n--{boundary}\r\n");
+        sb.Append("Content-Type: text/html; charset=\"UTF-8\"\r\n");
+        sb.Append("Content-Transfer-Encoding: base64\r\n\r\n");
+        sb.Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(htmlText), Base64FormattingOptions.InsertLineBreaks));
+        sb.Append($"\r\n--{boundary}--\r\n");
+
+        return EncodeBase64Url(Encoding.UTF8.GetBytes(sb.ToString()));
     }
 
     private string BuildInvitationMimeMessage(TenantInvitationEmailMessage message)

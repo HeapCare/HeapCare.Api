@@ -130,6 +130,66 @@ public sealed class GmailInvitationEmailSenderTests
     }
 
     [Fact]
+    public async Task SendInvitationAcceptedNotificationAsync_SendsToAdminAddressOrSenderFallback()
+    {
+        var seenRaw = string.Empty;
+        var handler = new StubHandler(req =>
+        {
+            if (req.RequestUri!.Host == "oauth2.googleapis.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new { access_token = "tok_123", expires_in = 3600 }),
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            var body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            seenRaw = doc.RootElement.GetProperty("raw").GetString() ?? string.Empty;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { id = "acc-msg-1" }), Encoding.UTF8, "application/json")
+            };
+        });
+
+        var options = Options.Create(new GmailInvitationOptions
+        {
+            Enabled = true,
+            ClientId = "cid",
+            ClientSecret = "csec",
+            RefreshToken = "rtok",
+            SenderAddress = "heapcare@gmail.com",
+            SenderName = "HeapCare",
+            AppBaseUrl = "https://heapcare-web.heapcare.workers.dev"
+        });
+        var sut = new GmailInvitationEmailSender(new HttpClient(handler), options, NullLogger<GmailInvitationEmailSender>.Instance);
+
+        var result = await sut.SendInvitationAcceptedNotificationAsync(
+            new TenantInvitationAcceptedEmailMessage(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "newadmin@hospital.com",
+                ["TenantAdmin"],
+                DateTimeOffset.UtcNow));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("Sent", result.DeliveryStatus);
+        Assert.Equal("acc-msg-1", result.ExternalMessageId);
+        var padded = seenRaw.Replace('-', '+').Replace('_', '/');
+        padded = padded.PadRight(padded.Length + (4 - padded.Length % 4) % 4, '=');
+        var mime = Encoding.UTF8.GetString(Convert.FromBase64String(padded));
+        Assert.Contains("To: heapcare@gmail.com", mime);
+        Assert.Contains("Subject: =?UTF-8?B?", mime);
+        var subjectLine = mime.Split("\r\n").First(l => l.StartsWith("Subject: =?UTF-8?B?", StringComparison.Ordinal));
+        var subjectB64 = subjectLine["Subject: =?UTF-8?B?".Length..^2];
+        var decodedSubject = Encoding.UTF8.GetString(Convert.FromBase64String(subjectB64));
+        Assert.Contains("Invitation Accepted", decodedSubject);
+    }
+
+    [Fact]
     public void SanitizeHeaderValue_StripsCrLfAndControlCharacters()
     {
         var cleaned = GmailInvitationEmailSender.SanitizeHeaderValue("HeapCare\r\nBcc: evil@example.com\0");
