@@ -122,7 +122,7 @@ public sealed class GmailInvitationEmailSender(
         var expiresFormatted = message.ExpiresAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'");
         var appUrl = Uri.TryCreate(_options.AppBaseUrl, UriKind.Absolute, out var parsedAppUrl) &&
                      parsedAppUrl.Scheme is "https" or "http"
-            ? parsedAppUrl.ToString().TrimEnd('/')
+            ? $"{parsedAppUrl.ToString().TrimEnd('/')}/accept-invitation"
             : null;
 
         var plainLines = new List<string>
