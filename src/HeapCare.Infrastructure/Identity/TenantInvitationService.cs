@@ -814,6 +814,18 @@ public sealed class TenantInvitationService(
                 409);
         }
 
+        if (emailSender is not null && emailSender.IsEnabled)
+        {
+            await emailSender.SendInvitationAcceptedNotificationAsync(
+                new TenantInvitationAcceptedEmailMessage(
+                    invitation.Id,
+                    invitation.TenantId,
+                    invitation.InvitedEmail,
+                    Array.AsReadOnly(assignedRoles.ToArray()),
+                    now),
+                cancellationToken);
+        }
+
         return TenantInvitationResult<TenantInvitationAcceptanceDto>.Success(
             new TenantInvitationAcceptanceDto(
                 invitation.Id,

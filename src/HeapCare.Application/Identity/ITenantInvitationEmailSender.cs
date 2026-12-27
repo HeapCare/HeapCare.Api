@@ -11,6 +11,13 @@ public sealed record TenantInvitationEmailMessage(
     string? TemporaryPassword = null,
     string? Username = null);
 
+public sealed record TenantInvitationAcceptedEmailMessage(
+    Guid InvitationId,
+    Guid TenantId,
+    string InvitedEmail,
+    IReadOnlyList<string> AssignedRoles,
+    DateTimeOffset AcceptedAtUtc);
+
 public sealed record InvitationEmailSendResult(
     bool Succeeded,
     string DeliveryStatus,
@@ -28,4 +35,9 @@ public interface ITenantInvitationEmailSender
     Task<InvitationEmailSendResult> SendInvitationAsync(
         TenantInvitationEmailMessage message,
         CancellationToken cancellationToken = default);
+
+    Task<InvitationEmailSendResult> SendInvitationAcceptedNotificationAsync(
+        TenantInvitationAcceptedEmailMessage message,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new InvitationEmailSendResult(false, "NotConfigured", ErrorCode: "NOT_IMPLEMENTED"));
 }
