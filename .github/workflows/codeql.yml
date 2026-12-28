@@ -33,6 +33,7 @@ jobs:
           repository: HeapCare/HeapCare.Observability
           ref: main
           path: HeapCare.Observability
+          token: ${{ secrets.OBSERVABILITY_READ_TOKEN || github.token }}
 
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v4
