@@ -67,7 +67,16 @@ public static class DependencyInjection
         services.AddScoped<ITenantInvitationService, TenantInvitationService>();
         services.AddOptions<GmailInvitationOptions>()
             .Bind(configuration.GetSection(GmailInvitationOptions.SectionName));
-        services.AddHttpClient<ITenantInvitationEmailSender, GmailInvitationEmailSender>();
+        services.AddOptions<ZohoMailOptions>()
+            .Bind(configuration.GetSection(ZohoMailOptions.SectionName));
+        if (configuration.GetValue<bool>("ZohoMail:Enabled"))
+        {
+            services.AddHttpClient<ITenantInvitationEmailSender, ZohoMailInvitationEmailSender>();
+        }
+        else
+        {
+            services.AddHttpClient<ITenantInvitationEmailSender, GmailInvitationEmailSender>();
+        }
         services.AddOptions<TenantInvitationOptions>()
             .Bind(configuration.GetSection(TenantInvitationOptions.SectionName))
             .Validate(options => options.DefaultExpiryDays > 0 &&
