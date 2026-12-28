@@ -8,7 +8,7 @@ public sealed class GmailInvitationOptions
     public string ClientId { get; set; } = string.Empty;
     public string ClientSecret { get; set; } = string.Empty;
     public string RefreshToken { get; set; } = string.Empty;
-    public string SenderAddress { get; set; } = "heapcare@gmail.com";
+    public string SenderAddress { get; set; } = "team@heapcare.in";
     public string SenderName { get; set; } = "HeapCare";
     public string AdminNotificationAddress { get; set; } = string.Empty;
     public string AppBaseUrl { get; set; } = string.Empty;
