@@ -77,9 +77,9 @@ public sealed class GmailInvitationEmailSenderTests
             ClientId = "cid",
             ClientSecret = "csec",
             RefreshToken = "rtok",
-            SenderAddress = "heapcare@gmail.com",
+            SenderAddress = "team@heapcare.in",
             SenderName = "HeapCare",
-            AppBaseUrl = "https://heapcare-web.heapcare.workers.dev"
+            AppBaseUrl = "https://app.heapcare.in"
         });
         var sut = new GmailInvitationEmailSender(new HttpClient(handler), options, NullLogger<GmailInvitationEmailSender>.Instance);
 
@@ -118,7 +118,7 @@ public sealed class GmailInvitationEmailSenderTests
             ClientId = "cid",
             ClientSecret = "csec",
             RefreshToken = "rtok",
-            SenderAddress = "heapcare@gmail.com"
+            SenderAddress = "team@heapcare.in"
         });
         var sut = new GmailInvitationEmailSender(new HttpClient(handler), options, NullLogger<GmailInvitationEmailSender>.Instance);
 
@@ -161,9 +161,9 @@ public sealed class GmailInvitationEmailSenderTests
             ClientId = "cid",
             ClientSecret = "csec",
             RefreshToken = "rtok",
-            SenderAddress = "heapcare@gmail.com",
+            SenderAddress = "team@heapcare.in",
             SenderName = "HeapCare",
-            AppBaseUrl = "https://heapcare-web.heapcare.workers.dev"
+            AppBaseUrl = "https://app.heapcare.in"
         });
         var sut = new GmailInvitationEmailSender(new HttpClient(handler), options, NullLogger<GmailInvitationEmailSender>.Instance);
 
@@ -181,7 +181,7 @@ public sealed class GmailInvitationEmailSenderTests
         var padded = seenRaw.Replace('-', '+').Replace('_', '/');
         padded = padded.PadRight(padded.Length + (4 - padded.Length % 4) % 4, '=');
         var mime = Encoding.UTF8.GetString(Convert.FromBase64String(padded));
-        Assert.Contains("To: heapcare@gmail.com", mime);
+        Assert.Contains("To: team@heapcare.in", mime);
         Assert.Contains("Subject: =?UTF-8?B?", mime);
         var subjectLine = mime.Split("\r\n").First(l => l.StartsWith("Subject: =?UTF-8?B?", StringComparison.Ordinal));
         var subjectB64 = subjectLine["Subject: =?UTF-8?B?".Length..^2];
