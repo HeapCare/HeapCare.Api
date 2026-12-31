@@ -649,6 +649,9 @@ public static class TenantPermissionCatalog
     public static bool CanAssignNonClinicalSystemRole(string? roleCode) =>
         !string.IsNullOrWhiteSpace(roleCode) && NonClinicalSystemRoleAssignmentAllowlist.Contains(roleCode);
 
+    public static bool CanAssignClinicalSystemRole(string? roleCode) =>
+        string.Equals(roleCode, TenantRoles.ClinicalUser, StringComparison.Ordinal);
+
     public static IReadOnlyList<string> GetDefaultPermissions(string? roleCode)
     {
         if (string.IsNullOrWhiteSpace(roleCode))

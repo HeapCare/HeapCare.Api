@@ -84,8 +84,10 @@ public sealed class TenantRoleAdministrationService(
             })
             .Where(value =>
                 value.Role.IsSystem
-                    ? TenantPermissionCatalog.CanAssignNonClinicalSystemRole(value.Role.Code) &&
-                      CanDelegateOperationalSystemRoles()
+                    ? (TenantPermissionCatalog.CanAssignNonClinicalSystemRole(value.Role.Code) &&
+                       CanDelegateOperationalSystemRoles()) ||
+                      (TenantPermissionCatalog.CanAssignClinicalSystemRole(value.Role.Code) &&
+                       CanDelegateClinicalSystemRoles())
                     : value.Permissions.Count > 0 &&
                       value.Permissions.All(TenantPermissionCatalog.IsAssignable) &&
                       CanDelegatePermissionSet(value.Permissions))
@@ -390,6 +392,16 @@ public sealed class TenantRoleAdministrationService(
         roleAssignmentContext.GetAuthorizedScopes(
                 TenantPermissions.MembershipManage,
                 TenantPermissions.MembershipRoleAssignSystem)
+            .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) ||
+        roleAssignmentContext.GetAuthorizedScopes(
+                TenantPermissions.MembershipManage,
+                TenantPermissions.MembershipRoleAssignNonClinicalSystem)
+            .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
+
+    private bool CanDelegateClinicalSystemRoles() =>
+        roleAssignmentContext.GetAuthorizedScopes(
+                TenantPermissions.MembershipManage,
+                TenantPermissions.MembershipRoleAssignClinicalSystem)
             .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) ||
         roleAssignmentContext.GetAuthorizedScopes(
                 TenantPermissions.MembershipManage,
