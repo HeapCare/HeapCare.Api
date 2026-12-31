@@ -399,10 +399,10 @@ public sealed class TenantInvitationApiTests(FacilityApiFactory factory)
                     }
                 },
                 expiresAtUtc = (DateTimeOffset?)null,
-                reason = "The operational administrator must not invite a clinical role.",
-                idempotencyKey = "tenant-admin-clinical-invitation-denied"
+                reason = "TenantAdmin can invite a hospital-scoped clinical role.",
+                idempotencyKey = "tenant-admin-clinical-invitation-allowed"
             });
-        Assert.Equal(HttpStatusCode.Forbidden, clinicalInvitation.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, clinicalInvitation.StatusCode);
 
         using var tenantWideHospitalAdminInvitation = await admin.PostAsJsonAsync(
             "/api/v1/tenant/invitations",

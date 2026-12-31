@@ -1576,14 +1576,14 @@ public sealed class TenantRoleAdministrationApiTests(FacilityApiFactory factory)
             new
             {
                 issuer = TestJwtTokenFactory.Issuer,
-                subject = "rbac-forbidden-clinical-user",
+                subject = "rbac-delegated-clinical-user",
                 role = TenantRoles.ClinicalUser,
                 scopes = new[]
                 {
                     new { scopeType = OrganizationScopeTypes.Hospital, hospitalId = hospital.Id }
                 }
             });
-        Assert.Equal(HttpStatusCode.Forbidden, clinicalUser.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, clinicalUser.StatusCode);
 
         var anotherTenantAdmin = await admin.PostAsJsonAsync(
             "/api/v1/tenant/memberships",
