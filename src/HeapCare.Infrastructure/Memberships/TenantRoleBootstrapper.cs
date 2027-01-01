@@ -8,8 +8,64 @@ namespace HeapCare.Infrastructure.Memberships;
 /// Creates the canonical system roles for a tenant provisioned after the
 /// persisted-RBAC migration. Existing tenants are seeded by the migration itself.
 /// </summary>
-internal static class TenantRoleBootstrapper
+public static class TenantRoleBootstrapper
 {
+    public static async Task<int> BackfillSoloDoctorPermissionsAsync(
+        HeapCareDbContext db,
+        CancellationToken cancellationToken = default)
+    {
+        var soloDefinition = TenantPermissionCatalog.SystemRoles
+            .FirstOrDefault(value => value.Code == TenantRoles.SoloDoctor);
+        if (soloDefinition is null)
+            return 0;
+
+        var soloRoles = await db.TenantRoles
+            .IgnoreQueryFilters()
+            .Where(value => value.IsSystem && value.IsActive && value.Code == TenantRoles.SoloDoctor)
+            .Select(value => new { value.TenantId, value.Id })
+            .ToListAsync(cancellationToken);
+
+        if (soloRoles.Count == 0)
+            return 0;
+
+        var roleIds = soloRoles.Select(value => value.Id).ToArray();
+        var existingGrants = await db.TenantRolePermissions
+            .IgnoreQueryFilters()
+            .Where(value => roleIds.Contains(value.RoleId))
+            .Select(value => new { value.RoleId, value.PermissionCode })
+            .ToListAsync(cancellationToken);
+
+        var grantsByRole = existingGrants
+            .GroupBy(value => value.RoleId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(item => item.PermissionCode).ToHashSet(StringComparer.Ordinal));
+
+        var added = 0;
+        foreach (var role in soloRoles)
+        {
+            var actual = grantsByRole.TryGetValue(role.Id, out var set)
+                ? set
+                : new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var missingCode in soloDefinition.PermissionCodes.Except(actual, StringComparer.Ordinal))
+            {
+                db.TenantRolePermissions.Add(new TenantRolePermission
+                {
+                    TenantId = role.TenantId,
+                    RoleId = role.Id,
+                    PermissionCode = missingCode
+                });
+                added++;
+            }
+        }
+
+        if (added > 0)
+            await db.SaveChangesAsync(cancellationToken);
+
+        return added;
+    }
+
     public static async Task EnsureSystemRolesAsync(
         HeapCareDbContext db,
         Guid tenantId,
