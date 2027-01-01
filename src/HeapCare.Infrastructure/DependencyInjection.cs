@@ -104,6 +104,9 @@ public static class DependencyInjection
         services.AddHttpClient<IIdentityProviderAdministration, KeycloakIdentityProviderAdministration>();
         services.AddScoped<IInvitedUserProvisioner>(sp =>
             (IInvitedUserProvisioner)sp.GetRequiredService<IIdentityProviderAdministration>());
+        services.AddScoped<IPasswordResetIdentityLookup>(sp =>
+            (IPasswordResetIdentityLookup)sp.GetRequiredService<IIdentityProviderAdministration>());
+        services.AddSingleton<IPasswordResetTokenService, PasswordResetTokenService>();
         services.AddScoped<IPatientService, PatientService>();
         services.AddScoped<IPatientDuplicateDetectionService, PatientDuplicateDetectionService>();
         services.AddScoped<IPatientIdentifierService, PatientIdentifierService>();

@@ -109,6 +109,28 @@ public sealed class ZohoMailInvitationEmailSender(
         return await SendZohoMessageAsync(adminTo, subject, html, message.InvitationId, "invitation-accepted notification", cancellationToken);
     }
 
+    public async Task<InvitationEmailSendResult> SendPasswordResetAsync(
+        PasswordResetEmailMessage message,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_options.HasRequiredCredentials)
+            return new InvitationEmailSendResult(false, "NotConfigured", ErrorCode: "ZOHO_NOT_CONFIGURED");
+
+        const string subject = "Reset your HeapCare password";
+        var expires = message.ExpiresAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'");
+        var safeUrl = WebUtility.HtmlEncode(message.ResetUrl);
+
+        var html = WrapCard(
+            "Password Reset",
+            subject,
+            "<p style=\"margin:0 0 12px;\">We received a request to reset the password for your HeapCare account.</p>" +
+            $"<p style=\"margin:18px 0;\"><a href=\"{safeUrl}\" style=\"display:inline-block;padding:11px 20px;background:#0e827c;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;\">Reset Password</a></p>" +
+            $"<p style=\"margin:0 0 12px;color:#475569;font-size:13px;\">This link expires at <strong>{WebUtility.HtmlEncode(expires)}</strong> and can only be used once.</p>" +
+            "<p style=\"margin:14px 0 0;color:#64748b;font-size:12px;\">If you did not request a password reset, you can safely ignore this email.</p>");
+
+        return await SendZohoMessageAsync(message.RecipientEmail, subject, html, Guid.Empty, "password-reset", cancellationToken);
+    }
+
     private async Task<InvitationEmailSendResult> SendZohoMessageAsync(
         string toAddress,
         string subject,

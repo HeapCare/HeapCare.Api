@@ -14,7 +14,7 @@ namespace HeapCare.Infrastructure.Identity;
 /// </summary>
 public sealed class KeycloakIdentityProviderAdministration(
     HttpClient httpClient,
-    IOptions<KeycloakAdminOptions> options) : IIdentityProviderAdministration, IInvitedUserProvisioner
+    IOptions<KeycloakAdminOptions> options) : IIdentityProviderAdministration, IInvitedUserProvisioner, IPasswordResetIdentityLookup
 {
     private readonly KeycloakAdminOptions _options = options.Value;
     private readonly SemaphoreSlim _tokenGate = new(1, 1);
@@ -296,6 +296,55 @@ public sealed class KeycloakIdentityProviderAdministration(
     }
 
     public bool IsEnabled => IsConfigured;
+
+    public async Task<ExternalIdentityReference?> FindIdentityByEmailAsync(
+        string email,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+            return null;
+
+        var normalizedEmail = (email ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(normalizedEmail))
+            return null;
+
+        var usersBase = $"/admin/realms/{Uri.EscapeDataString(_options.Realm)}/users";
+        var (lookupResponse, _) = await SendAdminRequestAsync(
+            HttpMethod.Get,
+            $"{usersBase}?email={Uri.EscapeDataString(normalizedEmail)}&exact=true",
+            content: null,
+            cancellationToken);
+
+        if (lookupResponse is null)
+            return null;
+
+        using (lookupResponse)
+        {
+            if (!lookupResponse.IsSuccessStatusCode)
+                return null;
+
+            var body = await lookupResponse.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "[]" : body);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
+                return null;
+
+            foreach (var user in doc.RootElement.EnumerateArray())
+            {
+                if (user.TryGetProperty("id", out var idProp) && !string.IsNullOrWhiteSpace(idProp.GetString()))
+                {
+                    var enabled = !user.TryGetProperty("enabled", out var enabledProp) || enabledProp.GetBoolean();
+                    if (!enabled)
+                        return null;
+
+                    return new ExternalIdentityReference(
+                        _options.ExpectedIssuer.TrimEnd('/'),
+                        idProp.GetString()!);
+                }
+            }
+
+            return null;
+        }
+    }
 
     public async Task<InvitedUserProvisionResult> EnsureInvitedUserAsync(
         string email,
