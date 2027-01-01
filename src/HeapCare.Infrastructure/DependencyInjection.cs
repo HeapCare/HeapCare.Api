@@ -28,9 +28,11 @@ using HeapCare.Infrastructure.Facilities;
 using HeapCare.Infrastructure.Governance;
 using HeapCare.Infrastructure.Inpatient;
 using HeapCare.Infrastructure.Memberships;
+using HeapCare.Infrastructure.Notifications;
 using HeapCare.Infrastructure.Nursing;
 using HeapCare.Infrastructure.Identity;
 using HeapCare.Infrastructure.Patients;
+using HeapCare.Infrastructure.Payments;
 using HeapCare.Infrastructure.Pharmacy;
 using HeapCare.Infrastructure.Procurement;
 using HeapCare.Infrastructure.Staff;
@@ -147,6 +149,12 @@ public static class DependencyInjection
         services.AddScoped<IGoodsReceiptService, GoodsReceiptService>();
         services.AddScoped<IStoreInventoryService, StoreInventoryService>();
         services.AddScoped<IProcurementAuditService, StoreInventoryService>();
+        services.AddOptions<WhatsAppOptions>()
+            .Bind(configuration.GetSection(WhatsAppOptions.SectionName));
+        services.AddHttpClient<IWhatsAppNotificationSender, MetaWhatsAppCloudApiSender>();
+        services.AddOptions<RazorpayOptions>()
+            .Bind(configuration.GetSection(RazorpayOptions.SectionName));
+        services.AddScoped<IRazorpayOrderClient, DisabledRazorpayOrderClient>();
         return services;
     }
 }
