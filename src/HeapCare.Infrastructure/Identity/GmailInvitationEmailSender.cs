@@ -78,6 +78,75 @@ public sealed class GmailInvitationEmailSender(
         return await SendMimeAsync(rawMime, message.InvitationId, "invitation-accepted notification", cancellationToken);
     }
 
+    public async Task<InvitationEmailSendResult> SendPasswordResetAsync(
+        PasswordResetEmailMessage message,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_options.HasRequiredCredentials)
+        {
+            return new InvitationEmailSendResult(false, "NotConfigured", ErrorCode: "GMAIL_NOT_CONFIGURED");
+        }
+
+        string rawMime;
+        try
+        {
+            var safeFrom = SanitizeEmailAddress(_options.SenderAddress);
+            var safeFromName = SanitizeHeaderValue(
+                string.IsNullOrWhiteSpace(_options.SenderName) ? "HeapCare" : _options.SenderName,
+                80).Replace("\"", string.Empty, StringComparison.Ordinal);
+            var safeTo = SanitizeEmailAddress(message.RecipientEmail);
+            const string safeSubject = "Reset your HeapCare password";
+            var expiresFormatted = message.ExpiresAtUtc.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'");
+            var safeUrl = WebUtility.HtmlEncode(message.ResetUrl);
+
+            var plainText =
+                $"We received a request to reset the password for your HeapCare account.\r\n\r\n" +
+                $"Reset link (expires {expiresFormatted}):\r\n{message.ResetUrl}\r\n\r\n" +
+                "If you did not request a password reset, you can safely ignore this email.";
+
+            var htmlText =
+                "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\"></head>" +
+                "<body style=\"margin:0;padding:24px;background:#f4f7fb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;\">" +
+                "<table role=\"presentation\" style=\"max-width:620px;margin:0 auto;width:100%;background:#ffffff;border:1px solid #dce3ee;border-radius:10px;overflow:hidden;\">" +
+                "<tr><td style=\"background:linear-gradient(135deg,#102e3a,#14506b);padding:20px 24px;color:#ffffff;\">" +
+                "<div style=\"font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#62d7c2;font-weight:700;\">HeapCare · Password Reset</div>" +
+                "<h1 style=\"margin:6px 0 0;font-size:20px;font-weight:700;\">Reset your HeapCare password</h1></td></tr>" +
+                "<tr><td style=\"padding:24px;color:#1e293b;font-size:14px;line-height:1.6;\">" +
+                "<p style=\"margin:0 0 12px;\">We received a request to reset the password for your HeapCare account.</p>" +
+                $"<p style=\"margin:18px 0;\"><a href=\"{safeUrl}\" style=\"display:inline-block;padding:11px 20px;background:#0e827c;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;\">Reset Password</a></p>" +
+                $"<p style=\"margin:0 0 12px;color:#475569;font-size:13px;\">This link expires at <strong>{WebUtility.HtmlEncode(expiresFormatted)}</strong> and can only be used once.</p>" +
+                "<p style=\"margin:14px 0 0;color:#64748b;font-size:12px;\">If you did not request a password reset, you can safely ignore this email.</p>" +
+                "</td></tr>" +
+                "<tr><td style=\"background:#f8fafc;border-top:1px solid #e2e8f0;padding:12px 24px;font-size:12px;color:#64748b;\">HeapCare Hospital Management System · Automated notification</td></tr>" +
+                "</table></body></html>";
+
+            var boundary = $"heapcare_{Guid.NewGuid():N}";
+            var sb = new StringBuilder();
+            sb.Append($"From: \"{safeFromName}\" <{safeFrom}>\r\n");
+            sb.Append($"To: {safeTo}\r\n");
+            sb.Append($"Subject: {EncodeRfc2047IfNeeded(safeSubject)}\r\n");
+            sb.Append("MIME-Version: 1.0\r\n");
+            sb.Append($"Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n");
+            sb.Append($"--{boundary}\r\n");
+            sb.Append("Content-Type: text/plain; charset=\"UTF-8\"\r\n");
+            sb.Append("Content-Transfer-Encoding: base64\r\n\r\n");
+            sb.Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(plainText), Base64FormattingOptions.InsertLineBreaks));
+            sb.Append($"\r\n--{boundary}\r\n");
+            sb.Append("Content-Type: text/html; charset=\"UTF-8\"\r\n");
+            sb.Append("Content-Transfer-Encoding: base64\r\n\r\n");
+            sb.Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(htmlText), Base64FormattingOptions.InsertLineBreaks));
+            sb.Append($"\r\n--{boundary}--\r\n");
+            rawMime = EncodeBase64Url(Encoding.UTF8.GetBytes(sb.ToString()));
+        }
+        catch (ArgumentException)
+        {
+            logger.LogWarning("Gmail password-reset sender rejected invalid email headers.");
+            return new InvitationEmailSendResult(false, "DeliveryFailed", ErrorCode: "INVALID_MESSAGE");
+        }
+
+        return await SendMimeAsync(rawMime, Guid.Empty, "password-reset", cancellationToken);
+    }
+
     private async Task<InvitationEmailSendResult> SendMimeAsync(
         string rawMime,
         Guid invitationId,

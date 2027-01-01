@@ -40,4 +40,9 @@ public interface ITenantInvitationEmailSender
         TenantInvitationAcceptedEmailMessage message,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(new InvitationEmailSendResult(false, "NotConfigured", ErrorCode: "NOT_IMPLEMENTED"));
+
+    Task<InvitationEmailSendResult> SendPasswordResetAsync(
+        PasswordResetEmailMessage message,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new InvitationEmailSendResult(false, "NotConfigured", ErrorCode: "NOT_IMPLEMENTED"));
 }

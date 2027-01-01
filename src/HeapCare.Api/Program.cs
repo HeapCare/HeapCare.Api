@@ -178,6 +178,7 @@ app.MapOpdPrescriptionEndpoints();
 app.MapPharmacyEndpoints();
 app.MapBillingEndpoints();
 app.MapOperationsRoadmapEndpoints();
+app.MapPasswordResetEndpoints();
 app.MapInpatientEndpoints();
 app.Run();
 
