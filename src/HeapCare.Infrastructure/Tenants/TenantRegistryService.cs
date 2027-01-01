@@ -84,7 +84,9 @@ public sealed class TenantRegistryService(HeapCareDbContext db) : ITenantRegistr
             var hasInitialAdministrator = await db.TenantMemberships.IgnoreQueryFilters()
                 .AnyAsync(value =>
                     value.TenantId == id &&
-                    (value.Role == TenantRoles.TenantAdmin || value.Role == TenantRoles.HospitalAdmin) &&
+                    (value.Role == TenantRoles.TenantAdmin ||
+                     value.Role == TenantRoles.HospitalAdmin ||
+                     value.Role == TenantRoles.SoloDoctor) &&
                     value.IsActive &&
                     value.Scopes.Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant),
                     cancellationToken);
