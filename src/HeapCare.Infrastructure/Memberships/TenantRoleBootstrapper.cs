@@ -44,6 +44,7 @@ internal static class TenantRoleBootstrapper
                 .Select(value => new { value.RoleId, value.PermissionCode })
                 .ToListAsync(cancellationToken);
 
+            var grantsAdded = false;
             foreach (var definition in TenantPermissionCatalog.SystemRoles)
             {
                 var role = existingRoles.Single(value => value.Code == definition.Code && value.IsSystem);
@@ -55,9 +56,31 @@ internal static class TenantRoleBootstrapper
                     .Select(value => value.PermissionCode)
                     .ToHashSet(StringComparer.Ordinal);
                 if (!actual.SetEquals(definition.PermissionCodes))
+                {
+                    // Safely backfill newly introduced baseline grants on SoloDoctor for
+                    // existing tenants without relaxing strict verification on legacy roles.
+                    if (definition.Code == TenantRoles.SoloDoctor && actual.IsSubsetOf(definition.PermissionCodes))
+                    {
+                        foreach (var missingCode in definition.PermissionCodes.Except(actual, StringComparer.Ordinal))
+                        {
+                            db.TenantRolePermissions.Add(new TenantRolePermission
+                            {
+                                TenantId = tenantId,
+                                RoleId = role.Id,
+                                PermissionCode = missingCode
+                            });
+                            grantsAdded = true;
+                        }
+                        continue;
+                    }
+
                     throw new InvalidOperationException(
                         $"System role '{definition.Code}' does not match its canonical baseline grants.");
+                }
             }
+
+            if (grantsAdded)
+                await db.SaveChangesAsync(cancellationToken);
 
             return;
         }
