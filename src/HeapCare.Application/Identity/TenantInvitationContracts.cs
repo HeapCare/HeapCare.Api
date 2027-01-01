@@ -19,7 +19,8 @@ public sealed record TenantInitialAdministratorInvitationCreateInput(
     string? InvitedEmail,
     DateTimeOffset? ExpiresAtUtc,
     string? Reason,
-    string? IdempotencyKey);
+    string? IdempotencyKey,
+    string? InitialRoleCode = null);
 
 public sealed record TenantInvitationAcceptInput(
     string? Secret,

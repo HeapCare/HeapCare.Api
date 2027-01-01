@@ -29,7 +29,8 @@ public static class TenantInvitationEndpoints
                         request.InvitedEmail,
                         request.ExpiresAtUtc,
                         request.Reason,
-                        request.IdempotencyKey),
+                        request.IdempotencyKey,
+                        request.InitialRoleCode),
                     context.User.FindFirst(AuthorizationPolicies.ValidatedIssuerClaim)?.Value,
                     context.User.FindFirst("sub")?.Value,
                     cancellationToken);
@@ -188,7 +189,8 @@ public sealed record TenantInitialAdministratorInvitationCreateRequest(
     string? InvitedEmail,
     DateTimeOffset? ExpiresAtUtc,
     string? Reason,
-    string? IdempotencyKey);
+    string? IdempotencyKey,
+    string? InitialRoleCode = null);
 
 public sealed record TenantInvitationRequestedRoleRequest(
     string? RoleCode,

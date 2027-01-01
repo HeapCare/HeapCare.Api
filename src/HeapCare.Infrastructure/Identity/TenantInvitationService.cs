@@ -292,43 +292,54 @@ public sealed class TenantInvitationService(
         if (tenant is null)
             return Failure<TenantInvitationDto>("Tenant not found.", 404);
 
+        var targetRoleCode = string.IsNullOrWhiteSpace(input.InitialRoleCode)
+            ? TenantRoles.TenantAdmin
+            : input.InitialRoleCode.Trim();
+        if (targetRoleCode is not (TenantRoles.TenantAdmin or TenantRoles.SoloDoctor))
+            return Failure<TenantInvitationDto>(
+                "Initial onboarding role must be either TenantAdmin (Large Hospital) or SoloDoctor (Solo / Small Clinic).",
+                400);
+
         tenantContext.SetTenant(tenantId);
         await TenantRoleBootstrapper.EnsureSystemRolesAsync(db, tenantId, cancellationToken);
 
-        var tenantAdminRole = await db.TenantRoles.IgnoreQueryFilters()
+        var initialRole = await db.TenantRoles.IgnoreQueryFilters()
             .AsNoTracking()
             .SingleOrDefaultAsync(
                 value => value.TenantId == tenantId &&
-                         value.Code == TenantRoles.TenantAdmin &&
+                         value.Code == targetRoleCode &&
                          value.IsSystem &&
                          value.IsActive,
                 cancellationToken);
-        if (tenantAdminRole is null)
-            return Failure<TenantInvitationDto>("The canonical TenantAdmin system role is unavailable.", 409);
+        if (initialRole is null)
+            return Failure<TenantInvitationDto>($"The canonical {targetRoleCode} system role is unavailable.", 409);
 
-        var tenantAdminPermissions = await db.TenantRolePermissions.IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(value => value.TenantId == tenantId && value.RoleId == tenantAdminRole.Id)
-            .Select(value => value.PermissionCode)
-            .ToArrayAsync(cancellationToken);
-        var forbiddenPrefixes = new[]
+        if (targetRoleCode == TenantRoles.TenantAdmin)
         {
-            "patient.", "encounter.", "clinical.", "opd.", "ipd.", "billing.",
-            "prescription.", "pharmacy.", "nursing.", "diagnostic.", "credential.", "staff.credential."
-        };
-        if (tenantAdminPermissions.Length == 0 ||
-            tenantAdminPermissions.Any(permission => forbiddenPrefixes.Any(prefix =>
-                permission.StartsWith(prefix, StringComparison.Ordinal))))
-            return Failure<TenantInvitationDto>(
-                "TenantAdmin contains a patient, clinical, billing, IPD or credential permission and cannot be provisioned.",
-                409);
+            var tenantAdminPermissions = await db.TenantRolePermissions.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(value => value.TenantId == tenantId && value.RoleId == initialRole.Id)
+                .Select(value => value.PermissionCode)
+                .ToArrayAsync(cancellationToken);
+            var forbiddenPrefixes = new[]
+            {
+                "patient.", "encounter.", "clinical.", "opd.", "ipd.", "billing.",
+                "prescription.", "pharmacy.", "nursing.", "diagnostic.", "credential.", "staff.credential."
+            };
+            if (tenantAdminPermissions.Length == 0 ||
+                tenantAdminPermissions.Any(permission => forbiddenPrefixes.Any(prefix =>
+                    permission.StartsWith(prefix, StringComparison.Ordinal))))
+                return Failure<TenantInvitationDto>(
+                    "TenantAdmin contains a patient, clinical, billing, IPD or credential permission and cannot be provisioned.",
+                    409);
+        }
 
         var tenantScope = new OrganizationScope(OrganizationScopeTypes.Tenant);
         var requestedRole = new ValidatedInvitationRole(
-            tenantAdminRole, [tenantScope], now, null, null, null, reason);
+            initialRole, [tenantScope], now, null, null, null, reason);
         var fingerprint = CreateRequestFingerprint(
             invitedEmail, input.ExpiresAtUtc?.ToUniversalTime(), reason, [requestedRole]);
-        var roleCodes = new Dictionary<Guid, string> { [tenantAdminRole.Id] = tenantAdminRole.Code };
+        var roleCodes = new Dictionary<Guid, string> { [initialRole.Id] = initialRole.Code };
 
         if (idempotencyKey is not null)
         {
@@ -365,11 +376,11 @@ public sealed class TenantInvitationService(
             .Where(value => value.TenantId == tenantId && value.Status == TenantInvitationStatuses.Pending)
             .ToArrayAsync(cancellationToken);
         foreach (var pending in pendingInvitations.Where(value =>
-                     IsInitialAdministratorInvitation(value, tenantAdminRole.Id)))
+                     IsInitialAdministratorInvitation(value, initialRole.Id)))
         {
             if (pending.ExpiresAtUtc > now)
                 return Failure<TenantInvitationDto>(
-                    "A pending first TenantAdmin invitation already exists for this tenant.", 409);
+                    $"A pending first {targetRoleCode} invitation already exists for this tenant.", 409);
 
             pending.Status = TenantInvitationStatuses.Expired;
             AddInvitationAudit(
@@ -400,8 +411,8 @@ public sealed class TenantInvitationService(
         {
             TenantId = tenantId,
             InvitationId = invitation.Id,
-            RoleId = tenantAdminRole.Id,
-            PermissionsRevision = tenantAdminRole.PermissionsRevision,
+            RoleId = initialRole.Id,
+            PermissionsRevision = initialRole.PermissionsRevision,
             EffectiveFromUtc = now,
             Reason = reason
         };
