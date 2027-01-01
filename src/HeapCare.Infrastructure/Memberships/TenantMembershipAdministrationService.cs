@@ -683,14 +683,10 @@ public sealed partial class TenantMembershipAdministrationService(
             {
                 var canDelegateClinical =
                     TenantPermissionCatalog.CanAssignClinicalSystemRole(role.Code) &&
-                    (roleAssignmentContext.GetAuthorizedScopes(
+                    roleAssignmentContext.GetAuthorizedScopes(
                             TenantPermissions.MembershipManage,
                             TenantPermissions.MembershipRoleAssignClinicalSystem)
-                        .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant) ||
-                     roleAssignmentContext.GetAuthorizedScopes(
-                            TenantPermissions.MembershipManage,
-                            TenantPermissions.MembershipRoleAssignNonClinicalSystem)
-                        .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant));
+                        .Any(scope => scope.ScopeType == OrganizationScopeTypes.Tenant);
                 if (!TenantPermissionCatalog.CanAssignNonClinicalSystemRole(role.Code) && !canDelegateClinical)
                     return RoleAssignmentValidation.Failure(
                         "This system role is not available through operational role delegation.",

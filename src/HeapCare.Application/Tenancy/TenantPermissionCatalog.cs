@@ -710,12 +710,11 @@ public static class TenantPermissionCatalog
             new TenantSystemRoleDefinition(
                 TenantRoles.BillingOperator,
                 "Billing Operator / Cashier",
-                "Manages invoices, payments, receipts, service catalogue, and daily collection reports.",
+                "Manages invoices, payments, receipts, and daily collection reports without pricing/catalogue administration.",
                 PermissionCodes(
                     TenantPermissions.FacilityRead,
                     PatientPermissions.IdentityRead,
                     QueuePermissions.Read,
-                    BillingPermissions.CatalogueManage,
                     BillingPermissions.InvoiceRead,
                     BillingPermissions.InvoiceManage,
                     BillingPermissions.PaymentManage,
@@ -744,7 +743,7 @@ public static class TenantPermissionCatalog
         !string.IsNullOrWhiteSpace(roleCode) && NonClinicalSystemRoleAssignmentAllowlist.Contains(roleCode);
 
     public static bool CanAssignClinicalSystemRole(string? roleCode) =>
-        roleCode is TenantRoles.ClinicalUser or TenantRoles.SoloDoctor or TenantRoles.Nurse;
+        roleCode is TenantRoles.ClinicalUser or TenantRoles.Nurse;
 
     public static IReadOnlyList<string> GetDefaultPermissions(string? roleCode)
     {
