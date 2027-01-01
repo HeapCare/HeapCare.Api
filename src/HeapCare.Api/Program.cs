@@ -102,6 +102,29 @@ if (app.Environment.IsDevelopment() &&
     await database.Database.MigrateAsync();
 }
 
+try
+{
+    await using var backfillScope = app.Services.CreateAsyncScope();
+    var backfillDb = backfillScope.ServiceProvider.GetRequiredService<HeapCareDbContext>();
+    if (backfillDb.Database.IsRelational())
+    {
+        var added = await HeapCare.Infrastructure.Memberships.TenantRoleBootstrapper
+            .BackfillSoloDoctorPermissionsAsync(backfillDb);
+        if (added > 0)
+        {
+            app.Logger.LogInformation(
+                "Backfilled {Count} canonical SoloDoctor role permissions for existing tenants.",
+                added);
+        }
+    }
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(
+        ex,
+        "Skipping SoloDoctor role permission backfill during startup.");
+}
+
 // Forwarded headers must be applied before HSTS, authentication, rate limiting,
 // and any code that consumes the remote IP or request scheme.
 app.UseForwardedHeaders();
