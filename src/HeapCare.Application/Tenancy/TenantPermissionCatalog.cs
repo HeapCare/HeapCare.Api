@@ -631,10 +631,13 @@ public static class TenantPermissionCatalog
             new TenantSystemRoleDefinition(
                 TenantRoles.SoloDoctor,
                 "Solo Doctor / Clinic Owner",
-                "All-in-one preset for solo doctors and small clinics: patient registration, appointments, walk-in queue, consultations, prescriptions, billing, and reports.",
+                "All-in-one preset for solo doctors and small clinics: patient registration, appointments, walk-in queue, consultations, prescriptions, billing, reports, and adding staff later.",
                 PermissionCodes(
                     TenantPermissions.FacilityRead,
                     TenantPermissions.FacilityWrite,
+                    TenantPermissions.MembershipManage,
+                    TenantPermissions.MembershipRoleAssignNonClinicalSystem,
+                    TenantPermissions.MembershipRoleAssignClinicalSystem,
                     PatientPermissions.Read,
                     PatientPermissions.IdentityRead,
                     PatientPermissions.Register,

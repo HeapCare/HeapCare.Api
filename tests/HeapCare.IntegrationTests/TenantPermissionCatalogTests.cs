@@ -44,7 +44,11 @@ public sealed class TenantPermissionCatalogTests
             TenantRoles.FacilityManager,
             TenantRoles.FacilityViewer,
             TenantRoles.PatientRegistrar,
-            TenantRoles.ClinicalUser
+            TenantRoles.ClinicalUser,
+            TenantRoles.SoloDoctor,
+            TenantRoles.Nurse,
+            TenantRoles.Pharmacist,
+            TenantRoles.BillingOperator
         };
 
         Assert.Equal(
