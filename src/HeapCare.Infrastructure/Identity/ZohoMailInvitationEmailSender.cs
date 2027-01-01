@@ -50,7 +50,9 @@ public sealed class ZohoMailInvitationEmailSender(
               $"<div style=\"margin-top:4px;font-size:13.5px;color:#102e3a;\"><strong>Temporary Password:</strong> <code style=\"background:#e4f4f0;padding:2px 6px;border-radius:4px;font-weight:700;\">{WebUtility.HtmlEncode(message.TemporaryPassword)}</code></div>" +
               "<div style=\"font-size:12px;color:#3d665f;margin-top:6px;\">You will be asked to create your own new password on your first sign-in.</div>" +
               "</div>"
-            : string.Empty;
+            : "<div style=\"background:#f8fafc;border:1px solid #d5e1ee;border-radius:8px;padding:12px 16px;margin:16px 0;font-size:13px;color:#334155;\">" +
+              "<strong>Already have a HeapCare account?</strong> Sign in with your existing email and password (or use Forgot Password) to accept this invitation. If you expected a temporary password, ask your HeapCare operator to confirm identity-provider auto-provisioning is enabled." +
+              "</div>";
 
         var linkHtml = acceptUrl is not null
             ? $"<p style=\"margin:18px 0;\"><a href=\"{WebUtility.HtmlEncode(acceptUrl)}\" style=\"display:inline-block;padding:11px 20px;background:#102e3a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;\">Open HeapCare to Accept</a></p>"
