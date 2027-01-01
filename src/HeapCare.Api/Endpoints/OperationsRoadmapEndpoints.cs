@@ -48,6 +48,15 @@ public static class OperationsRoadmapEndpoints
 
             var revenuePending = Math.Max(0m, invoicedToday - revenueCollected);
 
+            var waitSamples = await db.QueueEntries.AsNoTracking()
+                .Where(q => q.HospitalId == hospitalId && q.QueueDateLocal == targetDate && q.CheckedInAtUtc != null && (q.StartedAtUtc != null || q.CalledAtUtc != null))
+                .Select(q => new { q.CheckedInAtUtc, End = q.StartedAtUtc ?? q.CalledAtUtc })
+                .ToListAsync(ct);
+
+            var avgWaitMinutes = waitSamples.Count == 0
+                ? 0
+                : (int)Math.Round(waitSamples.Average(s => Math.Max(0, (s.End!.Value - s.CheckedInAtUtc!.Value).TotalMinutes)));
+
             var lowStockItems = await db.PharmacyStockLots.AsNoTracking()
                 .Where(l => l.HospitalId == hospitalId && (l.QuantityOnHand - l.ReservedQuantity) <= 10)
                 .CountAsync(ct);
@@ -61,7 +70,7 @@ public static class OperationsRoadmapEndpoints
                 completed,
                 revenueCollected,
                 revenuePending,
-                AvgWaitMinutes: 0,
+                AvgWaitMinutes: avgWaitMinutes,
                 lowStockItems));
         })
         .WithName("GetHospitalAnalyticsSummary")
