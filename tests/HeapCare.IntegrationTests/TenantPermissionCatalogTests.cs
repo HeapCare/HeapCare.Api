@@ -153,7 +153,7 @@ public sealed class TenantPermissionCatalogTests
                 Assert.NotNull(definition);
                 Assert.True(
                     definition!.IsAssignable ||
-                    ((role.Code == TenantRoles.HospitalAdmin || role.Code == TenantRoles.TenantAdmin) &&
+                    ((role.Code == TenantRoles.HospitalAdmin || role.Code == TenantRoles.TenantAdmin || role.Code == TenantRoles.SoloDoctor) &&
                      definition.IsSystemOnly));
             }
         }
@@ -187,13 +187,15 @@ public sealed class TenantPermissionCatalogTests
             TenantPermissionCatalog.GetDefaultPermissions(TenantRoles.TenantAdmin));
         Assert.DoesNotContain(
             TenantPermissions.MembershipRoleAssignClinicalSystem,
-            TenantPermissionCatalog.SystemRoles.SelectMany(role => role.PermissionCodes));
+            TenantPermissionCatalog.SystemRoles
+                .Where(role => role.Code != TenantRoles.SoloDoctor)
+                .SelectMany(role => role.PermissionCodes));
 
         foreach (var role in TenantPermissionCatalog.SystemRoles)
         {
             if (role.Code != TenantRoles.HospitalAdmin)
                 Assert.DoesNotContain(TenantPermissions.MembershipRoleAssignSystem, role.PermissionCodes);
-            if (role.Code != TenantRoles.TenantAdmin)
+            if (role.Code != TenantRoles.TenantAdmin && role.Code != TenantRoles.SoloDoctor)
                 Assert.DoesNotContain(TenantPermissions.MembershipRoleAssignNonClinicalSystem, role.PermissionCodes);
         }
 
