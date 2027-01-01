@@ -123,6 +123,40 @@ public static class OperationsRoadmapEndpoints
         .WithName("SendWhatsAppNotification")
         .RequireAuthorization(AuthorizationPolicies.TenantMembershipManage);
 
+        group.MapGet("/appointments/no-show-risk", async (
+            Guid hospitalId,
+            HeapCareDbContext db,
+            CancellationToken ct) =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var upcoming = await db.Appointments.AsNoTracking()
+                .Where(a => a.HospitalId == hospitalId && a.SlotStartsAtUtc >= now && a.Status == "Booked")
+                .OrderBy(a => a.SlotStartsAtUtc)
+                .Take(50)
+                .ToListAsync(ct);
+
+            var patientIds = upcoming.Select(a => a.PatientId).Distinct().ToList();
+            var priorNoShows = await db.Appointments.AsNoTracking()
+                .Where(a => a.HospitalId == hospitalId && patientIds.Contains(a.PatientId) && a.Status == "NoShow")
+                .GroupBy(a => a.PatientId)
+                .Select(g => new { PatientId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.PatientId, x => x.Count, ct);
+
+            var items = upcoming.Select(a =>
+            {
+                var noShows = priorNoShows.GetValueOrDefault(a.PatientId, 0);
+                var leadDays = Math.Max(0, (int)(a.SlotStartsAtUtc - now).TotalDays);
+                var score = 10 + Math.Min(50, noShows * 20) + (leadDays >= 14 ? 20 : leadDays >= 7 ? 10 : 0);
+                score = Math.Min(100, score);
+                var level = score >= 60 ? "High" : score >= 35 ? "Medium" : "Low";
+                return new AppointmentNoShowRiskDto(a.Id, a.DepartmentId, a.SlotStartsAtUtc, noShows, leadDays, score, level);
+            }).ToList();
+
+            return Results.Ok(items);
+        })
+        .WithName("GetAppointmentNoShowRisk")
+        .RequireAuthorization(AuthorizationPolicies.AppointmentRead);
+
         return endpoints;
     }
 }
@@ -138,3 +172,12 @@ public sealed record HospitalAnalyticsSummaryDto(
     decimal RevenuePending,
     int AvgWaitMinutes,
     int LowStockItems);
+
+public sealed record AppointmentNoShowRiskDto(
+    Guid AppointmentId,
+    Guid DepartmentId,
+    DateTimeOffset SlotStartsAtUtc,
+    int PriorNoShows,
+    int LeadTimeDays,
+    int RiskScore,
+    string RiskLevel);
