@@ -10,58 +10,94 @@ namespace HeapCare.Infrastructure.Memberships;
 /// </summary>
 public static class TenantRoleBootstrapper
 {
+    private static readonly IReadOnlySet<string> AdditiveSystemRoleCodes =
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            TenantRoles.SoloDoctor,
+            TenantRoles.Nurse,
+            TenantRoles.Pharmacist,
+            TenantRoles.BillingOperator
+        };
+
     public static async Task<int> BackfillSoloDoctorPermissionsAsync(
         HeapCareDbContext db,
         CancellationToken cancellationToken = default)
     {
-        var soloDefinition = TenantPermissionCatalog.SystemRoles
-            .FirstOrDefault(value => value.Code == TenantRoles.SoloDoctor);
-        if (soloDefinition is null)
-            return 0;
-
-        var soloRoles = await db.TenantRoles
-            .IgnoreQueryFilters()
-            .Where(value => value.IsSystem && value.IsActive && value.Code == TenantRoles.SoloDoctor)
-            .Select(value => new { value.TenantId, value.Id })
-            .ToListAsync(cancellationToken);
-
-        if (soloRoles.Count == 0)
-            return 0;
-
-        var roleIds = soloRoles.Select(value => value.Id).ToArray();
-        var existingGrants = await db.TenantRolePermissions
-            .IgnoreQueryFilters()
-            .Where(value => roleIds.Contains(value.RoleId))
-            .Select(value => new { value.RoleId, value.PermissionCode })
-            .ToListAsync(cancellationToken);
-
-        var grantsByRole = existingGrants
-            .GroupBy(value => value.RoleId)
-            .ToDictionary(
-                group => group.Key,
-                group => group.Select(item => item.PermissionCode).ToHashSet(StringComparer.Ordinal));
-
         var added = 0;
-        foreach (var role in soloRoles)
-        {
-            var actual = grantsByRole.TryGetValue(role.Id, out var set)
-                ? set
-                : new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (var missingCode in soloDefinition.PermissionCodes.Except(actual, StringComparer.Ordinal))
+        // 1. Ensure newly introduced additive system roles exist on every seeded existing tenant.
+        // Uses parameterized SQL with ON CONFLICT DO NOTHING so startup backfill does not bypass
+        // or weaken HeapCareDbContext's strict CurrentTenantId check on normal SaveChangesAsync calls.
+        var tenantIds = await db.Tenants
+            .IgnoreQueryFilters()
+            .Select(value => value.Id)
+            .ToListAsync(cancellationToken);
+
+        var existingSystemRoles = await db.TenantRoles
+            .IgnoreQueryFilters()
+            .Where(value => value.IsSystem)
+            .Select(value => new { value.TenantId, value.Id, value.Code, value.IsActive })
+            .ToListAsync(cancellationToken);
+
+        var rolesByTenant = existingSystemRoles
+            .GroupBy(value => value.TenantId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.Code, x => x, StringComparer.Ordinal));
+
+        var additiveDefs = TenantPermissionCatalog.SystemRoles
+            .Where(def => AdditiveSystemRoleCodes.Contains(def.Code))
+            .ToList();
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var tenantId in tenantIds)
+        {
+            rolesByTenant.TryGetValue(tenantId, out var tenantRoles);
+            if (tenantRoles is null || tenantRoles.Count == 0)
+                continue; // Unseeded tenant — EnsureSystemRolesAsync will handle full seed.
+
+            foreach (var def in additiveDefs)
             {
-                db.TenantRolePermissions.Add(new TenantRolePermission
+                Guid roleId;
+                if (tenantRoles.TryGetValue(def.Code, out var existingRole))
                 {
-                    TenantId = role.TenantId,
-                    RoleId = role.Id,
-                    PermissionCode = missingCode
-                });
-                added++;
+                    if (!existingRole.IsActive || def.Code != TenantRoles.SoloDoctor)
+                        continue;
+                    roleId = existingRole.Id;
+                }
+                else
+                {
+                    roleId = Guid.NewGuid();
+                    var version = Guid.NewGuid();
+                    await db.Database.ExecuteSqlInterpolatedAsync($@"
+                        INSERT INTO public.tenant_roles
+                            (""Id"", ""TenantId"", ""Code"", ""Name"", ""Description"", ""IsSystem"", ""IsActive"", ""PermissionsRevision"", ""CreatedAtUtc"", ""UpdatedAtUtc"", ""Version"")
+                        VALUES
+                            ({roleId}, {tenantId}, {def.Code}, {def.DisplayName}, {def.Description}, TRUE, TRUE, 0, {now}, {now}, {version})
+                        ON CONFLICT (""TenantId"", ""Code"") DO NOTHING;", cancellationToken);
+
+                    // Re-read in case of concurrent startup.
+                    var persistedId = await db.TenantRoles
+                        .IgnoreQueryFilters()
+                        .Where(r => r.TenantId == tenantId && r.Code == def.Code)
+                        .Select(r => r.Id)
+                        .FirstOrDefaultAsync(cancellationToken);
+                    if (persistedId == Guid.Empty)
+                        continue;
+                    roleId = persistedId;
+                }
+
+                foreach (var permissionCode in def.PermissionCodes)
+                {
+                    var permId = Guid.NewGuid();
+                    var permVersion = Guid.NewGuid();
+                    added += await db.Database.ExecuteSqlInterpolatedAsync($@"
+                        INSERT INTO public.tenant_role_permissions
+                            (""Id"", ""TenantId"", ""RoleId"", ""PermissionCode"", ""CreatedAtUtc"", ""UpdatedAtUtc"", ""Version"")
+                        VALUES
+                            ({permId}, {tenantId}, {roleId}, {permissionCode}, {now}, {now}, {permVersion})
+                        ON CONFLICT (""TenantId"", ""RoleId"", ""PermissionCode"") DO NOTHING;", cancellationToken);
+                }
             }
         }
-
-        if (added > 0)
-            await db.SaveChangesAsync(cancellationToken);
 
         return added;
     }
@@ -90,8 +126,43 @@ public static class TenantRoleBootstrapper
                 .ToHashSet(StringComparer.Ordinal);
 
             if (!expectedCodes.SetEquals(existingSystemCodes))
-                throw new InvalidOperationException(
-                    "Tenant system roles are incomplete. Refusing to provision an administrator against a partial RBAC seed.");
+            {
+                var missingCodes = expectedCodes.Except(existingSystemCodes, StringComparer.Ordinal).ToList();
+                var unexpectedCodes = existingSystemCodes.Except(expectedCodes, StringComparer.Ordinal).ToList();
+                if (unexpectedCodes.Count > 0 || missingCodes.Any(code => !AdditiveSystemRoleCodes.Contains(code)))
+                {
+                    throw new InvalidOperationException(
+                        "Tenant system roles are incomplete. Refusing to provision an administrator against a partial RBAC seed.");
+                }
+
+                foreach (var missingCode in missingCodes)
+                {
+                    var def = TenantPermissionCatalog.SystemRoles.Single(v => v.Code == missingCode);
+                    var addedRole = new TenantRole
+                    {
+                        TenantId = tenantId,
+                        Code = def.Code,
+                        Name = def.DisplayName,
+                        Description = def.Description,
+                        IsSystem = true,
+                        IsActive = true
+                    };
+                    db.TenantRoles.Add(addedRole);
+                    existingRoles.Add(addedRole);
+                    foreach (var permissionCode in def.PermissionCodes)
+                    {
+                        db.TenantRolePermissions.Add(new TenantRolePermission
+                        {
+                            TenantId = tenantId,
+                            RoleId = addedRole.Id,
+                            PermissionCode = permissionCode
+                        });
+                    }
+                }
+
+                await db.SaveChangesAsync(cancellationToken);
+                return;
+            }
 
             var roleIds = existingRoles.Where(value => value.IsSystem).Select(value => value.Id).ToArray();
             var persistedGrants = await db.TenantRolePermissions
