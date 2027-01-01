@@ -8,7 +8,13 @@ public static class TenantRoles
     public const string FacilityViewer = "FacilityViewer";
     public const string PatientRegistrar = "PatientRegistrar";
     public const string ClinicalUser = "ClinicalUser";
-    public static bool IsKnown(string? role) => role is HospitalAdmin or TenantAdmin or FacilityManager or FacilityViewer or PatientRegistrar or ClinicalUser;
+    public const string SoloDoctor = "SoloDoctor";
+    public const string Nurse = "Nurse";
+    public const string Pharmacist = "Pharmacist";
+    public const string BillingOperator = "BillingOperator";
+    public static bool IsKnown(string? role) =>
+        role is HospitalAdmin or TenantAdmin or FacilityManager or FacilityViewer or PatientRegistrar or ClinicalUser
+            or SoloDoctor or Nurse or Pharmacist or BillingOperator;
 }
 
 public static class TenantPermissions
