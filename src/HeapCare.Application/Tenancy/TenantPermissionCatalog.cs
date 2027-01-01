@@ -714,7 +714,9 @@ public static class TenantPermissionCatalog
             TenantRoles.HospitalAdmin,
             TenantRoles.FacilityManager,
             TenantRoles.FacilityViewer,
-            TenantRoles.PatientRegistrar
+            TenantRoles.PatientRegistrar,
+            TenantRoles.BillingOperator,
+            TenantRoles.Pharmacist
         };
 
     private static readonly IReadOnlyDictionary<string, TenantPermissionDefinition> PermissionLookup =
@@ -728,7 +730,7 @@ public static class TenantPermissionCatalog
         !string.IsNullOrWhiteSpace(roleCode) && NonClinicalSystemRoleAssignmentAllowlist.Contains(roleCode);
 
     public static bool CanAssignClinicalSystemRole(string? roleCode) =>
-        string.Equals(roleCode, TenantRoles.ClinicalUser, StringComparison.Ordinal);
+        roleCode is TenantRoles.ClinicalUser or TenantRoles.SoloDoctor or TenantRoles.Nurse;
 
     public static IReadOnlyList<string> GetDefaultPermissions(string? roleCode)
     {
