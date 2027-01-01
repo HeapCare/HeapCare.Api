@@ -650,7 +650,8 @@ public sealed class TenantInvitationService(
         var isInitialAdministratorInvitation =
             invitation.RoleAssignments.Count == 1 &&
             roles.TryGetValue(invitation.RoleAssignments.Single().RoleId, out var initialAdministratorRole) &&
-            initialAdministratorRole.Code == TenantRoles.TenantAdmin &&
+            (initialAdministratorRole.Code == TenantRoles.TenantAdmin ||
+             initialAdministratorRole.Code == TenantRoles.SoloDoctor) &&
             IsTenantWideInvitationScope(invitation.RoleAssignments.Single());
 
         if (tenant.Status != TenantStatuses.Active &&
