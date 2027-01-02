@@ -10,6 +10,7 @@ using HeapCare.Infrastructure.Persistence;
 using HeapCare.Infrastructure.Identity;
 using HeapCare.Observability.Extensions;
 using HeapCare.Observability.AspNetCore.Extensions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -84,6 +85,13 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 var allowedOrigins = CorsOriginConfiguration.GetAllowedOrigins(builder.Configuration, builder.Environment);
+var dataProtectionKeysDir = builder.Configuration["DataProtection:KeysDirectory"];
+var dpBuilder = builder.Services.AddDataProtection().SetApplicationName("HeapCare.Api");
+if (!string.IsNullOrWhiteSpace(dataProtectionKeysDir))
+{
+    Directory.CreateDirectory(dataProtectionKeysDir);
+    dpBuilder.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysDir));
+}
 var metricsAllowedNetworks = MetricsEndpointNetworkConfiguration.GetAllowedNetworks(builder.Configuration, builder.Environment);
 if (allowedOrigins.Length > 0)
 {
